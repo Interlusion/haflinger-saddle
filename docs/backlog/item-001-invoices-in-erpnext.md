@@ -38,7 +38,7 @@ How it handles German content beyond the official rules (at commit `1385900`, 20
 
 ## Needs heard for outgoing invoices
 
-From a deployment of ERPNext 16 that uses European e-Invoice today, as input for REQ-002:
+From a deployment of ERPNext 16 that uses European e-Invoice today; [REQ-002](../specs/req-002-outgoing.md) answers them:
 
 - **The e-invoice built once, at submit.** European e-Invoice builds a new PDF and XML at each download, from the records as they stand then: the addresses from the Address records, not the invoice. When the XML fails, the PDF goes out without it and the error is only logged; its attachment at submit covers XRechnung only and doesn't stop the submit. Wanted: the XML, and the ZUGFeRD PDF, built and kept at submit, and the submit refused when a step fails.
 - **Values beyond ERPNext's fields**, which European e-Invoice leaves to a hook (`after_einvoice_generation`): the register number (BT-30), a tax number (BT-32) beside the VAT identifier, the legal information (BT-33), notes (BT-22) and an exemption text for one invoice (BT-120).
@@ -67,8 +67,5 @@ What Ghostscript costs:
 ## Open Questions
 
 - Which of its needs are requirements on the library, for HAFL-REQ-001 to HAFL-REQ-004, and which are the app's own, for its specs (HAFL-ADR-004)?
-- Values beyond ERPNext's fields (BT-22, BT-30, BT-33, a second BT-32, BT-120 for one invoice): fields of the app's own, or a hook for other apps to fill?
-- Which profile does an ERPNext invoice get by default: XRechnung for public buyers, ZUGFeRD EN 16931 otherwise?
-- The delivery date (BT-72) when ERPNext has none: write the invoice date, as European e-Invoice does (§14(4) UStG allows a delivery date equal to the invoice date, but the invoice then states a date nobody entered), or require a real one?
 - Does Frappe Cloud install the system packages of an app from its Marketplace, as it does for an app on a private bench ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.md))?
 - May the GPL-3.0 app be published while Haflinger requires `saxonche`? To settle before publishing it ([ITEM-002](item-002-saxonche-licence.md)).

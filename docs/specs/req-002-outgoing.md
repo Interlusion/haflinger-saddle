@@ -1,0 +1,295 @@
+# REQ-002: Outgoing Invoices — Requirement Specification
+
+| Meta | Value |
+| :- | :- |
+| **Status** | Draft |
+| **Version** | 0.1 |
+| **Date** | 2026-12-01 |
+| **Author** | loxy (drafted with Claude) |
+
+## Intended Use
+
+When the operator submits a sales invoice in ERPNext, the app makes its e-invoice, as XRechnung or as a ZUGFeRD PDF, checks it and keeps it with the invoice; an invoice whose e-invoice fails isn't submitted. Read [REQ-001](req-001-core.md) first.
+
+Out of scope: sending the e-invoice through a portal or Peppol, and by e-mail beyond ERPNext's e-mail dialog; how the readable invoice looks, which ERPNext's print formats decide; payment by direct debit (BG-19), charges (BG-21) and allowances other than ERPNext's additional discount; Skonto, until Haflinger writes XRechnung's convention for it (HAFL-ITEM-011); sales invoices submitted before the app was installed.
+
+Key constraints: the formats, the official rules and the embedding of the XML belong to Haflinger (HAFL-ADR-001), in the versions [ADR-002](../arc42/adr/ADR-002-toolchain.md) allows; Haflinger writes CII only, of the profiles EN 16931 and XRechnung (HAFL-REQ-004); the ZUGFeRD PDF needs Ghostscript, an optional system package, and without it the XML is the e-invoice ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.md)).
+
+## User Stories
+
+The personas are REQ-001's.
+
+- REQ-002-P1-1. As the operator, I need the e-invoice made when I submit a sales invoice, in the form its customer accepts, so that I never make it as a step of its own or send a different one.
+- REQ-002-P1-2. As the operator, I need a sales invoice whose e-invoice fails kept from being submitted, with the reason on its fields, so that no invoice is booked that its customer's system rejects.
+- REQ-002-P1-3. As the operator, I need to state when I delivered, where it isn't the invoice date, so that the e-invoice states the time of supply German law asks for.
+- REQ-002-P1-4. As the operator, I need invoicing to go on as XML where the ZUGFeRD PDF can't be made, and to see why, so that a missing system package never stops it.
+- REQ-002-P3-1. As the maintainer, I need values one company needs, such as a register number, added by that company's own app, so that they stay out of this app.
+
+## Requirement Rules
+
+- SHALL = mandatory · SHOULD = recommended · MAY = optional
+- Every SHALL verifiable (test / benchmark / inspection / analysis)
+- One requirement = one idea
+
+## Terms
+
+- **E-invoice profile**: the app's field on the customer and the sales invoice that says which e-invoice the customer accepts: EN 16931 (a ZUGFeRD PDF), XRechnung, or None (no e-invoice). EN 16931 and XRechnung name the profile the e-invoice's BT-24 claims; None is no profile.
+- **Blocking finding**: a finding Haflinger flags `fatal` or `error`. A `warning` or `information` doesn't block.
+- **Making the e-invoice**: everything from the start of the mapping until the e-invoice is kept (REQ-001-PRS-F005), during the submit.
+- **Complete sales invoice**: one whose company, customer, addresses, tax templates, units of measure, modes of payment and bank account hold every stored value REQ-002-PRS-F010 reads, with a buyer reference for XRechnung, and which none of REQ-002-PRS-F011's cases applies to.
+
+## URS — Functional
+
+#### REQ-002-URS-F001: The e-invoice made at submit
+
+**Description**: The app SHALL make the e-invoice of a sales invoice when the operator submits it, once, in the invoice's e-invoice profile, and SHALL hand out that e-invoice for the invoice from then on.
+
+**Related User Stories**: REQ-002-P1-1 | **Rationale**: What the customer received and what the books keep are the same file; made anew at each download, it would follow records changed since, such as the customer's address.
+
+#### REQ-002-URS-F002: No submit with a failed e-invoice
+
+**Description**: The app SHALL NOT let a sales invoice be submitted whose e-invoice can't be made or has a blocking finding, and SHALL show the reasons on the invoice (REQ-001-PRS-F004).
+
+**Related User Stories**: REQ-002-P1-2
+
+#### REQ-002-URS-F003: The profile the customer accepts
+
+**Description**: The operator SHALL be able to record per customer which e-invoice profile it accepts, and to change it for one invoice.
+
+**Related User Stories**: REQ-002-P1-1 | **Rationale**: The buyer decides what it accepts: public buyers require XRechnung, businesses must accept any e-invoice under EN 16931, and private customers need none.
+
+#### REQ-002-URS-F004: The time of supply
+
+**Description**: The e-invoice SHALL state only the delivery date and invoicing period held in the sales invoice's own fields, which the operator can see and change until submit.
+
+**Related User Stories**: REQ-002-P1-3 | **Rationale**: §14(4) no. 6 UStG; ERPNext 16's sales invoice has no delivery date of its own.
+
+#### REQ-002-URS-F005: The sales invoice mapped
+
+**Description**: The mapping SHALL fill the seller, the buyer, the lines, VAT, the additional discount, the totals and the payment instructions from the sales invoice and its records, as REQ-001-URS-F001 allows; other terms are left to other apps (REQ-002-URS-F006).
+
+**Related User Stories**: REQ-002-P1-1 | **Rationale**: Quality goal 1, correctness ([arc42 §1](../arc42/README.md#1-introduction-and-goals)).
+
+#### REQ-002-URS-F006: Values added by other apps
+
+**Description**: Other apps SHALL be able to add values to an e-invoice before it is written, without changing the app, and what they add SHALL be checked like the rest.
+
+**Related User Stories**: REQ-002-P3-1
+
+#### REQ-002-URS-F007: The kept e-invoice sent
+
+**Description**: When the operator e-mails a sales invoice from ERPNext, the app SHALL select its kept e-invoice as the attachment by default, instead of a newly printed PDF.
+
+**Related User Stories**: REQ-002-P1-1 | **Rationale**: ERPNext's e-mail dialog attaches a newly printed PDF by default, which holds no XML; the customer would get an ordinary PDF instead of the e-invoice.
+
+## URS — Non-Functional
+
+#### REQ-002-URS-NF001: Without the ZUGFeRD PDF
+
+**Description**: Where the ZUGFeRD PDF can't be made, the app SHALL make the e-invoice as XML and say on the invoice why; it SHALL NOT hand out a ZUGFeRD PDF that doesn't declare PDF/A.
+
+**Related User Stories**: REQ-002-P1-4 | **Rationale**: [ADR-001](../arc42/adr/ADR-001-a-frappe-app.md); the XML is the e-invoice, the PDF a convenience for readers without e-invoicing software.
+
+#### REQ-002-URS-NF002: Submit within a bound
+
+**Description**: Making the e-invoice SHALL end within a time limit, and a submit that reaches it SHALL be refused with a reason.
+
+**Related User Stories**: REQ-002-P1-2 | **Rationale**: The official rules run in Saxon and may take seconds; the submit waits for them, and a web request has a time limit of its own.
+
+#### REQ-002-URS-NF003: Outside programs run safely
+
+**Description**: A program the app runs outside Python SHALL read only the files the app made for it, in the program's safe mode, within a time limit.
+
+**Related User Stories**: REQ-002-P1-4 | **Rationale**: Ghostscript's interpreter has had many security holes ([ITEM-001](../backlog/item-001-invoices-in-erpnext.md#pdfa-from-erpnext)).
+
+## PRS — Functional
+
+#### REQ-002-PRS-F001: The e-invoice profile
+
+**Description**: The app SHALL add a field "E-invoice profile" with the values EN 16931, XRechnung and None to the customer and to the sales invoice. The sales invoice's field SHALL take the customer's value when the customer is set; where the customer's is empty, EN 16931 for a customer of the type Company or Partnership and None for one of the type Individual. The operator SHALL be able to change it until the invoice is submitted. BT-24 SHALL follow the invoice's field. The app SHALL NOT choose XRechnung itself, as from a buyer reference.
+
+**Related URS**: REQ-002-URS-F003 | **Rationale**: Every customer existing at install has an empty field; the customer type ERPNext records keeps private customers' invoices from needing an e-invoice they don't want.
+
+**Definition of Done**: a sales invoice for a customer with XRechnung gets XRechnung and BT-24 `urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`; a company customer with an empty field and a buyer reference gets EN 16931 and BT-24 `urn:cen.eu:en16931:2017`; an individual with an empty field gets None; changing the invoice's field leaves the customer's as it was; the field is read-only once the invoice is submitted (`test_profile`, in a bench).
+
+#### REQ-002-PRS-F002: Which sales invoices get one
+
+**Description**: The app SHALL make an e-invoice for every sales invoice submitted with the profile EN 16931 or XRechnung, and none for one with None or for an opening invoice ("Is Opening Entry").
+
+**Related URS**: REQ-002-URS-F001 | **Rationale**: An opening invoice carries a balance over from an earlier system, where it was invoiced; it goes to nobody.
+
+**Definition of Done**: a sales invoice with None and an opening invoice with EN 16931 are submitted without an e-invoice and without a message about one (`test_which_invoices`, in a bench).
+
+#### REQ-002-PRS-F003: Made at submit, or no submit
+
+**Description**: The app SHALL make the e-invoice while the sales invoice is being submitted, before the submit completes. Where the mapping or Haflinger refuses, or the German VAT check has a blocking finding, the submit SHALL fail and the invoice stay a draft, with every refusal and the findings it carries shown (REQ-001-PRS-F004), and no e-invoice kept. The German VAT check's other findings SHALL be shown and the submit complete.
+
+**Related URS**: REQ-002-URS-F001, REQ-002-URS-F002 | **Rationale**: Haflinger hands out the official rules' findings only with a refusal; writing an invoice that passes gives no warnings to show.
+
+**Definition of Done**: a complete sales invoice is submitted with its e-invoice kept; an EN 16931 invoice of more than 250 EUR whose customer address has no post code fails with `BR-DE-9` from the German VAT check and stays a draft without an e-invoice; an XRechnung invoice without a buyer reference fails with `BR-DE-15`; an invoice of more than 250 EUR whose delivery date the operator cleared is submitted, with `BR-DE-TMP-32` shown (`test_submit`, in a bench).
+
+#### REQ-002-PRS-F004: The ZUGFeRD PDF
+
+**Description**: For the profile EN 16931, the e-invoice SHALL be a PDF/A-3 file whose pages are the sales invoice as ERPNext prints it with its default print format and letter head, and which holds the written CII byte for byte as its embedded invoice.
+
+**Related URS**: REQ-002-URS-F001 | **Rationale**: [ADR-001](../arc42/adr/ADR-001-a-frappe-app.md) names how: Ghostscript converts ERPNext's PDF, and `haflinger.pdf.embed` embeds the XML. XRechnung goes out as XML, as `embed` takes only CII of the profile EN 16931.
+
+**Definition of Done**: the ZUGFeRD PDF of a sales invoice passes veraPDF as PDF/A-3; `haflinger.pdf.extract_xml` gives back the written CII byte for byte; its text is the text of ERPNext's print of the invoice (`test_zugferd_pdf`, in a bench with Ghostscript).
+
+#### REQ-002-PRS-F005: Without the ZUGFeRD PDF, the XML
+
+**Description**: Where Ghostscript is missing, printing or Ghostscript fails, Ghostscript exceeds its time limit, or `haflinger.pdf.embed` refuses, the app SHALL keep the written CII as the e-invoice of an EN 16931 invoice, complete the submit, and show on the invoice that there is no ZUGFeRD PDF, naming the step and its cause. That XML stays the invoice's e-invoice.
+
+**Related URS**: REQ-002-URS-NF001
+
+**Definition of Done**: with Ghostscript unavailable, a sales invoice with EN 16931 is submitted with the CII kept and the message naming Ghostscript; with a Ghostscript that exits with an error, with a print format that raises, and with a printed PDF `embed` refuses, the same, each naming its step (`test_without_zugferd_pdf`, in a bench).
+
+#### REQ-002-PRS-F006: Ghostscript run safely
+
+**Description**: The app SHALL run Ghostscript only on the PDF it printed for the invoice, with Ghostscript's SAFER mode on, and stop it after 30 seconds.
+
+**Related URS**: REQ-002-URS-NF003 | **Rationale**: One page took 60 ms (ITEM-001); 30 seconds leaves room for long invoices with images inside REQ-002-PRS-NF001's 60 seconds.
+
+**Definition of Done**: inspection of the code shows the printed PDF as Ghostscript's only input and SAFER mode never switched off; a Ghostscript that sleeps past the limit leads to REQ-002-PRS-F005 (inspection; `test_ghostscript_limit`, in a bench).
+
+#### REQ-002-PRS-F007: The kept e-invoice handed out
+
+**Description**: A submitted or cancelled sales invoice SHALL offer the operator its kept e-invoice for download, as kept (REQ-001-PRS-F005); the app SHALL NOT make it again for that.
+
+**Related URS**: REQ-002-URS-F001
+
+**Definition of Done**: after the customer's address changes, the download of a submitted invoice's e-invoice still gives the bytes kept at submit, and so does the download after the invoice is cancelled (`test_download`, in a bench).
+
+#### REQ-002-PRS-F008: The delivery date
+
+**Description**: The app SHALL add a field "Delivery date" to the sales invoice, filled when the invoice is created: with the latest posting date of the delivery notes its lines come from, else with its posting date. The operator SHALL be able to change or clear it until submit. BT-72 SHALL come from this field alone; where it is empty, the e-invoice has no BT-72. The invoice's "From Date" and "To Date", where both are set, SHALL be the invoicing period (BG-14).
+
+**Related URS**: REQ-002-URS-F004 | **Rationale**: The operator sees the date on the invoice and corrects it where the delivery was on another day; a print format may show it on the readable invoice.
+
+**Definition of Done**: an invoice created from delivery notes of 3 and 5 November has 5 November; one created without has its posting date; one changed to 3 November gives BT-72 3 November; one cleared gives no BT-72; "From Date" and "To Date" give BG-14, "From Date" alone none (`test_delivery_date`, in a bench).
+
+#### REQ-002-PRS-F009: The buyer reference
+
+**Description**: The app SHALL add a field "Buyer reference" to the customer and to the sales invoice; the invoice's field SHALL take the customer's value when the customer is set, the operator SHALL be able to change it until submit, and BT-10 SHALL come from it.
+
+**Related URS**: REQ-002-URS-F005 | **Rationale**: For a public buyer it holds the Leitweg-ID, which may differ per office or order. That XRechnung requires it is KoSIT's rule `BR-DE-15`, which Haflinger runs; the app doesn't check it again.
+
+**Definition of Done**: the customer's buyer reference reaches BT-10; one changed on the invoice reaches BT-10 and leaves the customer's as it was; the field is read-only once the invoice is submitted (`test_buyer_reference`, in a bench).
+
+#### REQ-002-PRS-F010: The mapping
+
+**Description**: The mapping SHALL fill these business terms from these stored values and derivations, each as REQ-001-PRS-F001 and REQ-001-PRS-NF001 say, and no other term apart from what other apps add (REQ-002-PRS-F013):
+
+| Business terms | From |
+| :- | :- |
+| BT-1, BT-2 | The invoice's name, its posting date |
+| BT-3 | `380`; `381` for a return ("Is Return (Credit Note)") |
+| BT-5; BT-6, BT-111 | The invoice's currency; where it isn't the company's currency, the company's currency and the invoice's taxes in it |
+| BT-9, BT-20 | The due date; the descriptions of the payment schedule's terms |
+| BT-10, BT-13 | REQ-002-PRS-F009; the customer's purchase order |
+| BT-23 | For XRechnung, the fixed code `urn:fdc:peppol.eu:2017:poacc:billing:01:1.0` |
+| BT-24 | REQ-002-PRS-F001 |
+| BT-25, BT-26 | For a return, the invoice it returns against, and that invoice's posting date |
+| BG-4, BG-5 (seller) | The company's name; the invoice's company tax ID as BT-31 where it has the form of a VAT identifier (an ISO 3166-1 alpha-2 code or `EL`, then 2 to 12 letters or digits), else as BT-32; the company address the invoice names |
+| BT-34 | The company's e-mail, with scheme `EM` |
+| BG-6 (seller contact) | The full name of the user who submits (BT-41); the company's phone (BT-42) and e-mail (BT-43) |
+| BG-7, BG-8 (buyer) | The invoice's customer name and tax ID (BT-48); the customer address it names |
+| BT-49 | The invoice's contact e-mail, else the customer's e-mail, with scheme `EM` |
+| BT-72, BG-14 | REQ-002-PRS-F008 |
+| BG-15 | The shipping address the invoice names, where it isn't the customer address |
+| BT-81 | REQ-001-PRS-F002, from the mode of payment REQ-002-PRS-F014 names |
+| BT-84, BT-86 | For the means codes `30` and `58`: the IBAN of the company's default bank account that isn't disabled, and its bank's SWIFT number |
+| BG-25 (lines) | Per line: its row number (BT-126), quantity and unit (BT-129, BT-130), amount and rate, before the additional discount (BT-131, BT-146), item name (BT-153), description as plain text, its HTML tags removed, entities decoded and paragraphs and line breaks kept as line breaks (BT-154), item code (BT-155), VAT category (REQ-001-PRS-F003) and rate (BT-151, BT-152) |
+| BG-20 | Per VAT category and rate whose lines ERPNext's additional discount reduced, one allowance: the sum of those lines' amounts less their net amounts (BT-92), the reason code `95` (BT-98), the category and rate (BT-95, BT-96) |
+| BG-22 | BT-106 the sum of the lines' amounts; BT-107 the sum of the allowances; BT-109 the net total; BT-110 the total taxes; BT-112 the grand total; BT-113 the advances allocated and, with "Include Payment (POS)", the paid amount, in the invoice's currency; BT-114 the rounding adjustment; BT-115 as BT-112 less BT-113 plus BT-114 |
+| BG-23 | Per VAT category and rate: the sum of the lines' net amounts (BT-116), and the tax ERPNext computed on them (BT-117) |
+
+For a return, which ERPNext stores with negative quantities and amounts, the mapping SHALL reverse the signs of quantities and amounts, and of no rate or price, as a credit note states them positive.
+
+**Related URS**: REQ-002-URS-F005 | **Rationale**: The allowances are what ERPNext took off the lines, whether it applies the additional discount to the net or the grand total, so their sum is BT-107 and the totals add up. A company with a tax number and no VAT identifier needs a register number or another seller identifier (CEN's `BR-CO-26`), which another app adds (REQ-002-PRS-F013).
+
+**Definition of Done**:
+
+- For each row, a test sets the stored values and finds them in the model, and with them empty, the terms empty (REQ-001-PRS-F001).
+- A return of two lines gives a credit note with positive quantities and amounts and its rates unchanged, naming the returned invoice.
+- An additional discount on lines of 19 % and 7 %, once on the net total and once on the grand total, gives one allowance per rate whose sum is BT-107, and totals that add up.
+- A company tax ID `DE123456789` gives BT-31 and `12/345/67890` BT-32.
+- A line description `<p>Repair &amp; service</p><p>Heater</p>` gives `Repair & service` and `Heater` on two lines.
+- A foreign-currency invoice with an advance gives BT-113 and BT-115 in the invoice's currency (`test_mapping`).
+
+#### REQ-002-PRS-F011: Cases refused
+
+**Description**: The mapping SHALL stop with a refusal that names the field or row for a sales invoice that is a debit note ("Is Rate Adjustment Entry (Debit Note)"), has a tax row whose type isn't "On Net Total" or whose tax is included in the basic rate, has a cash or non-trade discount ("Is Cash or Non Trade Discount"), or has a write-off amount.
+
+**Related URS**: REQ-002-URS-F002, REQ-002-URS-F005 | **Rationale**: For each, the e-invoice would state totals or a type the official rules reject or the books don't hold: a debit note has no type of its own here; a tax included in the rate or a cash discount changes the grand total apart from the lines; a write-off makes the amount due differ from the totals.
+
+**Definition of Done**: one invoice per case fails at submit with the refusal naming its field or row, and stays a draft (`test_refused_cases`, in a bench).
+
+#### REQ-002-PRS-F012: Common invoices written
+
+**Description**: For a complete sales invoice of each of these kinds, making the e-invoice SHALL end without a refusal or blocking finding, in both profiles: a single VAT rate; several VAT categories and rates; a return; a foreign currency; the additional discount on the net total and on the grand total; a rounding adjustment; an advance allocated; a payment included (POS).
+
+**Related URS**: REQ-002-URS-F005 | **Rationale**: Haflinger refuses an invalid invoice itself; what the app answers for is that ordinary invoices aren't refused.
+
+**Definition of Done**: one test per kind and profile makes the e-invoice, with no refusal, and `validate` and `check_german_vat` find no blocking finding in it (`test_common_invoices`, in a bench).
+
+#### REQ-002-PRS-F013: Values added by other apps
+
+**Description**: Before the model is written, the app SHALL call each function other apps list under the hook `haflinger_saddle_before_write`, in the order the apps are installed, with the sales invoice and the model, and write the model the last one returns; what they add or change is written, checked and kept like the rest (REQ-002-PRS-F003). A function that raises SHALL fail the submit with its message.
+
+**Related URS**: REQ-002-URS-F006 | **Rationale**: REQ-001-PRS-F001 leaves the values a function sets to its app.
+
+**Definition of Done**: a test app's function adds the register number (BT-30) and finds it in the e-invoice; two functions run in install order, the second seeing the first's result; one that adds an electronic address with an unknown scheme fails the submit with the finding; one that raises fails the submit with its message (`test_hook`, in a bench).
+
+#### REQ-002-PRS-F014: The mode of payment
+
+**Description**: The app SHALL have a setting "Default mode of payment". The mode of payment of an e-invoice (REQ-002-PRS-F010, BT-81) SHALL be the one the rows of the invoice's payment schedule name, where they name one; else the setting's. Rows that name different modes SHALL stop the mapping with a refusal naming them.
+
+**Related URS**: REQ-002-URS-F005 | **Rationale**: XRechnung requires payment instructions (`BR-DE-1`), and ERPNext leaves the mode empty in a payment schedule made without a template's mode and clears the schedule of a return; an e-invoice holds one payment means.
+
+**Definition of Done**: a schedule with "Bank transfer" gives its code; a return, with no schedule, gives the setting's; two rows with different modes get the refusal; with neither, an XRechnung invoice fails with `BR-DE-1` (`test_mode_of_payment`, in a bench).
+
+#### REQ-002-PRS-F015: The e-mail dialog
+
+**Description**: For a submitted sales invoice with a kept e-invoice, ERPNext's e-mail dialog SHALL have the kept e-invoice selected as an attachment and the newly printed PDF not selected; the operator MAY change both.
+
+**Related URS**: REQ-002-URS-F007
+
+**Definition of Done**: opening the e-mail dialog on a submitted invoice with EN 16931 shows its ZUGFeRD PDF selected and the print not selected, and the e-mail sent holds the kept bytes; on an invoice without an e-invoice, the dialog is as ERPNext has it (`test_email_dialog`, in a bench).
+
+## PRS — Non-Functional
+
+#### REQ-002-PRS-NF001: Time limit
+
+**Description**: Making the e-invoice SHALL end within 60 seconds in all: each of Haflinger's calls and Ghostscript SHALL get the time that remains. Where the limit is reached while Ghostscript runs, REQ-002-PRS-F005 applies; otherwise the submit SHALL fail with a reason that names the time limit.
+
+**Related URS**: REQ-002-URS-NF002 | **Rationale**: Below the 120 seconds a Frappe bench gives a web request by default, so that the operator gets the reason rather than a timeout page; an EN 16931 invoice runs the official rules three times (`write_cii`, the German VAT check, `embed`).
+
+**Definition of Done**: with the limit lowered to a fraction of a second in a test, the submit fails with the reason naming the time limit and the invoice stays a draft (`test_time_limit`, in a bench).
+
+## Acceptance Criteria
+
+- A sales invoice with EN 16931 or XRechnung is submitted only with its e-invoice made and kept; with None, or as an opening invoice, without one.
+- The profile comes from the customer, from its type where it has none, and can be changed for one invoice; the app never picks XRechnung itself.
+- A refusal or a blocking finding stops the submit, with the reasons on the invoice; the German VAT check's other findings are shown and don't stop it.
+- The delivery date is the invoice's own field, which the operator sees and can change; a cleared one is shown as missing, not filled in.
+- Where the ZUGFeRD PDF can't be made, the XML is the e-invoice and the invoice says why; no PDF that doesn't declare PDF/A goes out as ZUGFeRD.
+- Every row of the mapping is filled from its stored value or derivation, returns become credit notes, the cases ERPNext can't state are refused by name, and the common kinds of invoice are written without a refusal or blocking finding.
+- The download, and ERPNext's e-mail dialog, give the kept e-invoice, not a new one.
+- Other apps add values through the hook, checked like the rest.
+- Making the e-invoice ends within 60 seconds, or the submit fails with that reason.
+
+## Assumptions
+
+- The addresses are taken as their records stand at submit, and kept so in the e-invoice. The readable PDF prints the address text the invoice holds, which ERPNext copied when the address was chosen; should the record change in between, the two differ, as they do in ERPNext's own print.
+- A submit outside the form, through the REST API, Auto Repeat or Data Import, fails the same way, with the reasons in the error the submit raises.
+- The companies the app serves state VAT as a percentage of the net total, excluded from the rate, and invoice shipping and other charges as lines.
+- Skonto comes with HAFL-ITEM-011 (a candidate): Haflinger is to write and read XRechnung's text convention (`#SKONTO#TAGE=…#PROZENT=…#`) with functions beside the model, and the app to map the discount and its date or validity from ERPNext's payment schedule to their values and join the lines into BT-20. Until it is released, the e-invoice states no Skonto, and its requirements come into this spec then.
+- The platforms public buyers receive XRechnung on accept the buyer's e-mail as its electronic address (BT-49); a buyer that requires another, such as its Leitweg-ID under scheme `0204`, gets it through the hook (REQ-002-PRS-F013).
+- A small business without a VAT identifier, which needn't issue e-invoices, sets its customers to None or adds a seller identifier through the hook.
+- Haflinger's `timeout` arguments bound each of its calls, so that REQ-002-PRS-NF001 holds.
+- At run time, `embed`'s check that the PDF declares PDF/A stands behind REQ-002-URS-NF001; that it is PDF/A is shown by veraPDF in the tests (REQ-002-PRS-F004).
+
+## Open Questions
+
+None at present.

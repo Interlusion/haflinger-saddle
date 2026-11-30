@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-11-30 |
+| **Date** | 2026-12-01 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -123,7 +123,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 #### REQ-001-PRS-F001: Stored values only
 
-**Description**: Each business term the mapping fills SHALL come from a stored value, unchanged apart from REQ-001-PRS-F002 and REQ-001-PRS-NF001, or from a derivation the spec that owns the term names with its inputs. A term with neither SHALL be left empty. The same holds the other way: a stored value the mapping sets from the model SHALL come from a business term or a derivation so named.
+**Description**: Each business term the mapping fills SHALL come from a stored value, unchanged apart from REQ-001-PRS-F002 and REQ-001-PRS-NF001, or from a derivation the spec that owns the term names with its inputs. A term with neither SHALL be left empty. The same holds the other way: a stored value the mapping sets from the model SHALL come from a business term or a derivation so named. Exception, for REQ-002: a term another app sets through REQ-002-PRS-F013 is that app's to answer for, and this requirement doesn't cover it.
 
 **Related URS**: REQ-001-URS-F001
 
@@ -172,7 +172,7 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 **Related URS**: REQ-001-URS-F004
 
-**Definition of Done**: tests compare the SHA-256 of the file attached with the bytes handed out, and with the bytes received; the file is private; a second e-invoice for the same sales invoice leaves the first one's file and bytes as they were (tests in a bench).
+**Definition of Done**: tests compare the SHA-256 of the file attached with the bytes handed out, and with the bytes received; the file is private; attaching another file to a document with a kept e-invoice leaves the kept file and its bytes as they were (tests in a bench).
 
 #### REQ-001-PRS-F006: The kept e-invoice protected
 
