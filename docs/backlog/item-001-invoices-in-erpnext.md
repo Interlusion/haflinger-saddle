@@ -19,7 +19,7 @@ What only the ERPNext side can do, and no standards body maintains (HAFL-ADR-003
 - the mapping between ERPNext documents and the model: taxes, Skonto, rounding;
 - matching incoming invoices to suppliers, items and accounts, and the review flow;
 - rendering the readable PDF of an outgoing invoice with ERPNext's print formats, as PDF/A, which the library then turns into a ZUGFeRD PDF; `embed` refuses a PDF that isn't PDF/A (HAFL-REQ-004-PRS-F007; [PDF/A from ERPNext](#pdfa-from-erpnext));
-- completeness under German VAT law beyond the official rules: the seller's tax number (BT-32) when no VAT identifier is given and the delivery date (BT-72) or invoicing period (BG-14), §14(4) UStG; no official rule enforces them, so `write_cii` hands out an invoice without them (HAFL-REQ-004);
+- completeness under German VAT law (§14(4) UStG): the seller's VAT identifier or tax number (BT-31, BT-32) and the time of supply (BT-72, BG-14). CEN's rules require one of BT-31, BT-32 or BT-63 for most VAT categories; KoSIT's German rules check the time of supply, the parties' city and post code and more, but run only on XRechnung, so a ZUGFeRD invoice between businesses gets none of them. The app fills these values from ERPNext; the check that they are there comes from Haflinger, as an optional check for both directions that runs KoSIT's German rules on any invoice the caller names (HAFL-ITEM-010; decided in HAFL-ADR-014, released in Haflinger 0.3.0). Incoming invoices need it most, as input VAT is deductible only from an invoice that meets §14 (§15 UStG). §14(4) UStG implements Article 226 of the EU VAT Directive, so Germany comes first and other countries can follow; a tax adviser reviews the checks before they are relied on;
 - further German specifics, for example a note on cash-basis taxation, if it becomes required;
 - archiving the original invoice unchanged (GoBD);
 - safety with incoming files, where a person or a viewer meets them: virus scanning at intake (mail, upload), in the app or the infrastructure (for example ClamAV); PDFs offered as a download rather than rendered inline, or the invoice shown through KoSIT's visualisation of the XML (HAFL-ITEM-005); attachments inside the XML (BT-125, which the library hands over as bytes) treated as untrusted, scanned, with their names cleaned before saving; reading incoming invoices in a background job with a timeout, because the library doesn't bound the time of reading (HAFL-REQ-003, Assumptions); validation has its own time limit (HAFL-REQ-002-PRS-NF004), and with a `max_size` well below the default of 100 MB, for example 20 MB, because a crafted file takes many times its size in memory when it is read and validated.
@@ -35,6 +35,16 @@ ALYF's European e-Invoice app (`alyf-de/eu_einvoice`, GPL-3.0) is prior work the
 Its `main` branch targets Frappe/ERPNext 17-dev.
 
 How it handles German content beyond the official rules (at commit `1385900`, 2026-10-31): by mapping, not by checks. The company's Tax ID is written as a VAT identifier (BT-31) when it is one, otherwise as a tax number (BT-32, `schemeID="FC"`); nothing checks that either is present. A delivery date (BT-72) is always written: the latest delivery date of the lines, else the end of the billing period, else the invoice date. The billing period (BG-14) comes from the invoice's from and to dates. Validation runs only the official rules, on outgoing invoices before submission and on imported ones; nothing checks German content in incoming invoices, and there is nothing on cash-basis taxation.
+
+## Needs heard for outgoing invoices
+
+From a deployment of ERPNext 16 that uses European e-Invoice today, as input for REQ-002:
+
+- **The e-invoice built once, at submit.** European e-Invoice builds a new PDF and XML at each download, from the records as they stand then: the addresses from the Address records, not the invoice. When the XML fails, the PDF goes out without it and the error is only logged; its attachment at submit covers XRechnung only and doesn't stop the submit. Wanted: the XML, and the ZUGFeRD PDF, built and kept at submit, and the submit refused when a step fails.
+- **Values beyond ERPNext's fields**, which European e-Invoice leaves to a hook (`after_einvoice_generation`): the register number (BT-30), a tax number (BT-32) beside the VAT identifier, the legal information (BT-33), notes (BT-22) and an exemption text for one invoice (BT-120).
+- **Checks at submit that can stop it**, as European e-Invoice offers.
+- **Opening invoices** (`is_opening`) get no payment schedule, so no due date, and fail `BR-CO-25`: left out, or treated apart.
+- **XRechnung goes out as XML only:** `embed` takes only CII whose BT-24 is exactly `urn:cen.eu:en16931:2017`.
 
 ## PDF/A from ERPNext
 
@@ -56,8 +66,8 @@ What Ghostscript costs:
 
 ## Open Questions
 
-- The German checks beyond the official rules (§14(4) UStG content such as BT-32, BT-72 or BG-14): an optional rule set of Haflinger's own in the library, with findings of their own, for incoming and outgoing invoices and testable without ERPNext; or in the app, as listed above? Either way, each rule cites its paragraph and the date it was last checked, and a tax adviser reviews the set before it is relied on.
 - Which of its needs are requirements on the library, for HAFL-REQ-001 to HAFL-REQ-004, and which are the app's own, for its specs (HAFL-ADR-004)?
+- Values beyond ERPNext's fields (BT-22, BT-30, BT-33, a second BT-32, BT-120 for one invoice): fields of the app's own, or a hook for other apps to fill?
 - Which profile does an ERPNext invoice get by default: XRechnung for public buyers, ZUGFeRD EN 16931 otherwise?
 - The delivery date (BT-72) when ERPNext has none: write the invoice date, as European e-Invoice does (§14(4) UStG allows a delivery date equal to the invoice date, but the invoice then states a date nobody entered), or require a real one?
 - Does Frappe Cloud install the system packages of an app from its Marketplace, as it does for an app on a private bench ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.md))?
