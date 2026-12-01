@@ -8,17 +8,23 @@ Haflinger Saddle: XRechnung and ZUGFeRD e-invoicing for ERPNext, a Frappe app bu
 
 ## Rules
 
-- **Format knowledge lives in Haflinger.** The elements of CII and UBL, the official rules and how XML goes into a ZUGFeRD PDF belong to the library; this app holds none of them. What the library lacks is changed there, in its own repository (HAFL-ADR-001).
+- **Format knowledge lives in Haflinger.** The elements of CII and UBL, the official rules and how XML goes into a ZUGFeRD PDF belong to the library; this app holds none of them. What the library lacks is changed there, in its own repository (HAFL-ADR-001); a spec that waits for it cites Haflinger's item, `HAFL-ITEM-012`.
 - **Easy to install, for anyone.** The app installs into a bench like any other app, with nothing else to host. What needs more than pip, such as Ghostscript for the ZUGFeRD PDF, is optional, and the app says plainly where it is missing; it never hands out a PDF that only looks like ZUGFeRD.
 - **Incoming invoices are outside input.** They are read only through Haflinger, in a background job, with a size limit.
-- **GPL-3.0**, as the app imports ERPNext. Code from other GPL apps comes in only with attribution.
+- **Amounts are `Decimal`, exactly as ERPNext keeps them.** ERPNext hands numbers to Python as floats; the mapping turns each into a `Decimal` at its field's precision, with no float arithmetic and no rounding on the way (REQ-001-PRS-NF001).
+- **GPL-3.0**, as the app imports ERPNext. Code from other apps comes in only under a licence compatible with it, and with attribution ([ADR-003](docs/arc42/adr/ADR-003-licences-and-name.md)).
 - The project is **Haflinger Saddle** in prose, `haflinger_saddle` as the app and package, `haflinger-saddle` as the repository, and `SADL` as the project code that others use for its documents (`SADL-ADR-001`).
 - The names "ERPNext" and "Frappe" don't go into the project or package name (Frappe's trademark policy); descriptions may say "for ERPNext".
 - Nothing specific to one company goes into this repository: examples use placeholders such as `Example GmbH`, and no real VAT identifiers, IBANs or BICs.
 
 ## Docs
 
-Start at `docs/README.md`. Decisions are ADRs, the specs are the contract: a changed behaviour starts there, then tests, then code. Commit the tests before the code (`test:` then `feat:`).
+Start at `docs/README.md`. Decisions are ADRs, the specs are the contract: a changed behaviour starts there, then tests, then code. Read REQ-001 first, then the spec the placement map in the [specs index](docs/specs/README.md) names.
+
+- **Tests first** where a spec's Definition of Done describes the behaviour: write the failing test from it, run it red, then write the code. Commit the tests before the code (`test:` then `feat:`).
+- Write requirement IDs in full (`REQ-003-PRS-F015`, not `PRS-F015`), and business terms by their EN 16931 ID (`BT-110`, `BG-23`).
+- **ADRs and specs state the rule, not the current version.** Version bounds and pins live where the tools read them, such as `pyproject.toml`; a version stays in a document only as a dated fact ("measured with ERPNext 16.55.0 on 2026-11-20").
+- **Analyses are temporary.** `docs/analysis/analysis-NNN-*.md` hold reviews and research; once their findings are carried into ADRs, specs, guides or the backlog, they move to `docs/analysis/archive/`. ADRs, specs and guides never link to an analysis: they state the facts they rely on.
 
 Haflinger's documents are named by their ID with Haflinger's project code in front, `HAFL-ADR-010`, `HAFL-REQ-004-PRS-F007`, mostly without a link: IDs never change, paths and headings may. Haflinger knows next to nothing of this app; references run from here to there.
 

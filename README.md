@@ -17,7 +17,7 @@ XRechnung and ZUGFeRD e-invoicing for ERPNext, built on [Haflinger](https://gith
 
 ## Documentation
 
-Start at [docs/README.md](https://github.com/Interlusion/haflinger-saddle/blob/main/docs/README.md): the [architecture](https://github.com/Interlusion/haflinger-saddle/blob/main/docs/arc42/README.md), the [decisions](https://github.com/Interlusion/haflinger-saddle/blob/main/docs/arc42/adr/README.md) and the [backlog](https://github.com/Interlusion/haflinger-saddle/blob/main/docs/backlog/backlog.md).
+Start at [docs/README.md](https://github.com/Interlusion/haflinger-saddle/blob/main/docs/README.md): the [specs](https://github.com/Interlusion/haflinger-saddle/blob/main/docs/specs/README.md), the [architecture](https://github.com/Interlusion/haflinger-saddle/blob/main/docs/arc42/README.md), the [decisions](https://github.com/Interlusion/haflinger-saddle/blob/main/docs/arc42/adr/README.md) and the [backlog](https://github.com/Interlusion/haflinger-saddle/blob/main/docs/backlog/backlog.md).
 
 ## Scope
 

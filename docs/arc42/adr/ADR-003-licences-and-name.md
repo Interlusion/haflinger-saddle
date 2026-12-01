@@ -1,0 +1,86 @@
+# ADR-003: GPL-3.0, what the app uses and ships, and a name without ERPNext or Frappe
+
+| Meta | Value |
+| :- | :- |
+| **Status** | Proposed |
+| **Date** | 2026-12-01 |
+| **Author** | loxy (drafted with Claude) |
+
+## Context
+
+The app imports ERPNext, which is licensed under GPL-3.0; code that imports it is bound by it. Haflinger chose its own licence for that reason, Apache-2.0, and left the app's to the app (HAFL-ADR-009).
+
+What the app uses, and how it gets there:
+
+| Material | Licence | How it reaches a bench |
+| :- | :- | :- |
+| ERPNext | GPL-3.0 | Installed by the administrator; the app imports it |
+| Frappe | MIT | Installed by the administrator; the app imports it |
+| Haflinger | Apache-2.0, which the Free Software Foundation counts as compatible with GPL-3.0 | A dependency pip installs; the app imports it |
+| Haflinger's own dependencies: `defusedxml`, `lxml`, `factur-x`, `pypdf` | PSF, BSD, BSD-3-Clause | Installed by pip with Haflinger |
+| `saxonche` | Mostly MPL-2.0, its files marked "Incompatible With Secondary Licenses" | Installed by pip with Haflinger, which runs it in a worker process of its own (HAFL-ADR-010); whether that suffices beside GPL-3.0 is open ([ITEM-002](../../backlog/item-002-saxonche-licence.md)) |
+| Ghostscript | AGPL-3.0 | A system package the administrator installs, or Frappe Cloud from the app's declaration ([ADR-001](ADR-001-a-frappe-app.md)); the app runs the `gs` program with files in and out |
+| The European Commission's code lists for EN 16931 | Not yet checked | Shipped by the app and imported at install (REQ-001-PRS-F008) |
+| ALYF's European e-Invoice (`alyf-de/eu_einvoice`) | GPL-3.0 | Prior work the app may reuse ([ITEM-001](../../backlog/item-001-invoices-in-erpnext.md)) |
+| veraPDF | GPL-3.0-or-later or MPL-2.0 | Runs in CI only, to check the ZUGFeRD PDF ([ADR-002](ADR-002-toolchain.md)) |
+
+GPL-3.0 governs conveying, not running (section 9): a company that runs ERPNext, the app and their dependencies on its own servers conveys nothing. The questions arise when the app is published, and when someone conveys an image or installer that holds the app with its dependencies.
+
+Frappe's trademark policy doesn't allow "ERPNext" or "Frappe" in the name of a third-party product; a description may say "for ERPNext".
+
+## Decision
+
+- **The app is GPL-3.0**, as it imports ERPNext. A contribution is licensed under the same terms, with no separate agreement and no sign-off line ([CONTRIBUTING.md](../../../CONTRIBUTING.md)).
+- **Code from other apps comes in with attribution**, and only under GPL-3.0 or a licence compatible with it, such as GPL-3.0-or-later, LGPL-3.0, MIT, BSD or Apache-2.0; GPL-2.0-only code doesn't come in. A file that takes such code keeps the source's copyright notice, and `THIRD-PARTY-NOTICES` names the source, its repository and commit, and its licence. ALYF's European e-Invoice is the first candidate.
+- **Python dependencies of the app's own** need a licence compatible with GPL-3.0; any other needs an ADR. `saxonche` reaches the app only through Haflinger and runs outside the app's process (HAFL-ADR-010). The app never imports it, and the question whether this suffices is settled before the app is published ([ITEM-002](../../backlog/item-002-saxonche-licence.md)).
+- **Programs the app runs, such as Ghostscript**, are installed by the administrator, not shipped with the app; the app runs them as separate programs with files in and out, and changes nothing of them. Ghostscript's AGPL-3.0 then asks nothing of the app: its network clause (section 13) binds those who modify Ghostscript. This is a reading, not legal advice.
+- **Files the app ships but didn't write**, such as the Commission's code lists, keep their own terms: each set comes from its publisher's source, with a README naming the source, the version and the terms, and the terms are checked before the files come in.
+- **Tools that run only in CI**, such as veraPDF, are neither shipped nor installed with the app.
+- **The name**: Haflinger Saddle in prose, `haflinger_saddle` as the app and package, `haflinger-saddle` as the repository; the project code `SADL`. "ERPNext" and "Frappe" are not in the project or package name; descriptions may say "for ERPNext", and the README says the app is not affiliated with Frappe Technologies.
+
+## Alternatives Considered
+
+### Alternative 1: A permissive licence, as Haflinger's
+
+**Rejected because**: the app imports ERPNext; a licence other than GPL-3.0 would not hold for the combined work.
+
+### Alternative 2: Only the Frappe Framework, MIT, and none of ERPNext's code
+
+**Rejected because**: the app works on ERPNext's sales and purchase invoices, their taxes and their print formats ([ITEM-001](../../backlog/item-001-invoices-in-erpnext.md)), so it imports ERPNext.
+
+### Alternative 3: A name with ERPNext in it
+
+**Rejected because**: Frappe's trademark policy.
+
+## Consequences
+
+### Positive
+
+- Code from other GPL-3.0 apps for ERPNext, such as ALYF's, can come in with attribution.
+- What the app ships of others' work is visible next to it, with its terms.
+
+### Negative
+
+- The app can't be published until the question on `saxonche` is settled ([ITEM-002](../../backlog/item-002-saxonche-licence.md)).
+- Licences of reused code and shipped files are tracked by hand.
+
+## Reconsideration Triggers
+
+1. A lawyer's answer on `saxonche` beside the GPL-3.0 app ([ITEM-002](../../backlog/item-002-saxonche-licence.md)).
+2. The Commission's terms for the code lists don't allow shipping them; the app would then have the administrator import them.
+3. The app is to be conveyed with Ghostscript or `saxonche` in one image or installer, which brings their licence texts and notices with it.
+4. Frappe changes its trademark policy.
+
+## Compliance
+
+- The app SHALL NOT contain code under a licence incompatible with GPL-3.0.
+- Code taken from another project SHALL keep its copyright notice and be listed in `THIRD-PARTY-NOTICES`.
+- Every set of files the app ships but didn't write SHALL state its source, version and terms next to it.
+- The project and package names SHALL NOT contain "ERPNext" or "Frappe".
+
+## References
+
+- Affects: arc42 [§2](../README.md#2-constraints), [§11](../README.md#11-risks-and-technical-debt)
+- [ADR-001](ADR-001-a-frappe-app.md), [ADR-002](ADR-002-toolchain.md), [ITEM-001](../../backlog/item-001-invoices-in-erpnext.md), [ITEM-002](../../backlog/item-002-saxonche-licence.md), [AGENTS.md](../../../AGENTS.md)
+- HAFL-ADR-009, HAFL-ADR-010, among [Haflinger's ADRs](https://github.com/Interlusion/haflinger/blob/main/docs/arc42/adr/README.md)
+- [GNU licences: compatibility with GPL-3.0](https://www.gnu.org/licenses/license-list.html)
