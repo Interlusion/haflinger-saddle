@@ -60,12 +60,13 @@ Key constraints: a Frappe app in the bench with nothing else to host ([ADR-001](
 
 General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Haflinger's [E-Invoicing 101](https://github.com/Interlusion/haflinger/blob/main/docs/guides/e-invoicing-101.md). Business term, model and finding are used as HAFL-REQ-001 defines them.
 
-- **E-invoice**: the invoice as XML (CII), or as a ZUGFeRD PDF with the XML embedded, that the app hands out for a sales invoice or receives for a purchase invoice. The readable PDF ERPNext prints is not one.
+- **E-invoice**: the invoice as XML (CII, or UBL as received), or as a ZUGFeRD PDF with the XML embedded, that the app hands out for a sales invoice or receives for a purchase invoice. The readable PDF ERPNext prints is not one.
 - **Stored value**: a value ERPNext has saved, on the document or on a record it links to (company, customer, supplier, address, item, tax template, unit of measure, mode of payment), or a code linked to such a record in a code list. A value the app computes is not one.
 - **Code list**: an official list of codes imported into ERPNext 16's Code List, each of its codes (Common Code) linked to the ERPNext records it applies to: a list the European Commission publishes for EN 16931, or the one KoSIT publishes for XRechnung with the same codes. Where a list has several versions in ERPNext, its latest.
 - **Refusal**: an error with a reason, given instead of a result, by Haflinger (as HAFL-REQ-001 defines it) or by the app.
 - **Mapping**: the app's rules that fill the model's business terms from stored values, and stored values from the model.
 - **Precision**: the number of decimal places ERPNext keeps for a field, from its own setting or the system's settings for currency and other numbers.
+- **Blocking finding**: a finding Haflinger flags `fatal` or `error`. A `warning` or `information` doesn't block.
 
 ## URS — Functional
 
