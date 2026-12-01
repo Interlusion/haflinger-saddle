@@ -16,7 +16,7 @@ What the app is not for:
 
 ## How a change is made
 
-1. **Decision or spec first:** a changed behaviour starts in an ADR or a spec ([docs](docs/README.md)).
+1. **Decision or spec first:** a changed behaviour starts in an ADR or a spec ([docs](docs/README.md)); read REQ-001 first, then the spec the [specs index](docs/specs/README.md) names.
 2. **Tests first,** where a spec's Definition of Done describes the behaviour: the failing test is committed before the code.
 3. **The code,** with the checks passing locally: `uv run mdformat --check .` and `uv audit --locked`, and with Docker `scripts/check-links.sh`, `scripts/check-workflows.sh` and `scripts/check-secrets.sh`. They need uv 0.13.7, which `pyproject.toml` pins (`required-version`) so that `uv.lock` is written the same everywhere, CI included.
 
@@ -24,8 +24,8 @@ What the app is not for:
 
 ## Commits and pull requests
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org/) with the types `feat`, `fix`, `docs`, `ci`, `chore`, `refactor` and `test`, one topic per commit. The pull request template lists what review looks for.
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/) with the types `feat`, `fix`, `docs`, `ci`, `chore`, `refactor` and `test`, one topic per commit, and name requirement IDs in full (`REQ-003-PRS-F015`) and business terms by their EN 16931 ID (`BT-110`). The pull request template lists what review looks for.
 
 ## Licence
 
-Haflinger Saddle is licensed under [GPL-3.0](LICENSE), as it builds on ERPNext. A contribution you submit for inclusion is licensed under the same terms; there is no separate agreement and no sign-off line. Code taken from other GPL-3.0 apps keeps its attribution.
+Haflinger Saddle is licensed under [GPL-3.0](LICENSE), as it builds on ERPNext. A contribution you submit for inclusion is licensed under the same terms; there is no separate agreement and no sign-off line. Code taken from other apps comes only under a licence compatible with GPL-3.0 and keeps its attribution ([ADR-003](docs/arc42/adr/ADR-003-licences-and-name.md)).

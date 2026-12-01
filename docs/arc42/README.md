@@ -28,7 +28,7 @@ Haflinger Saddle is a Frappe app that brings e-invoicing into ERPNext, built on 
 
 | Constraint | Why |
 | :- | :- |
-| GPL-3.0 | The app imports ERPNext (HAFL-ADR-009) |
+| GPL-3.0 | The app imports ERPNext ([ADR-003](adr/ADR-003-licences-and-name.md)) |
 | Runs in a Frappe bench | [ADR-001](adr/ADR-001-a-frappe-app.md) |
 | ERPNext 16 and Frappe 16, Python 3.14; Haflinger within one minor version while at 0.x | [ADR-002](adr/ADR-002-toolchain.md) |
 | Haflinger's public API only, `haflinger` and `haflinger.pdf` | HAFL-ADR-012 |
