@@ -1,0 +1,42 @@
+# The test site for the Frappe layer's tests (ADR-002): MariaDB, Valkey and a bench from the image
+# in tests/site/Dockerfile, with the repository mounted as the app. Started, set up and removed
+# by scripts/test-site.sh; nothing listens outside Docker's network. The passwords are for this
+# local site alone. Its project name, one per checkout, comes from the scripts.
+
+services:
+  db:
+    image: mariadb:11.8.9@sha256:c4124d1afa875e47f2892edf26b482fa54f796e2f342d3717a04ca091a22a9bd
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      # Frappe's queries fail under MariaDB 11.8's default snapshot isolation.
+      - --innodb-snapshot-isolation=OFF
+    environment:
+      MARIADB_ROOT_PASSWORD: test-root
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      retries: 60
+
+  valkey:
+    image: valkey/valkey:8.1.12-alpine@sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc
+    command: [valkey-server, --save, "", --appendonly, "no"]
+
+  # The bench the tests run in, with `docker compose exec`; scripts/test-site.sh makes the site.
+  bench:
+    build:
+      context: ../..
+      dockerfile: tests/site/Dockerfile
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - ../..:/home/frappe/frappe-bench/apps/haflinger_saddle:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      valkey:
+        condition: service_started
+    entrypoint: [sleep, infinity]
+
+volumes:
+  sites:

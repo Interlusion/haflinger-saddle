@@ -1,0 +1,6 @@
+# The test site's image (tests/site/Dockerfile) needs only what pip reads to install the app.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!haflinger_saddle/__init__.py
