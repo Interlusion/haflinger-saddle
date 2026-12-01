@@ -34,7 +34,6 @@ The personas are REQ-001's.
 ## Terms
 
 - **E-invoice profile**: the app's field on the customer and the sales invoice that says which e-invoice the customer accepts: EN 16931 (a ZUGFeRD PDF), XRechnung, or None (no e-invoice). EN 16931 and XRechnung name the profile the e-invoice's BT-24 claims; None is no profile.
-- **Blocking finding**: a finding Haflinger flags `fatal` or `error`. A `warning` or `information` doesn't block.
 - **Making the e-invoice**: everything from the start of the mapping until the e-invoice is kept (REQ-001-PRS-F005), during the submit.
 - **Complete sales invoice**: one whose company, customer, addresses, tax templates, units of measure, modes of payment and bank account hold every stored value REQ-002-PRS-F010 reads, with a buyer reference for XRechnung, and which none of REQ-002-PRS-F011's cases applies to.
 

@@ -6,7 +6,7 @@ REQ-001 is the base spec: the personas, stories and terms, and the rules both di
 | :- | :- | :- |
 | [REQ-001](req-001-core.md) | Core: personas, stories and terms, values and codes between ERPNext and the model, problems shown, where the German VAT check runs, the e-invoice kept, permissions, installing | Draft |
 | [REQ-002](req-002-outgoing.md) | Outgoing invoices: a sales invoice written as XRechnung or ZUGFeRD at submit | Draft |
-| REQ-003 | Incoming invoices: an invoice received, turned into a purchase invoice draft | Planned |
+| [REQ-003](req-003-incoming.md) | Incoming invoices: an invoice received, turned into a purchase invoice draft a person reviews | Draft |
 
 Requirements on Haflinger itself go into Haflinger's specs, in its repository (HAFL-ADR-001); a spec here cites them by ID.
 
@@ -20,7 +20,7 @@ Requirements on Haflinger itself go into Haflinger's specs, in its repository (H
 | :- | :- |
 | REQ-001 Core | Values passed between ERPNext's documents and the model, their precision included; codes taken from ERPNext's records (currency, country, unit, VAT category and exemption reason, payment means) and the code lists the app brings; how Haflinger's refusals and findings are shown; where Haflinger's German VAT check runs; the e-invoice file kept with its document; permissions; installing and uninstalling |
 | REQ-002 Outgoing invoices | A sales invoice turned into an e-invoice: the profile chosen, when it is made and what stops the submit, the cases refused, the delivery date and buyer reference fields, the default mode of payment, values other apps add, the e-invoice attached in ERPNext's e-mail dialog, the mapping of the sales invoice (the company as seller, the customer, lines, taxes, Skonto, rounding, delivery date, payment), the ZUGFeRD PDF, optional system packages such as Ghostscript and how their absence is shown, what is handed out and what is refused |
-| REQ-003 Incoming invoices | An invoice received: intake by e-mail or upload, its size limit, the background job, scanning, matching the company as buyer, the supplier and the items, the purchase invoice draft and its review |
+| REQ-003 Incoming invoices | An invoice received: the intake by e-mail or upload and its statuses, its size and time limits, the background job, scanning left to the infrastructure, how received files are offered, matching the company as buyer, the supplier and the items, duplicates, the IBAN warning, the purchase invoice draft, its taxes and totals check, its review and submit, and who sees an intake |
 
 ## IDs
 
