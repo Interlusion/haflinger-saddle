@@ -1,0 +1,100 @@
+# Development
+
+| Meta | Value |
+| :- | :- |
+| **Date** | 2026-12-01 |
+| **Author** | loxy (drafted with Claude) |
+| **Status** | Current |
+
+How to work on the app: its layout, the checks, and the two kinds of tests with the test site the second needs ([ADR-002](../arc42/adr/ADR-002-toolchain.md)).
+
+## Repository layout
+
+The repository is the app, as `bench get-app` expects it.
+
+```
+haflinger_saddle/           the app's package
+  mapping/                  ERPNext's documents to and from Haflinger's model, in plain
+                            Python, importing nothing of Frappe or ERPNext
+  tests/                    the Frappe layer's tests, run by Frappe's runner in the test site
+  haflinger_saddle/         the app's Frappe module, where its DocTypes will go
+  hooks.py                  what Frappe reads of the app
+  modules.txt, patches.txt  Frappe's lists of the app's modules and patches
+  config/, patches/, public/, templates/   as `bench new-app` writes them
+tests/                      pytest: the mapping's tests and the repository's
+  site/                     the test site: compose.yml, Dockerfile, setup.sh
+scripts/
+  test.sh                   both kinds of tests
+  test-site.sh              the test site up or down
+  check-links.sh            the Markdown link check
+  check-workflows.sh        actionlint and zizmor
+  check-secrets.sh          gitleaks over the commits
+  check-semgrep.sh          Frappe's semgrep rules
+docs/                       specs, architecture, ADRs, guides, backlog
+AGENTS.md                   rules for coding agents; CLAUDE.md imports it
+pyproject.toml, uv.lock, .python-version
+```
+
+## Setup
+
+You need [uv](https://docs.astral.sh/uv/) at the version `pyproject.toml` pins (`required-version`), and Docker for the test site and the link, workflow, secrets and semgrep checks.
+
+```sh
+uv sync --locked            # Python 3.14, Haflinger, the tools
+scripts/test-site.sh up     # the test site, about 2.5 minutes the first time
+scripts/test.sh             # all tests
+```
+
+## Checks
+
+What CI runs, and what to run before a pull request:
+
+```sh
+uv run ruff check
+uv run ruff format --check
+uv run mdformat --check .
+uv run basedpyright
+scripts/test.sh
+scripts/check-links.sh
+scripts/check-workflows.sh
+scripts/check-secrets.sh
+scripts/check-semgrep.sh    # Frappe's semgrep rules
+uv audit --locked           # known vulnerabilities in uv.lock
+```
+
+## Tests
+
+|  | The mapping and the repository | The Frappe layer |
+| :- | :- | :- |
+| Where | `tests/` | `haflinger_saddle/tests/`, files named `test_*.py` |
+| Runner | pytest, without a bench | Frappe's runner, in the test site |
+| Style | pytest functions | `frappe.tests.IntegrationTestCase` classes |
+| Run alone | `scripts/test.sh pytest` | `scripts/test.sh site` |
+
+`scripts/test.sh` runs both; without the test site it runs pytest and says that it skipped the rest. Further arguments go to the runner: `scripts/test.sh pytest -k docs`.
+
+The mapping's tests take plain data, as a document's `as_dict()` gives it: numbers as floats, as ERPNext hands them over (`3.0` for a quantity of three). That the mapping imports nothing of Frappe is checked twice: ruff refuses such an import in `haflinger_saddle/mapping/`, and a test imports the mapping where stand-ins for Frappe and ERPNext would notice.
+
+The repository's tests check that the ADR and specs indexes match their documents, that every requirement ID the repository cites exists, and that no file holds a company's host, e-mail address, IBAN or German VAT ID. A new public site or placeholder goes on the list in `tests/test_no_company_data.py`.
+
+## The test site
+
+ERPNext's official image, pinned by digest in `tests/site/Dockerfile`, with Ghostscript and the app installed; MariaDB and Valkey beside it (`tests/site/compose.yml`). The repository is mounted into the bench, read-only, as the app, so a change of code needs no new image; `scripts/test-site.sh up` rebuilds it when `pyproject.toml` changes. The bench runs as the image's user `frappe`, uid 1000: a checkout it can't read, private to another uid, can't be tested there. Each checkout, a worktree too, has a test site of its own, named after its path.
+
+`up` makes the site `test.localhost` once: ERPNext, then ERPNext's setup wizard for `Example GmbH` in Germany, in euros, with this year in Berlin as its fiscal year, then the app. A kept site is migrated when the image brings other versions of Frappe or ERPNext, or the app changed outside its tests, as that may change what migrating installs; `down` removes it with its data. CI makes a new site on each run.
+
+Test data beyond the company is made by the tests themselves, through ERPNext, with placeholders only.
+
+Known pitfalls of such a site, handled in `tests/site/`:
+
+- MariaDB 11.8 needs `--innodb-snapshot-isolation=OFF` for Frappe, and the site `--mariadb-user-host-login-scope=%`, as the bench connects from another container.
+- The site's encryption key is made right after the site, before any other process: Frappe makes it on first use, two processes may each make one, and secrets saved under the one overwritten can't be read again, such as an Email Account's password.
+- The image's `sites/apps.txt` ends without a newline.
+- The unit `Nos` takes whole quantities only; a fractional quantity needs a unit that allows it.
+- A kept site made in one year lacks the next year's fiscal year; `scripts/test-site.sh down` and `up` make a new one.
+
+## Updating
+
+- **ERPNext's image:** Dependabot proposes each new version 16 in `tests/site/Dockerfile`, after a cooldown of 14 days. The app's lower bounds in `pyproject.toml` stay at the versions it was first tested on; ERPNext 17 is a change of the bounds and of this guide (ADR-002).
+- **Haflinger:** raised by hand in `pyproject.toml` after reading its changelog, within one minor version while it is at 0.x (ADR-002), then `uv lock`.
+- **Frappe's semgrep rules:** `RULES_COMMIT` in `scripts/check-semgrep.sh`, raised by hand to the commit `git ls-remote https://github.com/frappe/semgrep-rules.git HEAD` names; semgrep's image by Dependabot.

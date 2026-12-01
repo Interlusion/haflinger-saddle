@@ -19,7 +19,7 @@ Haflinger Saddle: XRechnung and ZUGFeRD e-invoicing for ERPNext, a Frappe app bu
 
 ## Docs
 
-Start at `docs/README.md`. Decisions are ADRs, the specs are the contract: a changed behaviour starts there, then tests, then code. Read REQ-001 first, then the spec the placement map in the [specs index](docs/specs/README.md) names.
+Start at `docs/README.md`; how to work on the app, its tests and the test site: the [development guide](docs/guides/development.md). Decisions are ADRs, the specs are the contract: a changed behaviour starts there, then tests, then code. Read REQ-001 first, then the spec the placement map in the [specs index](docs/specs/README.md) names.
 
 - **Tests first** where a spec's Definition of Done describes the behaviour: write the failing test from it, run it red, then write the code. Commit the tests before the code (`test:` then `feat:`).
 - Write requirement IDs in full (`REQ-003-PRS-F015`, not `PRS-F015`), and business terms by their EN 16931 ID (`BT-110`, `BG-23`).
@@ -33,5 +33,5 @@ Haflinger's documents are named by their ID with Haflinger's project code in fro
 - Conventional Commits: `feat`, `fix`, `docs`, `ci`, `chore`, `refactor`, `test`.
 - Keep scripts and agents off `api.github.com`: use `git ls-remote`, `raw.githubusercontent.com`, `releases.atom`.
 - Markdown: one line per paragraph, no hard wrapping. The README's links are absolute (`https://github.com/Interlusion/haflinger-saddle/blob/main/<path>`); the few links into Haflinger are absolute, to its `main` branch; everywhere else they are relative.
-- Checks: `uv run mdformat --check .`, and with Docker `scripts/check-links.sh`, `scripts/check-workflows.sh` and `scripts/check-secrets.sh`; CI runs them, with `uv audit --locked`.
+- Checks: `uv run ruff check`, `uv run ruff format --check`, `uv run mdformat --check .`, `uv run basedpyright`, `scripts/test.sh`, and with Docker `scripts/check-links.sh`, `scripts/check-workflows.sh`, `scripts/check-secrets.sh` and `scripts/check-semgrep.sh`; CI runs them, with `uv audit --locked`. `scripts/test.sh` runs the Frappe layer's tests only where the test site runs (`scripts/test-site.sh up`); a change to the Frappe layer is tested there ([development guide](docs/guides/development.md)).
 - Commit or push only when the maintainer asks.

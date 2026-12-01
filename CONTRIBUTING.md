@@ -18,7 +18,7 @@ What the app is not for:
 
 1. **Decision or spec first:** a changed behaviour starts in an ADR or a spec ([docs](docs/README.md)); read REQ-001 first, then the spec the [specs index](docs/specs/README.md) names.
 2. **Tests first,** where a spec's Definition of Done describes the behaviour: the failing test is committed before the code.
-3. **The code,** with the checks passing locally: `uv run mdformat --check .` and `uv audit --locked`, and with Docker `scripts/check-links.sh`, `scripts/check-workflows.sh` and `scripts/check-secrets.sh`. They need uv 0.13.7, which `pyproject.toml` pins (`required-version`) so that `uv.lock` is written the same everywhere, CI included.
+3. **The code,** with the checks passing locally, as the [development guide](docs/guides/development.md) lists them: ruff, basedpyright, mdformat, the tests in the test site, `uv audit`, and with Docker the link, workflow, secrets and semgrep checks. They need uv 0.13.7, which `pyproject.toml` pins (`required-version`) so that `uv.lock` is written the same everywhere, CI included.
 
 [AGENTS.md](AGENTS.md), the rules for coding agents, holds the rules every change follows, such as placeholders instead of company data.
 
