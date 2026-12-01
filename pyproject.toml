@@ -1,18 +1,94 @@
 [project]
 name = "haflinger_saddle"
-version = "0.0.0"
 description = "XRechnung and ZUGFeRD e-invoicing for ERPNext, built on Haflinger"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.14"
-dependencies = []
+# The version is in haflinger_saddle/__init__.py, where Frappe reads it.
+dynamic = ["version"]
+# Frappe and ERPNext are installed and managed by bench, not by pip (ADR-002).
+dependencies = [
+    # Within one minor version while Haflinger is at 0.x, raised by hand (ADR-002).
+    "haflinger[pdf]>=0.3.1,<0.4",
+]
 
-# Until the app's code comes, the tools of the checks: Markdown formatting and the workflows' check.
+[project.urls]
+Repository = "https://github.com/Interlusion/haflinger-saddle"
+Documentation = "https://github.com/Interlusion/haflinger-saddle/blob/main/docs/README.md"
+Issues = "https://github.com/Interlusion/haflinger-saddle/issues"
+
+[build-system]
+# 3.11 is the first to read `license` as an SPDX expression, and `license-files`.
+requires = ["flit_core >=3.11,<4"]
+build-backend = "flit_core.buildapi"
+
+# Checked by bench when it installs the app. The lower bounds are the versions the app was first
+# tested on, in the test site's image (tests/site/Dockerfile); ERPNext 17 is a change of its own
+# (ADR-002).
+[tool.bench.frappe-dependencies]
+frappe = ">=16.56.0,<17.0.0"
+erpnext = ">=16.55.0,<17.0.0"
+
+# Installed by Frappe Cloud when it builds the bench's image: Ghostscript for the ZUGFeRD PDF,
+# which the app does without where it is missing (ADR-001).
+[tool.frappe-cloud]
+apt-dependencies = ["ghostscript"]
+
 [dependency-groups]
+test = [
+    "pytest>=9.1.1",
+    "pytest-timeout>=2.4.0",
+]
 dev = [
+    { include-group = "test" },
+    "basedpyright>=1.40.2",
+    "coverage>=7.17.0",
     "mdformat>=1.0.0",
     "mdformat-gfm>=1.0.0",
+    "ruff>=0.17.3",
     "zizmor>=1.32.0",
 ]
 
 [tool.uv]
 # The one place uv's version is pinned: uv refuses another locally, and CI's setup-uv reads it.
 required-version = "==0.13.7"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "S", "SIM", "RUF", "PT", "TRY", "BLE", "N", "TID"]
+# Refusal reasons are short fixed strings.
+ignore = ["TRY003"]
+# Frappe's controllers declare their fields with these types (ADR-002).
+typing-modules = ["frappe.types.DF"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"frappe".msg = "The mapping imports nothing of Frappe (ADR-002)."
+"erpnext".msg = "The mapping imports nothing of ERPNext (ADR-002)."
+
+[tool.ruff.lint.per-file-ignores]
+# Only the mapping is kept free of Frappe and ERPNext.
+"!haflinger_saddle/mapping/**" = ["TID251"]
+"tests/**" = ["S101"]
+# The Frappe layer's tests are unittest classes, run by Frappe's runner.
+"haflinger_saddle/**/test_*.py" = ["PT"]
+
+[tool.basedpyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.14"
+# The mapping and its tests; the Frappe layer needs Frappe, which only the test site has.
+include = ["haflinger_saddle/mapping", "tests"]
+
+[tool.pytest]
+testpaths = ["tests"]
+# The summary names what failed, as by default, and also what was skipped and why, so that a
+# check that didn't run shows.
+addopts = ["--strict-markers", "-rfEs"]
+required_plugins = ["pytest-timeout"]
+timeout = "300"
+
+[tool.coverage.run]
+branch = true
+source = ["haflinger_saddle.mapping"]
