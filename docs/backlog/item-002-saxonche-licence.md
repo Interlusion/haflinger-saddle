@@ -47,7 +47,7 @@ So Saxonica neither allows nor forbids the in-process combination, and won't wid
 
 ## Open Questions
 
-- HAFL-ADR-010 puts Saxon into a worker process that Haflinger starts, so that no caller's process, the app's included, loads `saxonche`; built on 2026-11-02 (REQ-002-PRS-NF005). A lawyer should still confirm that the boundary suffices before the app is published.
+- HAFL-ADR-010 puts Saxon into a worker process that Haflinger starts, so that no caller's process, the app's included, loads `saxonche`; built on 2026-11-02 (HAFL-REQ-002-PRS-NF005). A lawyer should still confirm that the boundary suffices before the app is published.
 - Which licence texts and notices an image or installer that holds `saxonche` must carry, since the wheel brings none: the lists in the Saxon 13 documentation, checked against the components in the wheel, GraalVM Community Edition's among them.
 
 Also open: whether the app must be GPL-3.0 at all, if it used only the Frappe Framework (MIT) and none of ERPNext's code; the app works on ERPNext's sales and purchase invoices ([ITEM-001](item-001-invoices-in-erpnext.md)), so it would import ERPNext.

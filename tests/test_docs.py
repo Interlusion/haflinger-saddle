@@ -1,0 +1,87 @@
+"""The indexes of the ADRs and the specs match the documents they list, and every requirement
+the repository cites exists."""
+
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ADRS = ROOT / "docs/arc42/adr"
+SPECS = ROOT / "docs/specs"
+
+
+def meta(path: Path) -> dict[str, str]:
+    """A document's meta table: `| **Status** | Accepted |` and so on."""
+    text = path.read_text(encoding="utf-8")
+    return dict(re.findall(r"^\| \*\*(\w+)\*\* \| (.+?) \|$", text, re.M))
+
+
+def rows(index: Path) -> list[list[str]]:
+    """The index's rows that link a document, as their cells."""
+    lines = index.read_text(encoding="utf-8").splitlines()
+    return [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in lines
+        if re.match(r"\| \[(ADR|REQ)-\d{3}\]", line)
+    ]
+
+
+def tracked_text() -> dict[str, str]:
+    """The text of every tracked file that is text."""
+    names = subprocess.run(
+        ["git", "ls-files", "-z"],  # noqa: S607 - git from PATH, as in CI
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+    ).stdout.decode()
+    texts: dict[str, str] = {}
+    for name in filter(None, names.split("\0")):
+        try:
+            texts[name] = (ROOT / name).read_text(encoding="utf-8")
+        except UnicodeDecodeError, FileNotFoundError:
+            continue  # binary, or deleted but not yet committed
+    return texts
+
+
+def test_the_adr_index_lists_every_adr_with_its_title_status_and_last_change() -> None:
+    listed: dict[str, list[str]] = {}
+    for link, title, status, changed in rows(ADRS / "README.md"):
+        match = re.fullmatch(r"\[(ADR-\d{3})\]\((.+\.md)\)", link)
+        assert match, link
+        listed[match[2]] = [match[1], title, status, changed]
+    assert sorted(listed) == sorted(path.name for path in ADRS.glob("ADR-*.md"))
+    for name, (number, title, status, changed) in listed.items():
+        heading = (ADRS / name).read_text(encoding="utf-8").splitlines()[0]
+        assert heading == f"# {number}: {title}", name
+        assert [status, changed] == [meta(ADRS / name)[key] for key in ("Status", "Date")], name
+
+
+def test_the_specs_index_lists_every_spec_with_its_status() -> None:
+    listed: dict[str, str] = {}
+    for link, _, status in rows(SPECS / "README.md"):
+        match = re.fullmatch(r"\[REQ-\d{3}\]\((.+\.md)\)", link)
+        assert match, link
+        listed[match[1]] = status
+    specs = [path.name for path in SPECS.glob("req-*.md") if not path.name.endswith(".history.md")]
+    assert sorted(listed) == sorted(specs)
+    for name, status in listed.items():
+        assert status == meta(SPECS / name)["Status"], name
+
+
+def test_every_requirement_the_repository_cites_exists() -> None:
+    """This app's requirement IDs, not Haflinger's (`HAFL-REQ-…`), in any tracked file."""
+    defined = {
+        match
+        for spec in SPECS.glob("req-*.md")
+        for match in re.findall(
+            r"^#### (REQ-\d{3}-(?:URS|PRS)-N?F\d{3}):", spec.read_text(encoding="utf-8"), re.M
+        )
+    }
+    cited = {
+        f"{name}: {match}"
+        for name, text in tracked_text().items()
+        for match in re.findall(r"(?<![\w-])REQ-\d{3}-(?:URS|PRS)-N?F\d{3}\b", text)
+        if match not in defined
+    }
+    assert defined
+    assert cited == set()
