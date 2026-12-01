@@ -2,7 +2,7 @@
 
 | Meta | Value |
 | :- | :- |
-| **Status** | Proposed |
+| **Status** | Accepted |
 | **Date** | 2026-12-01 |
 | **Author** | loxy (drafted with Claude) |
 
@@ -22,7 +22,15 @@ What `bench new-app` writes on Frappe 16:
 - a pre-commit configuration with ruff, prettier and eslint;
 - a CI workflow that sets up a bench with MariaDB and Redis, installs the app into a new site and runs `bench run-tests`, and a linter workflow that runs Frappe's semgrep rules.
 
-Frappe's tests need a site, with MariaDB and Redis, which takes minutes to set up. The mapping between ERPNext's documents and Haflinger's model is where most of the app's errors would be ([ITEM-001](../../backlog/item-001-invoices-in-erpnext.md)).
+Frappe's tests need a site, with MariaDB and Redis, which takes minutes to set up.
+
+Tried on 2026-12-01 with ERPNext's official image `frappe/erpnext:v16.55.0`, MariaDB and Valkey in Docker Compose, and a throwaway app mounted into the bench's `apps` and installed with the bench's pip, Haflinger with it:
+
+- Frappe's runner ran the app's tests once the site allowed tests (`allow_tests`); the image needed no further packages. It runs Python 3.14.
+- A new site with ERPNext took 45 s; ERPNext's setup wizard for `Example GmbH` (Germany, EUR), run once with `bench execute`, about 7 s; a test that created and submitted a sales invoice, under 2 s.
+- ERPNext 16 makes its test data (`_Test Company` and the rest) for its own tests only; for another app's, the site has no company, fiscal year or warehouse types until the setup wizard has run.
+- An image built on the official one installed Ghostscript 10.05.1 from Debian in 9 s.
+- `as_dict()` gave the quantity `3` as the float `3.0`. The mapping between ERPNext's documents and Haflinger's model is where most of the app's errors would be ([ITEM-001](../../backlog/item-001-invoices-in-erpnext.md)).
 
 ## Decision
 
@@ -30,7 +38,8 @@ Frappe's tests need a site, with MariaDB and Redis, which takes minutes to set u
 - **Python 3.14**, `requires-python = ">=3.14"` as bench writes it, and `.python-version`.
 - **Haflinger within one minor version** while it is at 0.x: `haflinger[pdf]` from the version the app is tested on, below the next minor version, raised by hand after reading Haflinger's changelog, as a change of its own. From Haflinger 1.0.0, within one major version. The bounds are in `pyproject.toml`, not in this ADR.
 - **The mapping in plain Python**: the modules that turn ERPNext's documents into Haflinger's model and back take and return plain data, such as a document's `as_dict()`, and import nothing of Frappe or ERPNext. pytest tests them with uv, without a bench, in seconds, and basedpyright checks them strictly.
-- **A thin Frappe layer**: hooks, custom fields, buttons, background jobs and database access, tested with Frappe's runner in a bench with ERPNext, MariaDB and Redis, locally and in CI as `bench new-app`'s workflow does; the ZUGFeRD PDF there with Ghostscript, checked with veraPDF ([ADR-001](ADR-001-a-frappe-app.md)).
+- **A thin Frappe layer**: hooks, custom fields, buttons, background jobs and database access, tested with Frappe's runner in the test site below; the ZUGFeRD PDF there with Ghostscript, checked with veraPDF ([ADR-001](ADR-001-a-frappe-app.md)).
+- **The test site from ERPNext's official image**, the same on a developer's machine and in CI: Docker Compose with `frappe/erpnext` pinned by digest, MariaDB and Valkey, and an image built on the official one that adds Ghostscript. The app is mounted into the bench and installed with its pip. The site is created once, with ERPNext's setup wizard for `Example GmbH` in Germany and the test data the app's tests need, made by the app's own code; a developer's site is kept between runs, CI makes a new one for each run. Dependabot proposes each new image as a change of its own; the image pinned when the app's tests first run gives ERPNext's lower bound.
 - **What bench writes, kept where Frappe needs it**: `flit_core` and the version in `__init__.py`; Frappe's semgrep rules in CI, pinned to a commit, for what they find in Frappe apps, such as methods open to guests, methods that change data on a GET request, and SQL built from strings; they don't find a missing permission check, which the app's tests and review cover. Frappe Cloud's system packages go into the current `[tool.frappe-cloud]` table ([ADR-001](ADR-001-a-frappe-app.md)), not the older one.
 - **ruff as in Haflinger**: 4 spaces, lines of 100 and Haflinger's strict rule set, which catches mistakes such as a bare `except` or SQL built from strings before review. Files Frappe generates in tabs are reformatted once; the type hints Frappe writes into a DocType's controller keep the file's indentation, so saving a DocType doesn't undo it. Two settings for Frappe: `typing-modules = ["frappe.types.DF"]`, so that ruff reads `DF.Literal["Draft", "Sent"]` in those hints as `Literal`, and the pytest rules off for the Frappe layer's tests, which are unittest classes.
 - **uv beside bench**: uv locks the development tools and the dependencies the mapping's tests need, and runs the checks, as in Haflinger: mdformat, the link, workflow and secrets checks, and `uv audit` of the lock. Today's `pyproject.toml`, which holds only the checks' tools, is merged with the one `bench new-app` writes.
@@ -58,6 +67,18 @@ As `bench new-app` configures ruff, with about 20 rules off, among them unused i
 
 **Rejected because**: while Haflinger is at 0.x, a minor version may change the API, and an update in the bench would break the app without a change of its own.
 
+### Alternative 5: A bench built in CI, as `bench new-app`'s workflow does
+
+CI installs Frappe and ERPNext from their repositories into a new bench, with MariaDB and Redis as services, on each run.
+
+**Rejected because**: it builds what the official image already holds, for minutes on each run, and a developer needs a bench of their own to run the same tests; its versions follow branches rather than one pinned image that Dependabot updates.
+
+### Alternative 6: ERPNext's own test data
+
+ERPNext's tests make `_Test Company` and the records around it.
+
+**Rejected because**: ERPNext makes them for its own tests only, and they don't describe a German company; the app's tests need one with German taxes and addresses.
+
 ## Consequences
 
 ### Positive
@@ -68,7 +89,9 @@ As `bench new-app` configures ruff, with about 20 rules off, among them unused i
 
 ### Negative
 
-- Two test runners, pytest and Frappe's, and CI that sets up a bench.
+- Two test runners, pytest and Frappe's, and Docker for the Frappe layer's tests, locally and in CI.
+- The official image is built to run ERPNext, not to test apps; a change in it can break the test site, which shows in Dependabot's change of the image.
+- The app makes and keeps its own test data in step with ERPNext's setup.
 - Files Frappe generates, and code taken from Frappe or ERPNext, are reformatted to spaces.
 - Haflinger's bound is raised by hand with each of its minor versions.
 
@@ -77,12 +100,13 @@ As `bench new-app` configures ruff, with about 20 rules off, among them unused i
 1. ERPNext 17 is released, or Frappe changes the Python version it requires.
 2. Haflinger reaches 1.0.0.
 3. The mapping can't be kept free of Frappe without copying what Frappe computes, such as taxes or rounding.
+4. ERPNext's official image no longer runs Frappe's test runner, or is no longer published.
 
 ## Compliance
 
 - The mapping's modules SHALL NOT import Frappe or ERPNext.
 - The Haflinger requirement SHALL have an upper bound below its next minor version while it is at 0.x.
-- CI SHALL run the mapping's tests without a bench, and the Frappe layer's in a bench with ERPNext.
+- CI SHALL run the mapping's tests without a bench, and the Frappe layer's in a site of ERPNext's official image, pinned by digest.
 
 ## References
 
