@@ -3,7 +3,7 @@
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-12-01 |
+| **Date** | 2026-12-02 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context
@@ -20,11 +20,13 @@ What the app uses, and how it gets there:
 | Haflinger's own dependencies: `defusedxml`, `lxml`, `factur-x`, `pypdf` | PSF, BSD, BSD-3-Clause | Installed by pip with Haflinger |
 | `saxonche` | Mostly MPL-2.0, its files marked "Incompatible With Secondary Licenses" | Installed by pip with Haflinger, which runs it in a worker process of its own (HAFL-ADR-010); whether that suffices beside GPL-3.0 is open ([ITEM-002](../../backlog/item-002-saxonche-licence.md)) |
 | Ghostscript | AGPL-3.0 | A system package the administrator installs, or Frappe Cloud from the app's declaration ([ADR-001](ADR-001-a-frappe-app.md)); the app runs the `gs` program with files in and out |
-| The European Commission's code lists for EN 16931 | Not yet checked | Shipped by the app and imported at install (REQ-001-PRS-F008) |
+| The code lists for EN 16931, as the European Commission publishes them | Units (UN/ECE Recommendations 20 and 21), VAT categories (UNTDID 5305) and payment means (UNTDID 4461): the United Nations', "all rights reserved"; exemption reasons (VATEX): the Commission's, CC BY 4.0 | Fetched from the Commission at install and imported (REQ-001-PRS-F008); the app doesn't ship them |
 | ALYF's European e-Invoice (`alyf-de/eu_einvoice`) | GPL-3.0 | Prior work the app may reuse ([ITEM-001](../../backlog/item-001-invoices-in-erpnext.md)) |
 | veraPDF | GPL-3.0-or-later or MPL-2.0 | Runs in CI only, to check the ZUGFeRD PDF ([ADR-002](ADR-002-toolchain.md)) |
 
 GPL-3.0 governs conveying, not running (GPL-3.0, sections 2 and 9): a company that runs ERPNext, the app and their dependencies on its own servers conveys nothing. The questions arise when the app is published, and when someone conveys an image or installer that holds the app with its dependencies.
+
+The code lists' terms, as read on 2026-12-02: UNECE publishes its code lists free of charge, and the UN's terms for its websites allow downloading and copying "for the User's personal, non-commercial use, without any right to resell or redistribute them"; the UNTDID directory's page of the VAT categories (5305) says "Copyright United Nations, all rights reserved". The Commission redistributes them in its genericode files, whose pages state no licence; its legal notice licenses the EU's own content under CC BY 4.0 and leaves content the EU doesn't own to its rightholders. European e-Invoice ships the files, assuming them public domain.
 
 Frappe's trademark policy doesn't allow "ERPNext" or "Frappe" in the name of a third-party product; a description may say "for ERPNext".
 
@@ -34,7 +36,8 @@ Frappe's trademark policy doesn't allow "ERPNext" or "Frappe" in the name of a t
 - **Code from other apps comes in with attribution**, and only under GPL-3.0 or a licence compatible with it, such as GPL-3.0-or-later, LGPL-3.0, MIT, BSD or Apache-2.0; GPL-2.0-only code doesn't come in. A file that takes such code keeps the source's copyright notice, and `THIRD-PARTY-NOTICES` names the source, its repository and commit, and its licence. ALYF's European e-Invoice is the first candidate.
 - **Python dependencies of the app's own** need a licence compatible with GPL-3.0; any other needs an ADR. `saxonche` reaches the app only through Haflinger and runs outside the app's process (HAFL-ADR-010). The app never imports it, and the question whether this suffices is settled before the app is published ([ITEM-002](../../backlog/item-002-saxonche-licence.md)).
 - **Programs the app runs, such as Ghostscript**, are installed by the administrator, not shipped with the app; the app runs them as separate programs with files in and out, and changes nothing of them. Ghostscript's AGPL-3.0 then asks nothing of the app: its network clause (AGPL-3.0, section 13) binds those who modify Ghostscript. This is a reading, not legal advice.
-- **Files the app ships but didn't write**, such as the Commission's code lists, keep their own terms: each set comes from its publisher's source, with a README naming the source, the version and the terms, and the terms are checked before the files come in.
+- **The code lists are fetched, not shipped.** The app holds the address and SHA-256 of one release of the Commission's genericode files and imports the lists from it at install (REQ-001-PRS-F008); each company gets them from their publisher, and the app passes none of them on. The UN's terms allow no redistribution; the Commission's own list of exemption reasons comes in the same way, so that all four have one way in.
+- **Files the app ships but didn't write** keep their own terms: each set comes from its publisher's source, with a README naming the source, the version and the terms, and the terms are checked before the files come in.
 - **Tools that run only in CI**, such as veraPDF, are neither shipped nor installed with the app.
 - **The name**: Haflinger Saddle in prose, `haflinger_saddle` as the app and package, `haflinger-saddle` as the repository; the project code `SADL`. "ERPNext" and "Frappe" are not in the project or package name; descriptions may say "for ERPNext", and the README says the app is not affiliated with Frappe Technologies.
 
@@ -63,11 +66,12 @@ Frappe's trademark policy doesn't allow "ERPNext" or "Frappe" in the name of a t
 
 - The app can't be published until the question on `saxonche` is settled ([ITEM-002](../../backlog/item-002-saxonche-licence.md)).
 - Licences of reused code and shipped files are tracked by hand.
+- Installing the app fetches the code lists from `ec.europa.eu`; without access, the administrator imports them later (REQ-001-PRS-F008). A new release of the lists is a change of the address and the checksum.
 
 ## Reconsideration Triggers
 
 1. A lawyer's answer on `saxonche` beside the GPL-3.0 app ([ITEM-002](../../backlog/item-002-saxonche-licence.md)).
-2. The Commission's terms for the code lists don't allow shipping them; the app would then have the administrator import them.
+2. UNECE licenses its code lists for redistribution, or the Commission stops publishing them in genericode; the app could then ship them, or would need another source.
 3. The app is to be conveyed with Ghostscript or `saxonche` in one image or installer, which brings their licence texts and notices with it.
 4. Frappe changes its trademark policy.
 
@@ -76,6 +80,7 @@ Frappe's trademark policy doesn't allow "ERPNext" or "Frappe" in the name of a t
 - The app SHALL NOT contain code under a licence incompatible with GPL-3.0.
 - Code taken from another project SHALL keep its copyright notice and be listed in `THIRD-PARTY-NOTICES`.
 - Every set of files the app ships but didn't write SHALL state its source, version and terms next to it.
+- The app SHALL NOT ship the code lists of UNECE.
 - The project and package names SHALL NOT contain "ERPNext" or "Frappe".
 
 ## References
