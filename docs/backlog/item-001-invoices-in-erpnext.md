@@ -34,6 +34,8 @@ ALYF's European e-Invoice app (`alyf-de/eu_einvoice`, GPL-3.0) is prior work the
 
 Its `main` branch targets Frappe/ERPNext 17-dev.
 
+How it tells a VAT identifier from a tax number (branch `version-16` at commit `a001d94`, 2026-11-10): by form, as REQ-001-PRS-F010 does, two letters and then 2 to 12 letters, digits, `+`, `*` or `.`, with no list of countries or format per country; a customer's Swiss UID (`CHE-123.456.789 MWST`) is compacted to `CHE123456789` and its check digit checked. ALYF's ERPNext Germany (`version-16` at `4233b6f`, 2026-11-30) gives company, customer and supplier fields of their own for the commercial register (type, number, court), and checks the VAT identifiers of customers and suppliers against the EU's VIES service in a scheduled job; European e-Invoice doesn't write the register number.
+
 How it handles German content beyond the official rules (at commit `1385900`, 2026-10-31): by mapping, not by checks. The company's Tax ID is written as a VAT identifier (BT-31) when it is one, otherwise as a tax number (BT-32, `schemeID="FC"`); nothing checks that either is present. A delivery date (BT-72) is always written: the latest delivery date of the lines, else the end of the billing period, else the invoice date. The billing period (BG-14) comes from the invoice's from and to dates. Validation runs only the official rules, on outgoing invoices before submission and on imported ones; nothing checks German content in incoming invoices, and there is nothing on cash-basis taxation.
 
 ## Needs heard for outgoing invoices

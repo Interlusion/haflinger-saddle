@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-01 |
+| **Date** | 2026-12-02 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -209,11 +209,11 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 #### REQ-001-PRS-F010: Identifiers written one way
 
-**Description**: VAT identifiers and IBANs SHALL pass between ERPNext and the model without white space and in capital letters, and SHALL be compared so. A tax ID ERPNext holds SHALL count as a VAT identifier where it then has that form: an ISO 3166-1 alpha-2 code or `EL`, then 2 to 12 letters or digits.
+**Description**: VAT identifiers and IBANs SHALL pass between ERPNext and the model without white space and in capital letters, and SHALL be compared so. A tax ID ERPNext holds SHALL count as a VAT identifier where it then has that form: two letters, then 2 to 12 letters, digits, `+` or `*`.
 
-**Related URS**: REQ-001-URS-F001 | **Rationale**: ERPNext stores both as typed, often with spaces, while the e-invoice and the official rules expect them without; one rule for both directions keeps an identifier the same going out and coming in.
+**Related URS**: REQ-001-URS-F001 | **Rationale**: ERPNext stores both as typed, often with spaces, while the e-invoice and the official rules expect them without; one rule for both directions keeps an identifier the same going out and coming in. Whether the two letters are an ISO 3166-1 alpha-2 code or `EL` is for the official rules to check (BR-CO-9), so the app holds no list of countries. Ireland's older VAT identifiers, still valid, hold `+` or `*`.
 
-**Definition of Done**: a tax ID `DE 123 456 789` and an IBAN stored in groups of four reach the model without spaces; `de123456789` is a VAT identifier and `12/345/67890` isn't; an incoming VAT identifier with spaces matches the same one stored without (tests).
+**Definition of Done**: a tax ID `DE 123 456 789` and an IBAN stored in groups of four reach the model without spaces; `de123456789` and `IE1+23456X` are VAT identifiers and `12/345/67890` isn't; an incoming VAT identifier with spaces matches the same one stored without (tests).
 
 #### REQ-001-PRS-F011: Addresses
 
@@ -228,19 +228,21 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 | State/Province | BT-39 | BT-54 | BT-79 |
 | Country (REQ-001-PRS-F002) | BT-40 | BT-55 | BT-80 |
 
-**Related URS**: REQ-001-URS-F001 | **Rationale**: REQ-002 writes these addresses from ERPNext's records and REQ-003 creates a supplier's address from them; which record an address comes from is the owning spec's.
+The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address lacks, SHALL go into Address Line 2 after the second line and a comma, or alone where the second line is empty.
 
-**Definition of Done**: an address with every field set gives each term of its column, and an address read from the model gives each field back; an empty field gives an empty term (tests).
+**Related URS**: REQ-001-URS-F001 | **Rationale**: REQ-002 writes these addresses from ERPNext's records and REQ-003 creates a supplier's address from them; which record an address comes from is the owning spec's. Adding the third line to the second keeps an incoming address whole; ERPNext never fills it going out.
+
+**Definition of Done**: an address with every field set gives each term of its column, and an address read from the model gives each field back; an address with the lines `Hinterhaus` and `3. OG` gives Address Line 2 `Hinterhaus, 3. OG`; an empty field, or one of white space only, gives an empty term (tests).
 
 ## PRS — Non-Functional
 
 #### REQ-001-PRS-NF001: Numbers with ERPNext's precision
 
-**Description**: A number SHALL reach the model as a `Decimal` with the value ERPNext keeps for it, at the field's precision (`19.99` as `Decimal("19.99")`, not the float's binary expansion; `2.5` in a quantity field of three places as `Decimal("2.500")`). A number from the model SHALL be stored only when the field's precision keeps its value as it is (`1.0000` is kept as `1`); one whose value the field can't keep SHALL be reported, naming the business term and the field, and SHALL NOT be stored rounded without it.
+**Description**: A number SHALL reach the model as a `Decimal` with the value ERPNext keeps for it, at the field's precision (`19.99` as `Decimal("19.99")`, not the float's binary expansion; `2.5` in a quantity field of three places as `Decimal("2.500")`). A number from the model SHALL be stored only when the field's precision keeps its value as it is (`1.0000` is kept as `1`); one whose value the field can't keep, by its precision or by the 12 digits before the decimal point that ERPNext's number columns hold, SHALL be reported, naming the business term and the field, and SHALL NOT be stored rounded without it.
 
 **Related URS**: REQ-001-URS-NF001
 
-**Definition of Done**: tests map amounts such as `0.1`, `19.99` and `1234567.89` and a quantity of `2.5` to the model and compare them as strings; a unit price of `1.2345` in the model, for a rate field that keeps two places, is reported with its business term and field (tests).
+**Definition of Done**: tests map amounts such as `0.1`, `19.99` and `1234567.89` and a quantity of `2.5` to the model and compare them as strings; a unit price of `1.2345` in the model, for a rate field that keeps two places, is reported with its business term and field, and so is an amount of `1000000000000.00` (tests).
 
 #### REQ-001-PRS-NF002: Permissions
 
