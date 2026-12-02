@@ -62,7 +62,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 - **E-invoice**: the invoice as XML (CII, or UBL as received), or as a ZUGFeRD PDF with the XML embedded, that the app hands out for a sales invoice or receives for a purchase invoice. The readable PDF ERPNext prints is not one.
 - **Stored value**: a value ERPNext has saved, on the document or on a record it links to (company, customer, supplier, address, item, tax template, unit of measure, mode of payment), or a code linked to such a record in a code list. A value the app computes is not one.
-- **Code list**: one of the lists of codes the European Commission publishes for EN 16931, imported into ERPNext 16's Code List and known there by its canonical URI: `urn:cef.eu:names:identifier:Unit` (units), `urn:cef.eu:names:identifier:5305` (VAT categories), `urn:cef.eu:names:identifier:VATEX` (exemption reasons), `urn:cef.eu:names:identifier:Payment` (payment means). Each of its codes (Common Code) is linked to the ERPNext records it applies to. Where ERPNext holds several versions of a list, the latest version that links the record, or the code, counts.
+- **Code list**: one of the lists of codes the European Commission publishes for EN 16931, imported into ERPNext 16's Code List and known there by its canonical URI: `urn:cef.eu:names:identifier:Unit` (units), `urn:cef.eu:names:identifier:5305` (VAT categories), `urn:cef.eu:names:identifier:VATEX` (exemption reasons), `urn:cef.eu:names:identifier:Payment` (payment means). Each of its codes (Common Code) is linked to the ERPNext records it applies to. Where ERPNext holds several versions of a list, the latest version that links the record counts; a code is the code of the records whose code it is so.
 - **Refusal**: an error with a reason, given instead of a result, by Haflinger (as HAFL-REQ-001 defines it) or by the app.
 - **Mapping**: the app's rules that fill the model's business terms from stored values, and stored values from the model.
 - **Precision**: the number of decimal places ERPNext keeps for a field, from its own setting or the system's settings for currency and other numbers.
@@ -145,11 +145,11 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 | VAT category, UNTDID 5305 | BT-95, BT-102, BT-118, BT-151 | REQ-001-PRS-F003 |
 | Payment means, UNTDID 4461 | BT-81 | The code linked to the mode of payment in the code list of payment means |
 
-A record without its code SHALL stop the mapping with a refusal naming the record (unit of measure "Box" has no unit code). Where a code from the model has no record, or several, the mapping SHALL report it, naming the code; what follows is the owning spec's.
+A record without its code SHALL stop the mapping with a refusal naming the record (unit of measure "Box" has no unit code), and so SHALL a record with several codes in the list, naming them. Where a code from the model, compared exactly, is the code of no record that isn't disabled, or of several, the mapping SHALL report it, naming the code; what follows is the owning spec's.
 
 **Related URS**: REQ-001-URS-F002 | **Rationale**: The code lists are ERPNext's own mechanism: the operator picks a code from the official list rather than typing it, and a company that set up European e-Invoice, which reads its codes from them too, has its codes in place. The unit of measure's own Common Code field isn't read, so that each code has one place.
 
-**Definition of Done**: tests map each code in each direction a spec maps it, for a record that has it; a unit of measure without a code gets the refusal naming it, and so does one whose code is only in its own Common Code field; a unit code that two units of measure carry, and one that none carries, are reported with the code (tests).
+**Definition of Done**: tests map each code in each direction a spec maps it, for a record that has it; a unit of measure without a code gets the refusal naming it, and so do one whose code is only in its own Common Code field and one linked to two codes; a unit code that two units of measure carry, one that none carries, one in small letters, one only a disabled unit of measure carries, and one an older version links to a unit of measure whose code is now another, are reported with the code (tests).
 
 #### REQ-001-PRS-F003: VAT category from the tax setup
 

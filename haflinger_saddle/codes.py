@@ -1,0 +1,302 @@
+"""Codes from ERPNext's records (REQ-001-PRS-F002) and the VAT category from the tax setup
+(REQ-001-PRS-F003).
+
+Currency and country come from their records. The other codes are linked to their records in
+ERPNext's code lists: a Common Code applies to the unit of measure, mode of payment or tax
+template it stands for. Where ERPNext holds several versions of a list, the latest version that
+links the record counts, so that a newer version imported but not yet linked leaves the older
+one's links in force; a code is the code of the records whose code it is so (REQ-001, Terms).
+ERPNext's own `get_codes_for` reads only the newest version, linked or not, so the app doesn't
+use it.
+
+A record without its code, or with several, is refused; a code from the model that is the code
+of no enabled record, or of several, compared exactly, is reported. Both raise `MappingError`,
+naming the record or the code, with the business term, field and row the caller gives; what
+follows a report is the owning spec's.
+"""
+
+import re
+from typing import Literal
+
+import frappe
+
+from haflinger_saddle.mapping.errors import MappingError
+
+UNITS = "urn:cef.eu:names:identifier:Unit"
+VAT_CATEGORIES = "urn:cef.eu:names:identifier:5305"
+EXEMPTION_REASONS = "urn:cef.eu:names:identifier:VATEX"
+PAYMENT_MEANS = "urn:cef.eu:names:identifier:Payment"
+
+_LIST_NAMES = {
+    UNITS: "units",
+    VAT_CATEGORIES: "VAT categories",
+    EXEMPTION_REASONS: "exemption reasons",
+    PAYMENT_MEANS: "payment means",
+}
+
+type Invoice = Literal["Sales Invoice", "Purchase Invoice"]
+_TAX_TEMPLATES: dict[str, str] = {
+    "Sales Invoice": "Sales Taxes and Charges Template",
+    "Purchase Invoice": "Purchase Taxes and Charges Template",
+}
+ITEM_TAX_TEMPLATE = "Item Tax Template"
+# The records a code is looked up for that can be disabled.
+_ENABLED_FIELD = {"UOM": "enabled", "Mode of Payment": "enabled", "Currency": "enabled"}
+
+
+def _rank(version: str | None) -> tuple[tuple[int, int | str], ...]:
+    """A version's place among others: its runs of digits as numbers, so that 9 comes before
+    10 and ISO dates in their order; numbers and text never compared with each other."""
+    return tuple(
+        (0, int(run)) if run.isdigit() else (1, run)
+        for run in re.findall(r"\d+|\D+", version or "")
+    )
+
+
+def _record_links(uri: str, doctype: str, name: str) -> list[tuple[str, str]]:
+    """The codes, with their names in the list, that the latest version of the list linking the
+    record links it to."""
+    common_code = frappe.qb.DocType("Common Code")
+    link = frappe.qb.DocType("Dynamic Link")
+    code_list = frappe.qb.DocType("Code List")
+    rows = (
+        frappe.qb.from_(common_code)
+        .join(link)
+        .on((link.parent == common_code.name) & (link.parenttype == "Common Code"))
+        .join(code_list)
+        .on(code_list.name == common_code.code_list)
+        .select(code_list.version, common_code.common_code, common_code.title)
+        .where(
+            (code_list.canonical_uri == uri)
+            & (link.link_doctype == doctype)
+            & (link.link_name == name)
+        )
+        .run()
+    )
+    if not rows:
+        return []
+    latest = max(_rank(version) for version, _, _ in rows)
+    return [(code, title) for version, code, title in rows if _rank(version) == latest]
+
+
+def _code(
+    uri: str,
+    doctype: str,
+    name: str | None,
+    *,
+    term: str | None,
+    field: str | None,
+    row: int | None,
+) -> tuple[str, str] | None:
+    """The code linked to a record, with its name in the list; `None` where there is none."""
+    if not name:
+        raise MappingError(f"No {doctype} is set", term=term, field=field, row=row)
+    links = _record_links(uri, doctype, name)
+    codes = sorted({code for code, _ in links})
+    if len(codes) > 1:
+        raise MappingError(
+            f'{doctype} "{name}" is linked to several codes in the list of {_LIST_NAMES[uri]}: '
+            f"{', '.join(codes)}",
+            term=term,
+            field=field,
+            row=row,
+        )
+    if not codes:
+        return None
+    # Lists of one version may name a code differently, as in other languages; one of the
+    # names, always the same.
+    return codes[0], min(title for code, title in links if code == codes[0])
+
+
+def _required_code(
+    uri: str,
+    doctype: str,
+    name: str | None,
+    *,
+    term: str | None,
+    field: str | None,
+    row: int | None,
+) -> str:
+    code = _code(uri, doctype, name, term=term, field=field, row=row)
+    if code is None:
+        raise MappingError(
+            f'{doctype} "{name}" has no code in the list of {_LIST_NAMES[uri]}',
+            term=term,
+            field=field,
+            row=row,
+        )
+    return code[0]
+
+
+def _enabled(doctype: str, names: list[str]) -> list[str]:
+    enabled = _ENABLED_FIELD.get(doctype)
+    if enabled is None or not names:
+        return names
+    return frappe.get_all(
+        doctype, filters={"name": ["in", names], enabled: 1}, pluck="name", order_by="name"
+    )
+
+
+def _record(
+    uri: str, doctype: str, code: str, *, term: str | None, field: str | None, row: int | None
+) -> str:
+    """The one enabled record whose code `code` is, compared exactly."""
+    common_code = frappe.qb.DocType("Common Code")
+    link = frappe.qb.DocType("Dynamic Link")
+    code_list = frappe.qb.DocType("Code List")
+    candidates = (
+        frappe.qb.from_(common_code)
+        .join(link)
+        .on((link.parent == common_code.name) & (link.parenttype == "Common Code"))
+        .join(code_list)
+        .on(code_list.name == common_code.code_list)
+        .select(link.link_name)
+        .distinct()
+        .where(
+            (code_list.canonical_uri == uri)
+            & (link.link_doctype == doctype)
+            & (common_code.common_code == code)
+        )
+        .run(pluck=True)
+    )
+    # The database compares without regard to case; a record counts where its own code, by the
+    # latest version linking it, is this one.
+    names = [
+        name
+        for name in _enabled(doctype, sorted(set(candidates)))
+        if {linked for linked, _ in _record_links(uri, doctype, name)} == {code}
+    ]
+    if len(names) != 1:
+        found = f": {', '.join(names)}" if names else ""
+        raise MappingError(
+            f'{len(names) or "No"} enabled {doctype} records have the code "{code}" in the list '
+            f"of {_LIST_NAMES[uri]}{found}",
+            term=term,
+            field=field,
+            row=row,
+        )
+    return names[0]
+
+
+def currency_code(currency: str) -> str:
+    """BT-5, BT-6: the currency's name in ERPNext, which is its ISO 4217 code."""
+    return currency
+
+
+def currency_for(
+    code: str, *, term: str | None = None, field: str | None = None, row: int | None = None
+) -> str:
+    """The enabled Currency whose name is the code, compared exactly."""
+    if _enabled("Currency", [code]) != [code]:
+        raise MappingError(
+            f'No enabled Currency has the code "{code}"', term=term, field=field, row=row
+        )
+    return code
+
+
+def country_code(
+    country: str | None,
+    *,
+    term: str | None = None,
+    field: str | None = None,
+    row: int | None = None,
+) -> str:
+    """BT-40, BT-55, BT-80: the country's code in ERPNext, in capital letters."""
+    code = frappe.db.get_value("Country", country, "code") if country else None
+    if not code:
+        raise MappingError(f'Country "{country}" has no code', term=term, field=field, row=row)
+    return code.upper()
+
+
+def country_for(
+    code: str, *, term: str | None = None, field: str | None = None, row: int | None = None
+) -> str:
+    """The Country whose code, in capital letters, is the code."""
+    candidates = frappe.get_all("Country", filters={"code": code}, fields=["name", "code"])
+    names = sorted(c.name for c in candidates if (c.code or "").upper() == code)
+    if len(names) != 1:
+        found = f": {', '.join(names)}" if names else ""
+        raise MappingError(
+            f'{len(names) or "No"} Country records have the code "{code}"{found}',
+            term=term,
+            field=field,
+            row=row,
+        )
+    return names[0]
+
+
+def unit_code(
+    uom: str | None, *, term: str | None = None, field: str | None = None, row: int | None = None
+) -> str:
+    """BT-130: the code linked to the unit of measure in the code list of units."""
+    return _required_code(UNITS, "UOM", uom, term=term, field=field, row=row)
+
+
+def uom_for(
+    code: str, *, term: str | None = None, field: str | None = None, row: int | None = None
+) -> str:
+    return _record(UNITS, "UOM", code, term=term, field=field, row=row)
+
+
+def payment_means_code(
+    mode_of_payment: str | None,
+    *,
+    term: str | None = None,
+    field: str | None = None,
+    row: int | None = None,
+) -> str:
+    """BT-81: the code linked to the mode of payment in the code list of payment means."""
+    return _required_code(
+        PAYMENT_MEANS, "Mode of Payment", mode_of_payment, term=term, field=field, row=row
+    )
+
+
+def mode_of_payment_for(
+    code: str, *, term: str | None = None, field: str | None = None, row: int | None = None
+) -> str:
+    return _record(PAYMENT_MEANS, "Mode of Payment", code, term=term, field=field, row=row)
+
+
+def vat_category(
+    doctype: str,
+    template: str,
+    *,
+    term: str | None = None,
+    field: str | None = None,
+    row: int | None = None,
+) -> str:
+    """BT-95, BT-102, BT-118, BT-151: the VAT category linked to a tax template; never from its
+    rate."""
+    return _required_code(VAT_CATEGORIES, doctype, template, term=term, field=field, row=row)
+
+
+def exemption_reason(
+    doctype: str,
+    template: str,
+    *,
+    term: str | None = None,
+    field: str | None = None,
+    row: int | None = None,
+) -> tuple[str, str] | None:
+    """BT-121 and BT-120: the exemption reason linked to a tax template and its name in the
+    list; `None` where none is."""
+    return _code(EXEMPTION_REASONS, doctype, template, term=term, field=field, row=row)
+
+
+def line_tax_template(
+    invoice: Invoice,
+    taxes_and_charges: str | None,
+    item_tax_template: str | None,
+    *,
+    row: int | None = None,
+) -> tuple[str, str]:
+    """The tax template a line's VAT category comes from: its item tax template where it has
+    one, else the invoice's taxes and charges template."""
+    if item_tax_template:
+        return ITEM_TAX_TEMPLATE, item_tax_template
+    if taxes_and_charges:
+        return _TAX_TEMPLATES[invoice], taxes_and_charges
+    label = frappe.get_meta(invoice).get_label("taxes_and_charges")
+    raise MappingError(
+        f"{label} is empty and the line has no item tax template", field=label, row=row
+    )

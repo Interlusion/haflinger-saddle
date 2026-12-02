@@ -1,0 +1,281 @@
+"""Codes from ERPNext's records (REQ-001-PRS-F002) and the VAT category from the tax setup
+(REQ-001-PRS-F003). Each test makes the code lists it needs, as the app's own lists come from the
+Commission at install (REQ-001-PRS-F008)."""
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from haflinger_saddle import codes
+from haflinger_saddle.mapping.errors import MappingError
+
+COMPANY = "Example GmbH"
+SALES = "Sales Taxes and Charges Template"
+PURCHASE = "Purchase Taxes and Charges Template"
+ITEM_TAX = "Item Tax Template"
+DOMESTIC = "Lieferung oder sonstige Leistung im Inland - EX"
+EU_GOODS = "Lieferung an Unternehmen in der EU - EX"
+EU_SERVICES = "Sonstige Leistung an Unternehmen in der EU - EX"
+EXPORT = "Lieferung in Drittland - EX"
+BUILDING = "Bauleistungen nach § 13b UStG - EX"
+ZERO = "Nullsteuersatz nach § 12 Abs. 3 UStG - EX"
+PURCHASE_DOMESTIC = "Lieferung aus dem Inland - EX"
+
+
+def make_list(
+    uri: str,
+    version: str,
+    links: dict[str, list[tuple[str, str]]],
+    *,
+    name: str | None = None,
+    title: str = "Name of",
+) -> str:
+    """A version of a code list, with each code linked to the records given."""
+    name = name or f"{uri}-{version}"
+    frappe.get_doc(
+        {
+            "doctype": "Code List",
+            "name": name,
+            "title": uri.rpartition(":")[2],
+            "canonical_uri": uri,
+            "version": version,
+        }
+    ).insert()
+    for code, records in links.items():
+        frappe.get_doc(
+            {
+                "doctype": "Common Code",
+                "code_list": name,
+                "common_code": code,
+                "title": f"{title} {code}",
+                "applies_to": [{"link_doctype": d, "link_name": n} for d, n in records],
+            }
+        ).insert()
+    return name
+
+
+class CodesTestCase(IntegrationTestCase):
+    def setUp(self):
+        frappe.db.savepoint("codes")
+        # A cleanup, unlike tearDown, runs also where setUp fails after this point.
+        self.addCleanup(frappe.db.rollback, save_point="codes")
+
+
+class TestCurrencyAndCountry(CodesTestCase):
+    def test_a_currency_is_its_name(self):
+        self.assertEqual(codes.currency_code("EUR"), "EUR")
+        self.assertEqual(codes.currency_for("EUR"), "EUR")
+
+    def test_a_currency_code_without_an_enabled_record_is_reported(self):
+        frappe.db.set_value("Currency", "USD", "enabled", 0)
+        for code in ["XXY", "eur", "EUR ", "USD"]:
+            with self.subTest(code=code), self.assertRaises(MappingError) as reported:
+                codes.currency_for(code)
+            self.assertIn(code, reported.exception.reason)
+
+    def test_a_country_is_its_code_in_capitals(self):
+        self.assertEqual(codes.country_code("Germany"), "DE")
+        self.assertEqual(codes.country_for("DE"), "Germany")
+
+    def test_a_country_without_its_code_is_refused_naming_it(self):
+        frappe.db.set_value("Country", "Germany", "code", "")
+        with self.assertRaises(MappingError) as refused:
+            codes.country_code("Germany")
+        self.assertIn("Germany", refused.exception.reason)
+
+    def test_a_country_code_of_no_country_or_several_is_reported(self):
+        with self.assertRaises(MappingError) as reported:
+            codes.country_for("QQ")
+        self.assertIn("QQ", reported.exception.reason)
+        frappe.db.set_value("Country", "Austria", "code", "de")
+        with self.assertRaises(MappingError) as reported:
+            codes.country_for("DE")
+        self.assertIn("DE", reported.exception.reason)
+
+
+class TestLinkedCodes(CodesTestCase):
+    def test_a_unit_of_measure_gives_its_linked_code_and_back(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")], "XBX": [("UOM", "Box")]})
+        self.assertEqual(codes.unit_code("Nos"), "H87")
+        self.assertEqual(codes.uom_for("XBX"), "Box")
+
+    def test_a_mode_of_payment_gives_its_linked_code_and_back(self):
+        make_list(codes.PAYMENT_MEANS, "2026-05-15", {"58": [("Mode of Payment", "Wire Transfer")]})
+        self.assertEqual(codes.payment_means_code("Wire Transfer"), "58")
+        self.assertEqual(codes.mode_of_payment_for("58"), "Wire Transfer")
+
+    def test_a_unit_of_measure_without_a_code_is_refused_naming_it(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
+        with self.assertRaises(MappingError) as refused:
+            codes.unit_code("Box")
+        self.assertIn("Box", refused.exception.reason)
+
+    def test_a_code_only_in_the_units_own_common_code_field_isnt_read(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
+        frappe.db.set_value("UOM", "Box", "common_code", "XBX")
+        with self.assertRaises(MappingError) as refused:
+            codes.unit_code("Box")
+        self.assertIn("Box", refused.exception.reason)
+
+    def test_a_unit_of_measure_linked_to_two_codes_is_refused_naming_them(self):
+        name = make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
+        # ERPNext's own validation refuses a second link; data that bypassed it is refused here.
+        second = frappe.get_doc(
+            {
+                "doctype": "Common Code",
+                "code_list": name,
+                "common_code": "C62",
+                "title": "Name of C62",
+                "applies_to": [{"link_doctype": "UOM", "link_name": "Nos"}],
+            }
+        )
+        second.flags.ignore_validate = True
+        second.insert()
+        with self.assertRaises(MappingError) as refused:
+            codes.unit_code("Nos")
+        self.assertIn("Nos", refused.exception.reason)
+        self.assertIn("C62", refused.exception.reason)
+        self.assertIn("H87", refused.exception.reason)
+        self.assertIn("several codes in the list of units", refused.exception.reason)
+
+    def test_a_unit_code_two_units_carry_or_none_carries_is_reported(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos"), ("UOM", "Box")]})
+        with self.assertRaises(MappingError) as reported:
+            codes.uom_for("H87")
+        self.assertIn("H87", reported.exception.reason)
+        with self.assertRaises(MappingError) as reported:
+            codes.uom_for("KGM")
+        self.assertIn("KGM", reported.exception.reason)
+
+    def test_a_unit_code_is_compared_exactly(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
+        with self.assertRaises(MappingError) as reported:
+            codes.uom_for("h87")
+        self.assertIn("h87", reported.exception.reason)
+
+    def test_a_disabled_unit_of_measure_doesnt_carry_its_code(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos"), ("UOM", "Box")]})
+        frappe.db.set_value("UOM", "Box", "enabled", 0)
+        self.assertEqual(codes.uom_for("H87"), "Nos")
+        frappe.db.set_value("UOM", "Nos", "enabled", 0)
+        with self.assertRaises(MappingError):
+            codes.uom_for("H87")
+
+    def test_an_older_versions_code_no_longer_finds_a_unit_whose_code_is_now_another(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
+        make_list(codes.UNITS, "2026-11-15", {"C62": [("UOM", "Nos")]})
+        self.assertEqual(codes.unit_code("Nos"), "C62")
+        self.assertEqual(codes.uom_for("C62"), "Nos")
+        with self.assertRaises(MappingError) as reported:
+            codes.uom_for("H87")
+        self.assertIn("H87", reported.exception.reason)
+
+    def test_lists_of_one_version_that_name_a_code_differently_give_one_code(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
+        make_list(
+            codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]}, name="units-de", title="Name für"
+        )
+        self.assertEqual(codes.unit_code("Nos"), "H87")
+
+    def test_versions_that_sort_alike_count_together(self):
+        make_list(codes.UNITS, "1.0", {"H87": [("UOM", "Nos")]})
+        make_list(codes.UNITS, "1.00", {"H87": [("UOM", "Box")]})
+        with self.assertRaises(MappingError) as reported:
+            codes.uom_for("H87")
+        self.assertIn("Box", reported.exception.reason)
+        self.assertIn("Nos", reported.exception.reason)
+
+    def test_an_empty_record_is_refused_and_a_refusal_names_where_it_is(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
+        for uom in [None, "", "Box"]:
+            with self.subTest(uom=uom), self.assertRaises(MappingError) as refused:
+                codes.unit_code(uom, term="BT-130", field="UOM", row=2)
+            error = refused.exception
+            self.assertEqual((error.term, error.field, error.row), ("BT-130", "UOM", 2))
+
+    def test_without_the_list_a_record_is_refused(self):
+        with self.assertRaises(MappingError) as refused:
+            codes.unit_code("Nos")
+        self.assertIn("Nos", refused.exception.reason)
+
+    def test_the_latest_version_that_links_the_record_counts(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
+        # A newer version, imported but not linked yet, leaves the older one's links in force.
+        make_list(codes.UNITS, "2026-11-15", {"C62": []})
+        self.assertEqual(codes.unit_code("Nos"), "H87")
+        self.assertEqual(codes.uom_for("H87"), "Nos")
+        # Once the newer version links the record, it counts.
+        make_list(codes.UNITS, "2027-05-15", {"C62": [("UOM", "Nos")]})
+        self.assertEqual(codes.unit_code("Nos"), "C62")
+        self.assertEqual(codes.uom_for("C62"), "Nos")
+
+    def test_versions_are_compared_as_numbers(self):
+        make_list(codes.PAYMENT_MEANS, "9", {"30": [("Mode of Payment", "Wire Transfer")]})
+        make_list(codes.PAYMENT_MEANS, "10", {"58": [("Mode of Payment", "Wire Transfer")]})
+        self.assertEqual(codes.payment_means_code("Wire Transfer"), "58")
+
+
+class TestVatCategory(CodesTestCase):
+    def setUp(self):
+        super().setUp()
+        make_list(
+            codes.VAT_CATEGORIES,
+            "2026-05-15",
+            {
+                "S": [(SALES, DOMESTIC), (PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, "19% - EX")],
+                "Z": [(SALES, ZERO)],
+                "E": [(ITEM_TAX, "0 % - EX")],
+                "AE": [(SALES, BUILDING)],
+                "K": [(SALES, EU_GOODS)],
+                "G": [(SALES, EXPORT)],
+            },
+        )
+        make_list(
+            codes.EXEMPTION_REASONS,
+            "2026-05-15",
+            {"VATEX-EU-IC": [(SALES, EU_GOODS)], "VATEX-EU-AE": [(SALES, BUILDING)]},
+        )
+
+    def test_each_template_gives_its_category(self):
+        for doctype, template, category in [
+            (SALES, DOMESTIC, "S"),
+            (SALES, ZERO, "Z"),
+            (ITEM_TAX, "0 % - EX", "E"),
+            (SALES, BUILDING, "AE"),
+            (SALES, EU_GOODS, "K"),
+            (PURCHASE, PURCHASE_DOMESTIC, "S"),
+        ]:
+            with self.subTest(template=template):
+                self.assertEqual(codes.vat_category(doctype, template), category)
+
+    def test_two_templates_of_zero_percent_give_different_categories(self):
+        self.assertEqual(codes.vat_category(SALES, EU_GOODS), "K")
+        self.assertEqual(codes.vat_category(SALES, EXPORT), "G")
+
+    def test_the_exemption_reason_comes_with_its_name_where_one_is_assigned(self):
+        self.assertEqual(
+            codes.exemption_reason(SALES, EU_GOODS), ("VATEX-EU-IC", "Name of VATEX-EU-IC")
+        )
+        self.assertIsNone(codes.exemption_reason(SALES, DOMESTIC))
+
+    def test_a_line_takes_its_item_tax_templates_category_else_the_invoices(self):
+        self.assertEqual(
+            codes.line_tax_template("Sales Invoice", DOMESTIC, "0 % - EX"), (ITEM_TAX, "0 % - EX")
+        )
+        self.assertEqual(
+            codes.line_tax_template("Sales Invoice", DOMESTIC, None), (SALES, DOMESTIC)
+        )
+        self.assertEqual(
+            codes.line_tax_template("Purchase Invoice", PURCHASE_DOMESTIC, None),
+            (PURCHASE, PURCHASE_DOMESTIC),
+        )
+
+    def test_a_template_without_a_category_is_refused_naming_it(self):
+        with self.assertRaises(MappingError) as refused:
+            codes.vat_category(SALES, EU_SERVICES)
+        self.assertIn(EU_SERVICES, refused.exception.reason)
+
+    def test_a_line_without_a_template_on_an_invoice_without_one_is_refused(self):
+        with self.assertRaises(MappingError) as refused:
+            codes.line_tax_template("Sales Invoice", None, None, row=3)
+        self.assertEqual(refused.exception.field, "Sales Taxes and Charges Template")
+        self.assertEqual(refused.exception.row, 3)
