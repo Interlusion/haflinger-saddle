@@ -81,7 +81,7 @@ The repository's tests check that the ADR and specs indexes match their document
 
 ERPNext's official image, pinned by digest in `tests/site/Dockerfile`, with Ghostscript and the app installed; MariaDB and Valkey beside it (`tests/site/compose.yml`). The repository is mounted into the bench, read-only, as the app, so a change of code needs no new image; `scripts/test-site.sh up` rebuilds it when `pyproject.toml` changes. The bench runs as the image's user `frappe`, uid 1000: a checkout it can't read, private to another uid, can't be tested there. Each checkout, a worktree too, has a test site of its own, named after its path.
 
-`up` makes the site `test.localhost` once: ERPNext, then ERPNext's setup wizard for `Example GmbH` in Germany, in euros, with this year in Berlin as its fiscal year, then the app. A kept site is migrated when the image brings other versions of Frappe or ERPNext, or the app changed outside its tests, as that may change what migrating installs; `down` removes it with its data. CI makes a new site on each run.
+`up` makes the site `test.localhost` once: ERPNext, then ERPNext's setup wizard for `Example GmbH` in Germany, in euros, with this year in Berlin as its fiscal year, then the app, whose install fetches the code lists from the European Commission (REQ-001-PRS-F008). Without access to `ec.europa.eu` the site has none, which the tests don't need: they make their own. A kept site is migrated when the image brings other versions of Frappe or ERPNext, or the app changed outside its tests, as that may change what migrating installs; `down` removes it with its data. CI makes a new site on each run.
 
 Test data beyond the company is made by the tests themselves, through ERPNext, with placeholders only.
 
@@ -97,4 +97,5 @@ Known pitfalls of such a site, handled in `tests/site/`:
 
 - **ERPNext's image:** Dependabot proposes each new version 16 in `tests/site/Dockerfile`, after a cooldown of 14 days. The app's lower bounds in `pyproject.toml` stay at the versions it was first tested on; ERPNext 17 is a change of the bounds and of this guide (ADR-002).
 - **Haflinger:** raised by hand in `pyproject.toml` after reading its changelog, within one minor version while it is at 0.x (ADR-002), then `uv lock`.
+- **The code lists:** `RELEASE`, `URL` and `SHA256` in `haflinger_saddle/code_lists.py`, raised by hand when the Commission publishes a release on its [registry of artefacts for EN 16931](https://ec.europa.eu/digital-building-blocks/sites/spaces/DIGITAL/pages/467108974/Registry+of+supporting+artefacts+to+implement+EN16931): `sha256sum` of the downloaded file, then the tests, and a site's import from the settings.
 - **Frappe's semgrep rules:** `RULES_COMMIT` in `scripts/check-semgrep.sh`, raised by hand to the commit `git ls-remote https://github.com/frappe/semgrep-rules.git HEAD` names; semgrep's image by Dependabot.
