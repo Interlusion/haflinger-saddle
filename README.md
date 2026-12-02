@@ -2,7 +2,7 @@
 
 XRechnung and ZUGFeRD e-invoicing for ERPNext, built on [Haflinger](https://github.com/Interlusion/haflinger).
 
-**Status:** planning. Nothing to install yet: the decisions and specs come first, then the code.
+**Status:** in development. The app installs into ERPNext 16 but does nothing yet; the first features come next, as the [specs](https://github.com/Interlusion/haflinger-saddle/blob/main/docs/specs/README.md) describe.
 
 ## What it is
 

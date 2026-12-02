@@ -21,13 +21,38 @@ updates:
     groups:
       python:
         update-types: [minor, patch]
-  # The images of CI's tools (actionlint, gitleaks, lychee), pinned by digest.
+  # The images of CI's tools (actionlint, gitleaks, lychee, semgrep), pinned by digest.
   - package-ecosystem: docker
-    directories: [/.github/actionlint, /.github/gitleaks, /.github/lychee]
+    directories: [/.github/actionlint, /.github/gitleaks, /.github/lychee, /.github/semgrep]
     schedule:
       interval: weekly
     cooldown:
       default-days: 14
     groups:
       images:
+        update-types: [minor, patch]
+  # The test site's images (ADR-002): ERPNext's within version 16, as ERPNext 17 is a change of
+  # the app's bounds in pyproject.toml; MariaDB's and Valkey's.
+  - package-ecosystem: docker
+    directory: /tests/site
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    ignore:
+      - dependency-name: frappe/erpnext
+        update-types: [version-update:semver-major]
+  - package-ecosystem: docker-compose
+    directory: /tests/site
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    ignore:
+      - dependency-name: mariadb
+        update-types: [version-update:semver-major]
+      - dependency-name: valkey/valkey
+        update-types: [version-update:semver-major]
+    groups:
+      site-services:
         update-types: [minor, patch]

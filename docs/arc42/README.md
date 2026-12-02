@@ -2,7 +2,7 @@
 
 Compact [arc42](https://arc42.org/): all twelve sections in this file, until one of them outgrows it. It describes the design that the [ADRs](adr/README.md) set out. Where the code disagrees, the code wins and this file is fixed.
 
-**State:** planning; there is no code yet. Sections 5 to 8 and 10 follow with it.
+**State:** the app's skeleton: it installs into ERPNext 16 and is tested there, but has no feature yet. Sections 5 to 8 and 10 follow with the first.
 
 ## 1. Introduction and goals
 
