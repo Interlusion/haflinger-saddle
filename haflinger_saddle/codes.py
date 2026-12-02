@@ -27,7 +27,7 @@ VAT_CATEGORIES = "urn:cef.eu:names:identifier:5305"
 EXEMPTION_REASONS = "urn:cef.eu:names:identifier:VATEX"
 PAYMENT_MEANS = "urn:cef.eu:names:identifier:Payment"
 
-_LIST_NAMES = {
+LIST_NAMES = {
     UNITS: "units",
     VAT_CATEGORIES: "VAT categories",
     EXEMPTION_REASONS: "exemption reasons",
@@ -95,7 +95,7 @@ def _code(
     codes = sorted({code for code, _ in links})
     if len(codes) > 1:
         raise MappingError(
-            f'{doctype} "{name}" is linked to several codes in the list of {_LIST_NAMES[uri]}: '
+            f'{doctype} "{name}" is linked to several codes in the list of {LIST_NAMES[uri]}: '
             f"{', '.join(codes)}",
             term=term,
             field=field,
@@ -120,7 +120,7 @@ def _required_code(
     code = _code(uri, doctype, name, term=term, field=field, row=row)
     if code is None:
         raise MappingError(
-            f'{doctype} "{name}" has no code in the list of {_LIST_NAMES[uri]}',
+            f'{doctype} "{name}" has no code in the list of {LIST_NAMES[uri]}',
             term=term,
             field=field,
             row=row,
@@ -170,7 +170,7 @@ def _record(
         found = f": {', '.join(names)}" if names else ""
         raise MappingError(
             f'{len(names) or "No"} enabled {doctype} records have the code "{code}" in the list '
-            f"of {_LIST_NAMES[uri]}{found}",
+            f"of {LIST_NAMES[uri]}{found}",
             term=term,
             field=field,
             row=row,

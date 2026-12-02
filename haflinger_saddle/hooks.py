@@ -7,3 +7,6 @@ app_description = "XRechnung and ZUGFeRD e-invoicing for ERPNext, built on Hafli
 app_license = "gpl-3.0"
 
 required_apps = ["frappe/erpnext"]
+
+# The code lists, fetched from the Commission (REQ-001-PRS-F008).
+after_install = "haflinger_saddle.code_lists.after_install"
