@@ -92,6 +92,7 @@ Known pitfalls of such a site, handled in `tests/site/`:
 - The image's `sites/apps.txt` ends without a newline.
 - The unit `Nos` takes whole quantities only; a fractional quantity needs a unit that allows it.
 - A kept site made in one year lacks the next year's fiscal year; `scripts/test-site.sh down` and `up` make a new one.
+- What only the app's install sets up, such as "Protect Attached Files" on the invoices (REQ-001-PRS-F006), a kept site gets only when it is made anew: migrating doesn't run the install; `scripts/test-site.sh down` and `up`.
 
 ## Updating
 
