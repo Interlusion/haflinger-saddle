@@ -21,6 +21,14 @@ ZERO = "Nullsteuersatz nach § 12 Abs. 3 UStG - EX"
 PURCHASE_DOMESTIC = "Lieferung aus dem Inland - EX"
 
 
+def without_code_lists() -> None:
+    """A site without code lists, so that a test's own lists are the only ones, whatever the
+    install brought; rolled back with the test."""
+    for name in frappe.get_all("Code List", pluck="name"):
+        frappe.db.delete("Common Code", {"code_list": name})
+        frappe.db.delete("Code List", name)
+
+
 def make_list(
     uri: str,
     version: str,
@@ -58,6 +66,7 @@ class CodesTestCase(IntegrationTestCase):
         frappe.db.savepoint("codes")
         # A cleanup, unlike tearDown, runs also where setUp fails after this point.
         self.addCleanup(frappe.db.rollback, save_point="codes")
+        without_code_lists()
 
 
 class TestCurrencyAndCountry(CodesTestCase):

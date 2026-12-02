@@ -18,6 +18,8 @@ PUBLIC_HOSTS = frozenset(
         "arc42.org",
         "docs.astral.sh",
         "docs.frappe.io",
+        "docs.oasis-open.org",
+        "ec.europa.eu",
         "files.pythonhosted.org",
         "frappeframework.com",
         "fsf.org",
