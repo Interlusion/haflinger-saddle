@@ -8,5 +8,12 @@ app_license = "gpl-3.0"
 
 required_apps = ["frappe/erpnext"]
 
-# The code lists, fetched from the Commission (REQ-001-PRS-F008).
-after_install = "haflinger_saddle.code_lists.after_install"
+# The protection of attachments, the custom fields and the code lists (REQ-001-PRS-NF003).
+after_install = "haflinger_saddle.install.after_install"
+after_migrate = "haflinger_saddle.install.after_migrate"
+
+# A new invoice starts without kept e-invoices (REQ-001-PRS-F007).
+doc_events = {
+    doctype: {"before_insert": "haflinger_saddle.kept.start_empty"}
+    for doctype in ("Sales Invoice", "Purchase Invoice")
+}
