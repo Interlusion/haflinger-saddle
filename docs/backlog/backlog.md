@@ -10,4 +10,3 @@ Quick items. Items with detail have their own file (`item-NNN-*.md`); done or re
 - [ ] Before the first release: `CHANGELOG.md`, a releasing guide and a release workflow; the pull request template then asks for the changelog entry.
 - [ ] The logo and the social preview, once the image exists.
 - [ ] `THIRD-PARTY-NOTICES`, if code from another app comes in, with its attribution ([ADR-003](../arc42/adr/ADR-003-licences-and-name.md)).
-- [ ] Before the app ships the European Commission's code lists (REQ-001-PRS-F008): check the terms under which the Commission publishes them, and record them next to the files ([ADR-003](../arc42/adr/ADR-003-licences-and-name.md)).

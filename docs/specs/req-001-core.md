@@ -191,13 +191,13 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 **Definition of Done**: tests find the SHA-256 of the bytes handed out, and of the bytes received, recorded on the document, and the field read-only in the form for a System Manager; a test that changes the kept file on disk and downloads it gets the report on the document (tests in a bench).
 
-#### REQ-001-PRS-F008: The code lists brought at install
+#### REQ-001-PRS-F008: The code lists fetched at install
 
-**Description**: Installing the app SHALL import into ERPNext the code lists REQ-001-PRS-F002 and REQ-001-PRS-F003 read (units, VAT categories, exemption reasons, payment means), as the European Commission publishes them for EN 16931 and the app ships them, each only where ERPNext has no version of that list yet. Uninstalling the app SHALL leave the lists and their links in place.
+**Description**: Installing the app SHALL import into ERPNext the code lists REQ-001-PRS-F002 and REQ-001-PRS-F003 read (units, VAT categories, exemption reasons, payment means) from the European Commission's genericode files of the release the app names, fetched from the Commission and imported only when their SHA-256 is the one the app holds for them, each list only where ERPNext has no version of it yet. The app SHALL NOT ship the lists. Where the lists can't be fetched or their SHA-256 differs, the install SHALL complete, and the app's settings SHALL show which lists are missing and why, and offer to import them, fetched again or from the Commission's file uploaded by the administrator, under the same check. Uninstalling the app SHALL leave the lists and their links in place.
 
-**Related URS**: REQ-001-URS-F002, REQ-001-URS-NF003 | **Rationale**: Without the lists the operator has nothing to pick a code from; importing them by hand is a step the administrator can be spared. The Commission publishes them as open data, and European e-Invoice ships them the same way. A list already there, from European e-Invoice or imported by hand, keeps its version and its links.
+**Related URS**: REQ-001-URS-F002, REQ-001-URS-NF003 | **Rationale**: Without the lists the operator has nothing to pick a code from; importing them by hand is a step the administrator can be spared. The United Nations' terms allow no redistribution of their lists, so the app doesn't ship them ([ADR-003](../arc42/adr/ADR-003-licences-and-name.md)); the checksum makes the imported lists the ones the app was tested with. A list already there, from European e-Invoice or imported by hand, keeps its version and its links.
 
-**Definition of Done**: on a new site with ERPNext, installing the app imports the four lists with their codes and names; on a site that already has a version of the list of units with links, installing leaves that version and its links as they were and imports the other three; after uninstalling, the lists and links are still there (tests in a bench).
+**Definition of Done**: on a new site with ERPNext, installing the app imports the four lists with their codes and names from the release's file; on a site that already has a version of the list of units with links, installing leaves that version and its links as they were and imports the other three; with the Commission unreachable, and with a file whose SHA-256 differs, the install completes, imports nothing, and the settings name the missing lists and the cause; importing from the settings then imports them, fetched and uploaded alike; after uninstalling, the lists and links are still there (tests in a bench; the Commission's file is served by the test).
 
 #### REQ-001-PRS-F009: Where the German VAT check runs
 
@@ -263,7 +263,7 @@ The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address
 ## Acceptance Criteria
 
 - Every business term comes from a stored value or a derivation a spec names; none from a guess or a default. VAT identifiers and IBANs pass without spaces, and addresses field by field.
-- Currency, country, unit, VAT category and payment means codes come from ERPNext's records and the codes the operator linked to them in ERPNext's code lists, which the app brings; a VAT category never from the rate.
+- Currency, country, unit, VAT category and payment means codes come from ERPNext's records and the codes the operator linked to them in ERPNext's code lists, which the app imports from the Commission at install; a VAT category never from the rate.
 - Haflinger's German VAT check runs on the invoices of a German company and on those of a German supplier, and its findings are shown.
 - Numbers pass with ERPNext's precision, neither rounded nor extended; what ERPNext can't keep is reported.
 - Every refusal and finding, Haflinger's and the app's, is shown on its document, with the field and row where the mapping knows them.
