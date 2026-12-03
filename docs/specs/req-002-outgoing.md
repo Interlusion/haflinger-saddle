@@ -223,11 +223,11 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 #### REQ-002-PRS-F011: Cases refused
 
-**Description**: The mapping SHALL stop with a refusal that names the field or row for a sales invoice that is a debit note ("Is Rate Adjustment Entry (Debit Note)"), has a tax row whose type isn't "On Net Total" or whose tax is included in the basic rate, has a cash or non-trade discount ("Is Cash or Non Trade Discount"), has a write-off amount, or has a line whose VAT category is `O` (not subject to VAT).
+**Description**: The mapping SHALL stop with a refusal that names the field or row for a sales invoice that is a debit note ("Is Rate Adjustment Entry (Debit Note)"), has a tax row whose type isn't "On Net Total" or whose tax is included in the basic rate, has a cash or non-trade discount ("Is Cash or Non Trade Discount"), has a write-off amount, has a negative additional discount, or has a line whose VAT category is `O` (not subject to VAT).
 
-**Related URS**: REQ-002-URS-F002, REQ-002-URS-F005 | **Rationale**: For each, the e-invoice would state totals or a type the official rules reject or the books don't hold: a debit note has no type of its own here; a tax included in the rate or a cash discount changes the grand total apart from the lines; a write-off makes the amount due differ from the totals; `O` forbids the VAT identifiers the mapping always writes (CEN's `BR-O-02`), and an invoice not subject to VAT is rare among the companies the app serves.
+**Related URS**: REQ-002-URS-F002, REQ-002-URS-F005 | **Rationale**: For each, the e-invoice would state totals or a type the official rules reject or the books don't hold: a debit note has no type of its own here; a tax included in the rate or a cash discount changes the grand total apart from the lines; a write-off makes the amount due differ from the totals; a negative additional discount adds to the lines, a charge that the discount's allowances can't state; `O` forbids the VAT identifiers the mapping always writes (CEN's `BR-O-02`), and an invoice not subject to VAT is rare among the companies the app serves.
 
-**Definition of Done**: one invoice per case fails at submit with the refusal naming its field or row, and stays a draft (`test_refused_cases`, in a bench).
+**Definition of Done**: the mapping refuses one invoice per case, naming its field or row (`test_mapping`); one invoice per case fails at submit with that refusal and stays a draft (`test_refused_cases`, in a bench).
 
 #### REQ-002-PRS-F012: Common invoices written
 
@@ -247,11 +247,11 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 #### REQ-002-PRS-F014: The mode of payment
 
-**Description**: The app SHALL have a setting "Default mode of payment". The mode of payment of an e-invoice (REQ-002-PRS-F010, BT-81) SHALL be the one the rows of the invoice's payment schedule name, where they name one; with "Include Payment (POS)", the one its payments rows name; else the setting's. Rows that name different modes SHALL stop the mapping with a refusal naming them.
+**Description**: The app SHALL have a setting "Default mode of payment". The mode of payment of an e-invoice (REQ-002-PRS-F010, BT-81) SHALL be the one the rows of the invoice's payment schedule name, where they name one; with "Include Payment (POS)", the one its payments rows with an amount name; else the setting's. Rows that name different modes SHALL stop the mapping with a refusal naming them.
 
-**Related URS**: REQ-002-URS-F005 | **Rationale**: XRechnung requires payment instructions (`BR-DE-1`), and ERPNext leaves the mode empty in a payment schedule made without a template's mode and clears the schedule of a return; an e-invoice holds one payment means.
+**Related URS**: REQ-002-URS-F005 | **Rationale**: XRechnung requires payment instructions (`BR-DE-1`), and ERPNext leaves the mode empty in a payment schedule made without a template's mode and clears the schedule of a return; a POS invoice lists each mode of its POS profile, those not used at zero; an e-invoice holds one payment means.
 
-**Definition of Done**: a schedule with "Bank transfer" gives its code; a POS invoice paid by "Cash" gives Cash's code; a return, with no schedule, gives the setting's; two rows with different modes get the refusal; with neither, an XRechnung invoice fails with `BR-DE-1` (`test_mode_of_payment`, in a bench).
+**Definition of Done**: a schedule with "Bank transfer" gives its code; a POS invoice paid by "Cash", with a row of "Credit Card" at zero, gives Cash's code; a return, with no schedule, gives the setting's; two rows with different modes get the refusal; with neither, an XRechnung invoice fails with `BR-DE-1` (`test_mode_of_payment`, in a bench).
 
 #### REQ-002-PRS-F015: The e-mail dialog
 
@@ -301,6 +301,7 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 - A small business without a VAT identifier, which needn't issue e-invoices, sets its customers to None or adds a seller identifier through the hook.
 - Haflinger's `timeout` arguments bound each of its calls, so that REQ-002-PRS-NF001 holds. Printing isn't bound by the app: Frappe's Chromium generator waits up to 60 seconds for the page and 30 for the PDF by its own limits, which on a hung printer can take the submit past the web request's 120 seconds.
 - A buyer in a country without post codes fails KoSIT's `BR-DE-9` from the German VAT check (HAFL-REQ-002-PRS-F015), so its invoices above 250 EUR can't be made as e-invoices. A buyer abroad isn't owed an e-invoice under German law; its customer gets the profile None, and the user guide says so.
+- XRechnung requires the card of a card payment (BG-18) and the mandate of a direct debit (BG-19), which ERPNext doesn't hold, so a sales invoice whose mode of payment has the code of either fails as XRechnung with the official rules' finding. Such payments are rare where XRechnung is required: a public buyer pays by credit transfer; a customer who pays by card at the counter gets EN 16931.
 - At run time, `embed`'s check that the PDF declares PDF/A stands behind REQ-002-URS-NF001; that it is PDF/A is shown by veraPDF in the tests (REQ-002-PRS-F004).
 
 ## Open Questions
