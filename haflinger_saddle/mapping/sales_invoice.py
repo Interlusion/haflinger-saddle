@@ -19,7 +19,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
-from typing import TypedDict, cast
+from typing import NamedTuple, TypedDict, cast
 
 from haflinger import (
     AllowanceCharge,
@@ -68,6 +68,8 @@ _INTRA_COMMUNITY = "K"
 _NOT_SUBJECT_TO_VAT = "O"
 # The payment means codes of a credit transfer, which state the account to pay into (BG-17).
 _CREDIT_TRANSFERS = frozenset({"30", "58"})
+# What ERPNext's item tax rates hold for a tax account that doesn't apply to the line.
+_NOT_APPLICABLE = "N/A"
 # The one kind of tax row the mapping states, and the one kind of discount Skonto states.
 _ON_NET_TOTAL = "On Net Total"
 _PERCENTAGE = "Percentage"
@@ -150,6 +152,8 @@ _TABLE_LABELS = {
     "payments": _PAYMENT_LABELS,
 }
 _ITEMS, _TAXES, _PAYMENTS = "Items", "Sales Taxes and Charges", "Sales Invoice Payment"
+# The app's setting the mode of payment comes from where the invoice names none.
+DEFAULT_MODE_OF_PAYMENT = "Default mode of payment (Haflinger Saddle Settings)"
 # The number fields the mapping reads, by table, whose precisions `Records` holds.
 NUMBER_FIELDS = {
     "invoice": (
@@ -421,13 +425,22 @@ def _payment_terms(
     return "\n".join(line for line in descriptions + skontos if line is not None) or None
 
 
+class ModeOfPayment(NamedTuple):
+    """A mode of payment, with the label of the field it was taken from and the row, which a
+    refusal of it names."""
+
+    name: str
+    field: str
+    row: int | None
+
+
 def mode_of_payment(
     invoice: Mapping[str, object], precisions: Mapping[str, Mapping[str, int]], default: str | None
-) -> str | None:
+) -> ModeOfPayment | None:
     """The mode of payment of the sales invoice's e-invoice (REQ-002-PRS-F014): the one the rows
     of its payment schedule name; with "Include Payment (POS)", where they name none, the one its
-    payments rows with an amount name; else `default`, the app's setting. The Frappe layer looks
-    up its payment means code for `Records`."""
+    payments rows with an amount name; else `default`, the app's setting; `None` without one. The
+    Frappe layer looks up its payment means code for `Records`."""
     label = _SCHEDULE_LABELS["mode_of_payment"]
     named = [
         (number, mode)
@@ -447,7 +460,7 @@ def mode_of_payment(
             is not None
         ]
     if not named:
-        return default
+        return None if default is None else ModeOfPayment(default, DEFAULT_MODE_OF_PAYMENT, None)
     (first_row, first), *others = named
     for number, mode in others:
         if mode != first:
@@ -458,7 +471,7 @@ def mode_of_payment(
                 field=label,
                 row=number,
             )
-    return first
+    return ModeOfPayment(first, label, first_row)
 
 
 def _payment_instructions(records: Records) -> PaymentInstructions | None:
@@ -711,7 +724,9 @@ class _Line(TypedDict):
 
 
 def _item_tax_rates(item: Mapping[str, object], precision: int, row: int) -> dict[str, Decimal]:
-    """The rates of the line's item tax template, by tax account, as ERPNext holds them."""
+    """The rates of the line's item tax template, by tax account, as ERPNext holds them; a tax
+    account that doesn't apply to the line, which ERPNext marks `N/A`, at zero, as ERPNext
+    charges no tax of that account on it."""
     label = _ITEM_LABELS["item_tax_rate"]
     text = _text(item, "item_tax_rate", term="BT-152", label=label, row=row)
     try:
@@ -723,7 +738,11 @@ def _item_tax_rates(item: Mapping[str, object], precision: int, row: int) -> dic
             f"{label} holds no rates ({text!r})", term="BT-152", field=label, row=row
         )
     return {
-        str(account): _decimal(rate, precision, term="BT-152", label=label, row=row)
+        str(account): (
+            Decimal(0).scaleb(-precision)
+            if rate == _NOT_APPLICABLE
+            else _decimal(rate, precision, term="BT-152", label=label, row=row)
+        )
         for account, rate in cast("dict[object, object]", rates).items()
     }
 

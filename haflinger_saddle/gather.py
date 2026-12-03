@@ -1,0 +1,158 @@
+"""A sales invoice and the records it reads, gathered from ERPNext for the mapping
+(REQ-002-PRS-F010).
+
+Each document goes to the mapping as `as_dict()` gives it, with what only ERPNext can look up
+already looked up: the codes of the addresses' countries, each line's unit code, VAT category
+and exemption reason (REQ-001-PRS-F002, REQ-001-PRS-F003), the payment means code of the mode
+of payment (REQ-002-PRS-F014), the bank account ERPNext proposes for the customer, and the
+precision of each number field the mapping reads, as ERPNext gives it for this invoice. A
+record that lacks its code is refused here, naming its row.
+"""
+
+from collections.abc import Mapping
+from typing import cast
+
+import frappe
+from erpnext.accounts.doctype.bank_account.bank_account import get_default_company_bank_account
+from frappe.model.document import Document
+from frappe.utils import get_fullname
+
+from haflinger_saddle import codes
+from haflinger_saddle.mapping.sales_invoice import (
+    NUMBER_FIELDS,
+    AddressRecord,
+    BankAccountRecord,
+    LineCodes,
+    Records,
+    mode_of_payment,
+)
+
+_SALES_INVOICE = "Sales Invoice"
+
+
+def _label(doctype: str, fieldname: str) -> str:
+    return frappe.get_meta(doctype).get_label(fieldname)
+
+
+def _address(invoice: Document, fieldname: str, term: str) -> AddressRecord | None:
+    """The address the invoice names in the field, with its country's code."""
+    name = invoice.get(fieldname)
+    if not name:
+        return None
+    address = frappe.get_doc("Address", name)
+    return AddressRecord(
+        address=address.as_dict(),
+        country_code=codes.country_code(
+            address.country, term=term, field=_label(_SALES_INVOICE, fieldname)
+        ),
+    )
+
+
+def _line_codes(invoice: Document) -> list[LineCodes]:
+    """Each line's unit code, VAT category and exemption reason, in the order of the lines; each
+    unit and tax template looked up once, as most lines share them. A refusal names the first
+    line it concerns."""
+    unit_label = _label("Sales Invoice Item", "uom")
+    units: dict[str, str] = {}
+    templates: dict[tuple[str, str], tuple[str, tuple[str, str] | None]] = {}
+    lines: list[LineCodes] = []
+    for number, item in enumerate(invoice.get("items"), 1):
+        if item.uom not in units:
+            units[item.uom] = codes.unit_code(item.uom, term="BT-130", field=unit_label, row=number)
+        key = codes.line_tax_template(
+            _SALES_INVOICE, invoice.get("taxes_and_charges"), item.item_tax_template, row=number
+        )
+        if key not in templates:
+            doctype, template = key
+            label = (
+                _label("Sales Invoice Item", "item_tax_template")
+                if doctype == codes.ITEM_TAX_TEMPLATE
+                else _label(_SALES_INVOICE, "taxes_and_charges")
+            )
+            templates[key] = (
+                codes.vat_category(doctype, template, term="BT-151", field=label, row=number),
+                codes.exemption_reason(doctype, template, term="BT-121", field=label, row=number),
+            )
+        category, reason = templates[key]
+        lines.append(
+            LineCodes(
+                unit_code=units[item.uom],
+                vat_category=category,
+                exemption_reason_code=reason[0] if reason else None,
+                exemption_reason=reason[1] if reason else None,
+            )
+        )
+    return lines
+
+
+def _precision(invoice: Document, table: str, name: str) -> int:
+    precision = invoice.precision(name, None if table == "invoice" else table)
+    if precision is None:
+        msg = f"{name} of {table} is no number field ERPNext gives a precision for"
+        raise TypeError(msg)
+    return precision
+
+
+def _precisions(invoice: Document) -> dict[str, dict[str, int]]:
+    """The precision of each field the mapping reads, as ERPNext gives it for this invoice: a
+    currency field's by the currency its field names, such as the invoice's, the company's or
+    the receivable account's."""
+    return {
+        table: {name: _precision(invoice, table, name) for name in fields}
+        for table, fields in NUMBER_FIELDS.items()
+    }
+
+
+def _bank_account(invoice: Document) -> BankAccountRecord | None:
+    """The bank account ERPNext proposes for the customer: the customer's "Company Bank
+    Account", where it is the company's and isn't disabled, else the company's default bank
+    account that isn't disabled; with its bank's SWIFT number."""
+    name = get_default_company_bank_account(invoice.company, "Customer", invoice.customer)
+    if not name:
+        return None
+    account = frappe.get_doc("Bank Account", name)
+    swift_number = (
+        frappe.db.get_value("Bank", account.bank, "swift_number") if account.bank else None
+    )
+    return BankAccountRecord(account=account.as_dict(), swift_number=swift_number)
+
+
+def sales_invoice_records(
+    invoice: Document, *, profile: str, default_mode_of_payment: str | None
+) -> Records:
+    """What the mapping reads of the sales invoice, for the e-invoice profile given, with the
+    mode of payment `default_mode_of_payment` where the invoice names none (REQ-002-PRS-F014);
+    the user who submits is the session's."""
+    values = cast("Mapping[str, object]", invoice.as_dict())
+    precisions = _precisions(invoice)
+    mode = mode_of_payment(values, precisions, default_mode_of_payment)
+    contact = invoice.get("company_contact_person")
+    returned = invoice.get("return_against") if invoice.get("is_return") else None
+    return Records(
+        invoice=values,
+        profile=profile,
+        company=frappe.get_doc("Company", invoice.company).as_dict(),
+        company_address=_address(invoice, "company_address", "BT-40"),
+        customer_address=_address(invoice, "customer_address", "BT-55"),
+        shipping_address=_address(invoice, "shipping_address_name", "BT-80"),
+        company_contact=(
+            frappe.get_doc("Contact", contact).as_dict()
+            if contact and frappe.db.exists("Contact", contact)
+            else None
+        ),
+        submitted_by=get_fullname(frappe.session.user),
+        customer=frappe.get_doc("Customer", invoice.customer).as_dict(),
+        returned_invoice=(
+            frappe.db.get_value(_SALES_INVOICE, returned, ["posting_date"], as_dict=True)
+            if returned
+            else None
+        ),
+        line_codes=_line_codes(invoice),
+        means_code=(
+            codes.payment_means_code(mode.name, term="BT-81", field=mode.field, row=mode.row)
+            if mode
+            else None
+        ),
+        bank_account=_bank_account(invoice),
+        precisions=precisions,
+    )
