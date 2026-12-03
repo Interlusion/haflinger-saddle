@@ -26,11 +26,13 @@ from haflinger import (
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.sales_invoice import (
     BUYER_REFERENCE,
+    DEFAULT_MODE_OF_PAYMENT,
     DELIVERY_DATE,
     NUMBER_FIELDS,
     AddressRecord,
     BankAccountRecord,
     LineCodes,
+    ModeOfPayment,
     Records,
     mode_of_payment,
     to_invoice,
@@ -627,6 +629,22 @@ def test_a_lines_item_tax_template_gives_its_rate() -> None:
     assert [line.vat_rate for line in invoice.lines] == [Decimal(19), Decimal(7)]  # BT-152
 
 
+def test_a_tax_account_not_applicable_to_the_line_adds_nothing_to_its_rate() -> None:
+    # ERPNext's item tax template marks the account N/A; the row's own rate doesn't apply either.
+    invoice = to_invoice(
+        records(
+            invoice={
+                "items": [
+                    line(1, item_tax_rate=f'{{"{VAT_19}": 19.0, "{VAT_7}": "N/A"}}'),
+                    line(2, qty=1.5, rate=80.0, amount=120.0, net_amount=120.0),
+                ],
+                "taxes": [tax(VAT_19, 19.0, 41.8), tax(VAT_7, 7.0, 8.4)],
+            },
+        )
+    )
+    assert [line.vat_rate for line in invoice.lines] == [Decimal(19), Decimal(26)]
+
+
 @pytest.mark.parametrize(
     ("description", "text"),
     [
@@ -1155,7 +1173,9 @@ def test_the_payment_schedules_mode_of_payment() -> None:
             ]
         }
     )["invoice"]
-    assert mode_of_payment(invoice, PRECISIONS, "Cash") == "Bank Transfer"
+    assert mode_of_payment(invoice, PRECISIONS, "Cash") == ModeOfPayment(
+        "Bank Transfer", "Mode of Payment (Payment Schedule)", 1
+    )
 
 
 def test_a_pos_invoices_mode_of_payment_is_the_one_paid_with() -> None:
@@ -1169,13 +1189,17 @@ def test_a_pos_invoices_mode_of_payment_is_the_one_paid_with() -> None:
             ],
         }
     )["invoice"]
-    assert mode_of_payment(invoice, PRECISIONS, "Bank Transfer") == "Cash"
+    assert mode_of_payment(invoice, PRECISIONS, "Bank Transfer") == ModeOfPayment(
+        "Cash", "Mode of Payment (Sales Invoice Payment)", 2
+    )
 
 
 def test_without_a_mode_of_payment_the_settings_is_taken() -> None:
     # A return, whose schedule ERPNext clears.
     invoice = records(invoice={"is_return": 1, "payment_schedule": []})["invoice"]
-    assert mode_of_payment(invoice, PRECISIONS, "Bank Transfer") == "Bank Transfer"
+    assert mode_of_payment(invoice, PRECISIONS, "Bank Transfer") == ModeOfPayment(
+        "Bank Transfer", DEFAULT_MODE_OF_PAYMENT, None
+    )
     assert mode_of_payment(invoice, PRECISIONS, None) is None
 
 
@@ -1183,7 +1207,9 @@ def test_payments_rows_count_only_with_include_payment() -> None:
     invoice = records(invoice={"payments": [{"mode_of_payment": "Cash", "amount": 261.8}]})[
         "invoice"
     ]
-    assert mode_of_payment(invoice, PRECISIONS, "Bank Transfer") == "Bank Transfer"
+    mode = mode_of_payment(invoice, PRECISIONS, "Bank Transfer")
+    assert mode is not None
+    assert mode.field == DEFAULT_MODE_OF_PAYMENT
 
 
 @pytest.mark.parametrize(
