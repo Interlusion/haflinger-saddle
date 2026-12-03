@@ -16,16 +16,19 @@ The repository is the app, as `bench get-app` expects it.
 haflinger_saddle/           the app's package
   mapping/                  ERPNext's documents to and from Haflinger's model, in plain
                             Python, importing nothing of Frappe or ERPNext
-  tests/                    the Frappe layer's tests, run by Frappe's runner in the test site
-  haflinger_saddle/         the app's Frappe module, where its DocTypes will go
+  tests/                    the Frappe layer's tests, run by Frappe's runner in the test site,
+                            and the install check's steps (install_check.py)
+  haflinger_saddle/         the app's Frappe module and its DocTypes
   hooks.py                  what Frappe reads of the app
   modules.txt, patches.txt  Frappe's lists of the app's modules and patches
   config/, patches/, public/, templates/   as `bench new-app` writes them
 tests/                      pytest: the mapping's tests and the repository's
-  site/                     the test site: compose.yml, Dockerfile, setup.sh
+  site/                     the test site: compose.yml, Dockerfile, setup.sh, new-site.sh;
+                            the install check's site: install.sh
 scripts/
   test.sh                   both kinds of tests
   test-site.sh              the test site up or down
+  check-install.sh          install and uninstall on a site of their own
   check-links.sh            the Markdown link check
   check-workflows.sh        actionlint and zizmor
   check-secrets.sh          gitleaks over the commits
@@ -55,6 +58,7 @@ uv run ruff format --check
 uv run mdformat --check .
 uv run basedpyright
 scripts/test.sh
+scripts/check-install.sh    # install and uninstall (REQ-001-PRS-NF003)
 scripts/check-links.sh
 scripts/check-workflows.sh
 scripts/check-secrets.sh
@@ -85,6 +89,8 @@ ERPNext's official image, pinned by digest in `tests/site/Dockerfile`, with Ghos
 
 Test data beyond the company is made by the tests themselves, through ERPNext, with placeholders only.
 
+`scripts/check-install.sh` checks the install and the uninstall (REQ-001-PRS-NF003) in the test site's bench, on a site of its own, `install.localhost`, made anew each time in about a minute: ERPNext and the company as above, without the app; then the steps in `haflinger_saddle/tests/install_check.py` before the install, while the app is installed and after it is uninstalled. The site is dropped at the end; `test.localhost` is left as it is.
+
 Known pitfalls of such a site, handled in `tests/site/`:
 
 - MariaDB 11.8 needs `--innodb-snapshot-isolation=OFF` for Frappe, and the site `--mariadb-user-host-login-scope=%`, as the bench connects from another container.
@@ -92,6 +98,8 @@ Known pitfalls of such a site, handled in `tests/site/`:
 - The image's `sites/apps.txt` ends without a newline.
 - The unit `Nos` takes whole quantities only; a fractional quantity needs a unit that allows it.
 - A kept site made in one year lacks the next year's fiscal year; `scripts/test-site.sh down` and `up` make a new one.
+- No worker runs the background jobs a site queues, and Frappe refuses new jobs once its limit is queued, counted for the whole bench; the install check drops its site with the jobs it queued.
+- `bench execute` refuses a module of an app the site hasn't installed; the install check runs its steps with the bench's Python.
 - What only the app's install sets up, such as "Protect Attached Files" on the invoices (REQ-001-PRS-F006), a kept site gets only when it is made anew: migrating doesn't run the install; `scripts/test-site.sh down` and `up`.
 
 ## Updating
