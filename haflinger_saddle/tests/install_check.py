@@ -14,7 +14,7 @@ import frappe
 from frappe import _
 from frappe.desk.form.load import getdoc, getdoctype
 
-from haflinger_saddle import code_lists, codes, kept
+from haflinger_saddle import code_lists, codes, invoice_fields, kept
 from haflinger_saddle.install import MODULE
 from haflinger_saddle.tests.test_kept import HANDED_OUT, purchase_invoice, sales_invoice
 
@@ -48,9 +48,13 @@ def _protected(doctype: str) -> bool:
 
 
 def _as_stored(doctype: str, name: str) -> str:
-    """The invoice's values and rows, without the app's table, which only the install adds."""
-    values = frappe.get_doc(doctype, name).as_dict()
-    values.pop(kept.TABLE, None)
+    """The invoice's values and rows, without the app's fields where they are empty, as the
+    install adds them: a value it writes into one still counts."""
+    values = {
+        key: value
+        for key, value in frappe.get_doc(doctype, name).as_dict().items()
+        if not (key.startswith("haflinger_") and value in (None, "", []))
+    }
     return json.dumps(values, default=str, sort_keys=True)
 
 
@@ -116,6 +120,15 @@ def installed() -> None:
         _check(_as_stored(doctype, name) == stored, f"installing changed {doctype} {name}")
     for doctype in INVOICES:
         _check(_protected(doctype), f"{doctype} doesn't protect its attachments")
+    for doctype, fields in invoice_fields.CUSTOM_FIELDS.items():
+        meta = frappe.get_meta(doctype)
+        for field in fields:
+            _check(meta.has_field(field["fieldname"]), f"{doctype} lacks {field['fieldname']}")
+    _check(
+        frappe.db.get_single_value(invoice_fields.SETTINGS, invoice_fields.DEFAULT_PROFILE)
+        == invoice_fields.NO_E_INVOICE,
+        "the default e-invoice profile isn't None after the install",
+    )
     _check(
         not code_lists.missing(),
         f"the code lists weren't imported ({', '.join(code_lists.missing())}), so what the "
