@@ -1,0 +1,473 @@
+"""A sales invoice gathered from ERPNext for the mapping (REQ-002-PRS-F010): the records it reads,
+the codes only ERPNext can look up (REQ-001-PRS-F002, REQ-001-PRS-F003), the mode of payment
+(REQ-002-PRS-F014), the bank account and the precision of each number field
+(REQ-001-PRS-NF001). Each kind of invoice is made through ERPNext, mapped and written by
+Haflinger in both profiles, and passes Haflinger's German VAT check without a blocking
+finding."""
+
+from typing import Any
+
+import frappe
+from erpnext.controllers.sales_and_purchase_return import make_return_doc
+from frappe.tests import IntegrationTestCase
+from frappe.utils import add_days, get_fullname, getdate
+from haflinger import Invoice, check_german_vat, read_skonto, write_cii
+
+from haflinger_saddle import codes
+from haflinger_saddle.gather import sales_invoice_records
+from haflinger_saddle.mapping.errors import MappingError
+from haflinger_saddle.mapping.sales_invoice import (
+    BUYER_REFERENCE,
+    DEFAULT_MODE_OF_PAYMENT,
+    DELIVERY_DATE,
+    NUMBER_FIELDS,
+    LineCodes,
+    Records,
+    to_invoice,
+)
+from haflinger_saddle.tests.test_codes import (
+    DOMESTIC,
+    EU_GOODS,
+    ITEM_TAX,
+    SALES,
+    make_list,
+    without_code_lists,
+)
+
+COMPANY = "Example GmbH"
+CUSTOMER = "Example Gather AG"
+# The item tax templates of the German setup, which hold the rates; the invoice's template holds
+# rows of 0 %, as the form fetches them.
+VAT_19, VAT_7 = "19% - EX", "7% - EX"
+DOMESTIC_TAXES = [
+    {
+        "charge_type": "On Net Total",
+        "account_head": account,
+        "description": account,
+        "rate": 0,
+    }
+    for account in ("2320 - Umsatzsteuer 19 % - EX", "2321 - Umsatzsteuer 7 % - EX")
+]
+# A made-up IBAN with right check digits, and a made-up BIC.
+IBAN, BIC = "DE79 0000 0000 1234 5678 90", "EXAMDEFFXXX"
+OTHER_IBAN = "DE16 0000 0000 2345 6789 01"
+PROFILES = ("EN 16931", "XRechnung")
+
+
+def insert(values: dict[str, Any]):
+    return frappe.get_doc(values).insert()
+
+
+def item(name: str, uom: str) -> str:
+    if not frappe.db.exists("Item", name):
+        insert(
+            {
+                "doctype": "Item",
+                "item_code": name,
+                "item_group": "Services",
+                "stock_uom": uom,
+                "is_stock_item": 0,
+            }
+        )
+    return name
+
+
+def bank_account(name: str, iban: str, *, is_default: int) -> str:
+    """A bank account of the company, at the bank with the made-up BIC."""
+    if not frappe.db.exists("Bank", "Example Bank"):
+        insert({"doctype": "Bank", "bank_name": "Example Bank", "swift_number": BIC})
+    # Its ledger account, under the chart's bank accounts.
+    account = insert(
+        {
+            "doctype": "Account",
+            "account_name": name,
+            "parent_account": "1200 - Bank Accounts - EX",
+            "company": COMPANY,
+            "account_type": "Bank",
+        }
+    ).name
+    return insert(
+        {
+            "doctype": "Bank Account",
+            "account_name": name,
+            "bank": "Example Bank",
+            "is_company_account": 1,
+            "company": COMPANY,
+            "account": account,
+            "iban": iban,
+            "is_default": is_default,
+        }
+    ).name
+
+
+def address(title: str, link: tuple[str, str], **values: Any) -> str:
+    return insert(
+        {
+            "doctype": "Address",
+            "address_title": title,
+            "address_type": "Billing",
+            "links": [{"link_doctype": link[0], "link_name": link[1]}],
+            **values,
+        }
+    ).name
+
+
+def with_app_fields(records: Records) -> Records:
+    """The buyer reference XRechnung requires (BR-DE-15) and the delivery date an
+    intra-community supply requires (BR-IC-11), in the fields the submit's change of the sales
+    invoice adds (REQ-002-PRS-F008, REQ-002-PRS-F009)."""
+    invoice = dict(records["invoice"])
+    invoice[BUYER_REFERENCE] = "04011000-12345-67"
+    invoice[DELIVERY_DATE] = invoice["posting_date"]
+    return {**records, "invoice": invoice}
+
+
+class TestGather(IntegrationTestCase):
+    def setUp(self):
+        frappe.db.savepoint("gather")
+        # A cleanup, unlike tearDown, runs also where setUp fails after this point.
+        self.addCleanup(frappe.db.rollback, save_point="gather")
+        frappe.set_user("Administrator")
+        # On, ERPNext adds a row for each account of a line's item tax template, and the German
+        # setup's templates name seven accounts at 19 %: ERPNext then charges 133 %.
+        frappe.db.set_single_value("Accounts Settings", "add_taxes_from_item_tax_template", 0)
+        without_code_lists()
+        make_list(codes.UNITS, "2026-11-15", {"H87": [("UOM", "Nos")], "HUR": [("UOM", "Hour")]})
+        make_list(
+            codes.VAT_CATEGORIES,
+            "2026-11-15",
+            {
+                "S": [(SALES, DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)],
+                "K": [(SALES, EU_GOODS)],
+            },
+        )
+        make_list(codes.EXEMPTION_REASONS, "2026-11-15", {"VATEX-EU-IC": [(SALES, EU_GOODS)]})
+        make_list(
+            codes.PAYMENT_MEANS,
+            "2026-11-15",
+            {"58": [("Mode of Payment", "Wire Transfer")], "10": [("Mode of Payment", "Cash")]},
+        )
+        frappe.db.set_value(
+            "Company",
+            COMPANY,
+            {
+                "email": "rechnung@example.com",
+                "phone_no": "+49 30 1234567",
+                "tax_id": "DE123456789",
+            },
+        )
+        if not frappe.db.exists("Customer", CUSTOMER):
+            insert({"doctype": "Customer", "customer_name": CUSTOMER, "customer_type": "Company"})
+        frappe.db.set_value("Customer", CUSTOMER, "tax_id", "ATU12345678")
+        self.company_address = address(
+            "Example GmbH",
+            ("Company", COMPANY),
+            address_line1="Musterstraße 1",
+            city="Berlin",
+            pincode="10115",
+            country="Germany",
+            is_your_company_address=1,
+        )
+        self.customer_address = address(
+            CUSTOMER,
+            ("Customer", CUSTOMER),
+            address_line1="Beispielweg 2",
+            city="Wien",
+            pincode="1010",
+            country="Austria",
+            email_id="einkauf@example.com",
+        )
+        self.bank_account = bank_account("Example Giro", IBAN, is_default=1)
+        self.services = item("Example service", "Nos")
+        self.hours = item("Example hours", "Hour")
+
+    def sales_invoice(self, **values: Any):
+        """A draft sales invoice of two lines at 19 %: 2 at 50.00 and 1.5 hours at 80.00."""
+        invoice: dict[str, Any] = {
+            "doctype": "Sales Invoice",
+            "company": COMPANY,
+            "customer": CUSTOMER,
+            "customer_address": self.customer_address,
+            "shipping_address_name": self.customer_address,
+            "company_address": self.company_address,
+            # The buyer's electronic address, which XRechnung requires (PEPPOL-EN16931-R010).
+            "contact_email": "einkauf@example.com",
+            "taxes_and_charges": DOMESTIC,
+            "taxes": DOMESTIC_TAXES,
+            "items": [
+                {"item_code": self.services, "qty": 2, "rate": 50, "item_tax_template": VAT_19},
+                {"item_code": self.hours, "qty": 1.5, "rate": 80, "item_tax_template": VAT_19},
+            ],
+        }
+        invoice.update(values)
+        return insert(invoice)
+
+    def gather(self, invoice, profile: str = "EN 16931", default: str | None = "Wire Transfer"):
+        return sales_invoice_records(invoice, profile=profile, default_mode_of_payment=default)
+
+    def assert_written(self, invoice) -> dict[str, Invoice]:
+        """The invoice mapped and written by Haflinger, without a refusal, in both profiles, and
+        without a blocking finding of the German VAT check."""
+        mapped = {}
+        for profile in PROFILES:
+            with self.subTest(profile=profile):
+                records = with_app_fields(self.gather(invoice, profile))
+                mapped[profile] = to_invoice(records)
+                written = write_cii(mapped[profile], timeout=60)
+                blocking = [
+                    f"{finding.rule}: {finding.text}"
+                    for finding in check_german_vat(written, timeout=60)
+                    if finding.flag in {"fatal", "error"}
+                ]
+                self.assertEqual(blocking, [])
+        return mapped
+
+    # What is gathered
+
+    def test_the_records_the_mapping_reads(self):
+        invoice = self.sales_invoice()
+        records = self.gather(invoice, "XRechnung")
+        self.assertEqual(records["profile"], "XRechnung")
+        self.assertEqual(records["invoice"]["name"], invoice.name)
+        self.assertEqual(records["company"]["email"], "rechnung@example.com")
+        self.assertEqual(records["customer"]["name"], CUSTOMER)
+        company_address, customer_address = records["company_address"], records["customer_address"]
+        self.assertIsNotNone(company_address)
+        self.assertIsNotNone(customer_address)
+        self.assertEqual(company_address["address"]["city"], "Berlin")
+        self.assertEqual(company_address["country_code"], "DE")
+        self.assertEqual(customer_address["country_code"], "AT")
+        self.assertEqual(records["submitted_by"], get_fullname("Administrator"))
+        self.assertIsNone(records["company_contact"])
+        self.assertIsNone(records["returned_invoice"])
+
+    def test_each_lines_codes(self):
+        records = self.gather(self.sales_invoice())
+        self.assertEqual(
+            list(records["line_codes"]),
+            [
+                LineCodes(
+                    unit_code="H87",
+                    vat_category="S",
+                    exemption_reason_code=None,
+                    exemption_reason=None,
+                ),
+                LineCodes(
+                    unit_code="HUR",
+                    vat_category="S",
+                    exemption_reason_code=None,
+                    exemption_reason=None,
+                ),
+            ],
+        )
+
+    def test_a_line_without_its_unit_code_is_refused_naming_its_row(self):
+        invoice = self.sales_invoice(
+            items=[
+                {"item_code": self.services, "qty": 1, "rate": 50, "item_tax_template": VAT_19},
+                {"item_code": self.services, "qty": 1, "rate": 50, "uom": "Box"},
+            ]
+        )
+        with self.assertRaises(MappingError) as refused:
+            self.gather(invoice)
+        self.assertEqual((refused.exception.term, refused.exception.row), ("BT-130", 2))
+        self.assertIn("Box", refused.exception.reason)
+
+    def test_the_precision_of_each_number_field(self):
+        precisions = self.gather(self.sales_invoice())["precisions"]
+        self.assertEqual(
+            {table: set(fields) for table, fields in precisions.items()},
+            {table: set(fields) for table, fields in NUMBER_FIELDS.items()},
+        )
+        self.assertEqual(precisions["invoice"]["grand_total"], 2)
+        self.assertEqual(precisions["invoice"]["conversion_rate"], 9)
+        self.assertEqual(precisions["items"]["qty"], 3)
+
+    def test_the_contact_person_and_the_returned_invoice(self):
+        contact = insert(
+            {
+                "doctype": "Contact",
+                "first_name": "Erika",
+                "last_name": "Mustermann",
+                "email_ids": [{"email_id": "erika.mustermann@example.com", "is_primary": 1}],
+                "phone_nos": [{"phone": "+49 30 7654321", "is_primary_phone": 1}],
+                "links": [{"link_doctype": "Company", "link_name": COMPANY}],
+            }
+        )
+        invoice = self.sales_invoice(company_contact_person=contact.name)
+        invoice.submit()
+        returned = make_return_doc("Sales Invoice", invoice.name)
+        returned.insert()
+        records = self.gather(returned)
+        company_contact = records["company_contact"]
+        self.assertIsNotNone(company_contact)
+        self.assertEqual(company_contact["email_id"], "erika.mustermann@example.com")
+        self.assertEqual(
+            records["returned_invoice"], {"posting_date": getdate(invoice.posting_date)}
+        )
+
+    # The payment
+
+    def test_the_default_mode_of_payment_gives_its_code_and_the_bank_account(self):
+        records = self.gather(self.sales_invoice())
+        self.assertEqual(records["means_code"], "58")
+        bank = records["bank_account"]
+        self.assertIsNotNone(bank)
+        self.assertEqual((bank["account"]["iban"], bank["swift_number"]), (IBAN, BIC))
+
+    def test_the_customers_company_bank_account_comes_first(self):
+        other = bank_account("Example Tagesgeld", OTHER_IBAN, is_default=0)
+        frappe.db.set_value("Customer", CUSTOMER, "default_bank_account", other)
+        bank = self.gather(self.sales_invoice())["bank_account"]
+        self.assertIsNotNone(bank)
+        self.assertEqual(bank["account"]["iban"], OTHER_IBAN)
+        # Disabled, it gives way to the company's default.
+        frappe.db.set_value("Bank Account", other, "disabled", 1)
+        bank = self.gather(self.sales_invoice())["bank_account"]
+        self.assertIsNotNone(bank)
+        self.assertEqual(bank["account"]["iban"], IBAN)
+
+    def test_without_a_mode_of_payment_there_is_no_code(self):
+        self.assertIsNone(self.gather(self.sales_invoice(), default=None)["means_code"])
+
+    def test_a_mode_of_payment_without_its_code_is_refused_naming_it(self):
+        with self.assertRaises(MappingError) as refused:
+            self.gather(self.sales_invoice(), default="Cheque")
+        self.assertEqual(
+            (refused.exception.term, refused.exception.field, refused.exception.row),
+            ("BT-81", DEFAULT_MODE_OF_PAYMENT, None),
+        )
+        self.assertIn("Cheque", refused.exception.reason)
+
+    # Each kind of invoice, gathered and written
+
+    def test_an_invoice_of_one_rate(self):
+        mapped = self.assert_written(self.sales_invoice())["XRechnung"]
+        self.assertEqual([line.vat_rate for line in mapped.lines], [19, 19])
+        instructions = mapped.payment_instructions
+        self.assertIsNotNone(instructions)
+        self.assertEqual(instructions.means_code, "58")
+        self.assertEqual(
+            [transfer.account_id for transfer in instructions.credit_transfers],
+            ["DE79000000001234567890"],
+        )
+
+    def test_an_invoice_of_two_rates(self):
+        invoice = self.sales_invoice(
+            items=[
+                {"item_code": self.services, "qty": 2, "rate": 50, "item_tax_template": VAT_19},
+                {"item_code": self.services, "qty": 1, "rate": 30, "item_tax_template": VAT_7},
+            ]
+        )
+        mapped = self.assert_written(invoice)["EN 16931"]
+        self.assertEqual(
+            {(group.rate, str(group.tax_amount)) for group in mapped.vat_breakdown},
+            {(19, "19.00"), (7, "2.10")},
+        )
+
+    def test_an_additional_discount(self):
+        # 10 % of the grand total takes as much off the lines' net amounts as 10 % of the net.
+        for apply_on in ("Net Total", "Grand Total"):
+            with self.subTest(apply_on=apply_on):
+                invoice = self.sales_invoice(
+                    items=[
+                        {
+                            "item_code": self.services,
+                            "qty": 2,
+                            "rate": 50,
+                            "item_tax_template": VAT_19,
+                        },
+                        {
+                            "item_code": self.services,
+                            "qty": 1,
+                            "rate": 30,
+                            "item_tax_template": VAT_7,
+                        },
+                    ],
+                    apply_discount_on=apply_on,
+                    additional_discount_percentage=10,
+                )
+                totals = self.assert_written(invoice)["EN 16931"].totals
+                self.assertIsNotNone(totals)
+                self.assertEqual(str(totals.allowance_total), "13.00")  # BT-107
+
+    def test_a_rounding_adjustment(self):
+        # Rounded to whole euros, as to a currency's smallest coin.
+        frappe.db.set_value("Currency", "EUR", "smallest_currency_fraction_value", 1)
+        invoice = self.sales_invoice(disable_rounded_total=0)
+        self.assertEqual(invoice.rounding_adjustment, 0.2)
+        totals = self.assert_written(invoice)["EN 16931"].totals
+        self.assertIsNotNone(totals)
+        self.assertEqual((str(totals.rounding_amount), str(totals.amount_due)), ("0.20", "262.00"))
+
+    def test_a_return(self):
+        invoice = self.sales_invoice()
+        invoice.submit()
+        returned = make_return_doc("Sales Invoice", invoice.name)
+        returned.insert()
+        mapped = self.assert_written(returned)["EN 16931"]
+        self.assertEqual(mapped.type_code, "381")
+        self.assertEqual([str(line.quantity) for line in mapped.lines], ["2.000", "1.500"])
+
+    def test_a_foreign_currency(self):
+        frappe.db.set_value("Currency", "USD", "enabled", 1)
+        # Against the customer's receivable account in euros.
+        frappe.db.set_single_value(
+            "Accounts Settings", "allow_multi_currency_invoices_against_single_party_account", 1
+        )
+        invoice = self.sales_invoice(currency="USD", conversion_rate=0.9)
+        mapped = self.assert_written(invoice)["EN 16931"]
+        self.assertEqual((mapped.currency_code, mapped.tax_currency_code), ("USD", "EUR"))
+
+    def test_an_intra_community_supply(self):
+        invoice = self.sales_invoice(
+            taxes_and_charges=EU_GOODS,
+            taxes=[],
+            items=[{"item_code": self.services, "qty": 2, "rate": 50}],
+        )
+        mapped = self.assert_written(invoice)["EN 16931"]
+        (group,) = mapped.vat_breakdown
+        self.assertEqual((group.category_code, group.exemption_reason_code), ("K", "VATEX-EU-IC"))
+
+    def test_skonto(self):
+        term = insert(
+            {
+                "doctype": "Payment Term",
+                "payment_term_name": "Example 2 % in 10 days, net in 30",
+                "description": "Zahlbar innerhalb von 30 Tagen",
+                "invoice_portion": 100,
+                "mode_of_payment": "Wire Transfer",
+                "due_date_based_on": "Day(s) after invoice date",
+                "credit_days": 30,
+                "discount_type": "Percentage",
+                "discount": 2,
+                "discount_validity_based_on": "Day(s) after invoice date",
+                "discount_validity": 10,
+            }
+        )
+        template = insert(
+            {
+                "doctype": "Payment Terms Template",
+                "template_name": "Example Skonto",
+                "terms": [{"payment_term": term.name, "invoice_portion": 100}],
+            }
+        )
+        invoice = self.sales_invoice(payment_terms_template=template.name)
+        self.assertEqual(
+            getdate(invoice.payment_schedule[0].discount_date),
+            getdate(add_days(invoice.posting_date, 10)),
+        )
+        mapped = self.assert_written(invoice)["XRechnung"]
+        self.assertEqual([skonto.days for skonto in read_skonto(mapped.payment_terms)], [10])
+
+    def test_a_pos_invoice(self):
+        invoice = self.sales_invoice(
+            is_pos=1,
+            payments=[{"mode_of_payment": "Cash", "amount": 261.8}],
+        )
+        mapped = self.assert_written(invoice)["EN 16931"]
+        instructions, totals = mapped.payment_instructions, mapped.totals
+        self.assertIsNotNone(instructions)
+        self.assertIsNotNone(totals)
+        self.assertEqual((instructions.means_code, instructions.credit_transfers), ("10", ()))
+        self.assertEqual(str(totals.prepaid_amount), "261.80")

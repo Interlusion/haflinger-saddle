@@ -306,4 +306,4 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 ## Open Questions
 
-None at present.
+- Who is the seller's contact (BG-6) of an invoice without a "Company Contact Person" that a scheduled job submits, such as Auto Repeat's "Submit on Creation" or a subscription: the session's user is then the Administrator, whose name would reach the customer. To decide with the submit (REQ-002-PRS-F003).
