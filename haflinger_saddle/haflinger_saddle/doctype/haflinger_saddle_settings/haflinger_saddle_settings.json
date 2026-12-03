@@ -4,6 +4,9 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "outgoing_section",
+  "default_e_invoice_profile",
+  "default_mode_of_payment",
   "code_lists_section",
   "code_list_source",
   "missing_code_lists",
@@ -13,6 +16,26 @@
   "import_code_list_file"
  ],
  "fields": [
+  {
+   "fieldname": "outgoing_section",
+   "fieldtype": "Section Break",
+   "label": "Outgoing Invoices"
+  },
+  {
+   "default": "None",
+   "description": "The e-invoice profile of a company customer whose own is empty; an individual gets None.",
+   "fieldname": "default_e_invoice_profile",
+   "fieldtype": "Select",
+   "label": "Default e-invoice profile",
+   "options": "None\nEN 16931"
+  },
+  {
+   "description": "The mode of payment of an e-invoice whose sales invoice names none.",
+   "fieldname": "default_mode_of_payment",
+   "fieldtype": "Link",
+   "label": "Default mode of payment",
+   "options": "Mode of Payment"
+  },
   {
    "fieldname": "code_lists_section",
    "fieldtype": "Section Break",
@@ -64,7 +87,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-04 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "Haflinger Saddle Settings",

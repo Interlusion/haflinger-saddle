@@ -1,4 +1,5 @@
-"""The app's settings: for now, the code lists fetched at install (REQ-001-PRS-F008)."""
+"""The app's settings: the defaults of outgoing invoices (REQ-002-PRS-F001, REQ-002-PRS-F014)
+and the code lists fetched at install (REQ-001-PRS-F008)."""
 
 import frappe
 from frappe.model.document import Document
