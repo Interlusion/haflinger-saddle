@@ -4,14 +4,14 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-01 |
+| **Date** | 2026-12-03 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
 
 When the operator submits a sales invoice in ERPNext, the app makes its e-invoice, as XRechnung or as a ZUGFeRD PDF, checks it and keeps it with the invoice; an invoice whose e-invoice fails isn't submitted. Read [REQ-001](req-001-core.md) first.
 
-Out of scope: sending the e-invoice through a portal or Peppol, and by e-mail beyond ERPNext's e-mail dialog; how the readable invoice looks, which ERPNext's print formats decide; payment by direct debit (BG-19), charges (BG-21) and allowances other than ERPNext's additional discount; Skonto, until Haflinger writes XRechnung's convention for it (HAFL-ITEM-011), which until then is shown, not stated (REQ-002-PRS-F016); sales invoices submitted before the app was installed.
+Out of scope: sending the e-invoice through a portal or Peppol, and by e-mail beyond ERPNext's e-mail dialog; how the readable invoice looks, which ERPNext's print formats decide; payment by direct debit (BG-19), charges (BG-21) and allowances other than ERPNext's additional discount; sales invoices submitted before the app was installed.
 
 Key constraints: the formats, the official rules and the embedding of the XML belong to Haflinger (HAFL-ADR-001), in the versions [ADR-002](../arc42/adr/ADR-002-toolchain.md) allows; Haflinger writes CII only, of the profiles EN 16931 and XRechnung (HAFL-REQ-004); the ZUGFeRD PDF needs Ghostscript, an optional system package, and without it the XML is the e-invoice ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.md)).
 
@@ -35,7 +35,7 @@ The personas are REQ-001's.
 
 - **E-invoice profile**: the app's field on the customer and the sales invoice, and its setting "Default e-invoice profile", that say which e-invoice the customer accepts: EN 16931 (a ZUGFeRD PDF), XRechnung, or None (no e-invoice). EN 16931 and XRechnung name the profile the e-invoice's BT-24 claims; None is no profile.
 - **Making the e-invoice**: everything from the start of the mapping until the e-invoice is kept (REQ-001-PRS-F005), during the submit.
-- **Complete sales invoice**: one whose company, customer, addresses, tax templates, units of measure, modes of payment and bank account hold every stored value REQ-002-PRS-F010 reads, with a buyer reference for XRechnung, and which none of REQ-002-PRS-F011's cases applies to.
+- **Complete sales invoice**: one whose company, customer, addresses, tax templates, units of measure, modes of payment and bank account hold every stored value REQ-002-PRS-F010 reads, with a buyer reference for XRechnung, and which none of REQ-002-PRS-F011's cases and REQ-002-PRS-F016's refusals applies to.
 
 ## URS — Functional
 
@@ -65,7 +65,7 @@ The personas are REQ-001's.
 
 #### REQ-002-URS-F005: The sales invoice mapped
 
-**Description**: The mapping SHALL fill the seller, the buyer, the lines, VAT, the additional discount, the totals and the payment instructions from the sales invoice and its records, as REQ-001-URS-F001 allows; other terms are left to other apps (REQ-002-URS-F006).
+**Description**: The mapping SHALL fill the seller, the buyer, the lines, VAT, the additional discount, the totals, the payment instructions and the payment terms with their Skonto from the sales invoice and its records, as REQ-001-URS-F001 allows; other terms are left to other apps (REQ-002-URS-F006).
 
 **Related User Stories**: REQ-002-P1-1 | **Rationale**: Quality goal 1, correctness ([arc42 §1](../arc42/README.md#1-introduction-and-goals)).
 
@@ -184,7 +184,7 @@ The personas are REQ-001's.
 | BT-1, BT-2 | The invoice's name, its posting date |
 | BT-3 | `380`; `381` for a return ("Is Return (Credit Note)") |
 | BT-5; BT-6, BT-111 | The invoice's currency; where it isn't the company's currency, the company's currency and the invoice's taxes in it |
-| BT-9, BT-20 | The due date; the descriptions of the payment schedule's terms |
+| BT-9, BT-20 | The due date; the descriptions of the payment schedule's terms, then the Skonto of REQ-002-PRS-F016 |
 | BT-10, BT-13 | REQ-002-PRS-F009; the customer's purchase order |
 | BT-23 | For XRechnung, the fixed code `urn:fdc:peppol.eu:2017:poacc:billing:01:1.0` |
 | BT-24 | REQ-002-PRS-F001 |
@@ -231,7 +231,7 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 #### REQ-002-PRS-F012: Common invoices written
 
-**Description**: For a complete sales invoice of each of these kinds, making the e-invoice SHALL end without a refusal or blocking finding, in both profiles: a single VAT rate; several VAT categories and rates; a return; a foreign currency; the additional discount on the net total and on the grand total; a rounding adjustment; an advance allocated; a payment included (POS); an intra-community supply (`K`).
+**Description**: For a complete sales invoice of each of these kinds, making the e-invoice SHALL end without a refusal or blocking finding, in both profiles: a single VAT rate; several VAT categories and rates; a return; a foreign currency; the additional discount on the net total and on the grand total; a rounding adjustment; an advance allocated; a payment included (POS); an intra-community supply (`K`); Skonto.
 
 **Related URS**: REQ-002-URS-F005 | **Rationale**: Haflinger refuses an invalid invoice itself; what the app answers for is that ordinary invoices aren't refused.
 
@@ -261,13 +261,13 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 **Definition of Done**: opening the e-mail dialog on a submitted invoice with EN 16931 shows its ZUGFeRD PDF selected and the print not selected, and the e-mail sent holds the kept bytes; on an XRechnung invoice, the XML and the print are both selected; on an invoice without an e-invoice, the dialog is as ERPNext has it (`test_email_dialog`, in a bench).
 
-#### REQ-002-PRS-F016: Skonto shown, not stated
+#### REQ-002-PRS-F016: Skonto stated
 
-**Description**: Until Haflinger writes Skonto (HAFL-ITEM-011), a sales invoice whose payment schedule grants a discount for early payment SHALL be submitted with a message naming the schedule's row and saying that the e-invoice doesn't state the discount.
+**Description**: For each row of the sales invoice's payment schedule that grants a discount for early payment, in the schedule's order, the mapping SHALL add to BT-20 the line of XRechnung's form for Skonto that Haflinger writes (HAFL-REQ-001-PRS-F008), in both profiles: the days from the invoice's posting date to the row's discount date, the row's discount as the percentage, and the row's payment amount as the base amount where it isn't the amount due (BT-115). It SHALL stop with a refusal naming the row where the discount is an amount rather than a percentage, has no discount date or one before the posting date, or has more than two decimal places.
 
-**Related URS**: REQ-002-URS-F005 | **Rationale**: Dropping it silently is a known bug of European e-Invoice ([ITEM-001](../backlog/item-001-invoices-in-erpnext.md)); the operator can tell the customer another way.
+**Related URS**: REQ-002-URS-F005 | **Rationale**: XRechnung states Skonto only in this form, which KoSIT's `BR-DE-18` checks; the form is Haflinger's, the values are ERPNext's. ERPNext stores the discount date it derives from the payment term, after the invoice date or after the end of its month, so the days from the invoice date state either. A discount ERPNext grants on a payment of one row applies to that row's amount, which the base amount states where there are several rows. XRechnung has no form for a discount as an amount, and turning one into a percentage would round it. Dropping Skonto silently is a known bug of European e-Invoice ([ITEM-001](../backlog/item-001-invoices-in-erpnext.md)).
 
-**Definition of Done**: an invoice whose schedule's row grants 2 % for payment within 10 days is submitted with the message naming that row; one without a discount gets none (`test_skonto_message`, in a bench).
+**Definition of Done**: a row granting 2 % until 10 days after the posting date gives BT-20 its term's description, then `#SKONTO#TAGE=10#PROZENT=2.00#`; a discount valid until 10 days after the end of the invoice month gives the days to that date; a schedule of two rows of 50 %, the first granting 3 %, gives that line with the first row's payment amount as `BASISBETRAG`; a row granting an amount, one without a discount date, one with a discount date before the posting date and one granting 2.125 % each get the refusal naming the row; a schedule without a discount gives no such line (`test_mapping`).
 
 ## PRS — Non-Functional
 
@@ -286,7 +286,7 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 - A refusal or a blocking finding stops the submit, with the reasons on the invoice; the German VAT check's other findings are shown and don't stop it.
 - The delivery date is the invoice's own field, which the operator sees and can change; a cleared one is shown as missing, not filled in.
 - Where the ZUGFeRD PDF can't be made, the XML is the e-invoice and the invoice says why; no PDF that doesn't declare PDF/A goes out as ZUGFeRD.
-- Every row of the mapping is filled from its stored value or derivation, returns become credit notes, the cases ERPNext can't state are refused by name, and the common kinds of invoice are written without a refusal or blocking finding.
+- Every row of the mapping is filled from its stored value or derivation, Skonto is stated in XRechnung's form, returns become credit notes, the cases ERPNext can't state are refused by name, and the common kinds of invoice are written without a refusal or blocking finding.
 - The download, and ERPNext's e-mail dialog, give the kept e-invoice, not a new one.
 - Other apps add values through the hook, checked like the rest.
 - Making the e-invoice ends within 60 seconds; past it, the submit fails with that reason before the XML is written and checked, and goes on with the XML after.
@@ -296,7 +296,7 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 - The addresses are taken as their records stand at submit, and kept so in the e-invoice. The readable PDF prints the address text the invoice holds, which ERPNext copied when the address was chosen; should the record change in between, the two differ, as they do in ERPNext's own print.
 - A submit outside the form, through the REST API, Auto Repeat or Data Import, fails the same way, with the reasons in the error the submit raises.
 - The companies the app serves state VAT as a percentage of the net total, excluded from the rate, and invoice shipping and other charges as lines.
-- Skonto comes with HAFL-ITEM-011 (a candidate): Haflinger is to write and read XRechnung's text convention (`#SKONTO#TAGE=…#PROZENT=…#`) with functions beside the model, and the app to map the discount and its date or validity from ERPNext's payment schedule to their values and join the lines into BT-20. Until it is released, the e-invoice states no Skonto and the invoice says so (REQ-002-PRS-F016); its requirements come into this spec then.
+- XRechnung doesn't say from which date Skonto's days count; the app counts them from the invoice date (BT-2), as German payment terms commonly do.
 - The platforms public buyers receive XRechnung on accept the buyer's e-mail as its electronic address (BT-49); a buyer that requires another, such as its Leitweg-ID under scheme `0204`, gets it through the hook (REQ-002-PRS-F013).
 - A small business without a VAT identifier, which needn't issue e-invoices, sets its customers to None or adds a seller identifier through the hook.
 - Haflinger's `timeout` arguments bound each of its calls, so that REQ-002-PRS-NF001 holds. Printing isn't bound by the app: Frappe's Chromium generator waits up to 60 seconds for the page and 30 for the PDF by its own limits, which on a hung printer can take the submit past the web request's 120 seconds.

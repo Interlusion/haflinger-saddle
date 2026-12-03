@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-02 |
+| **Date** | 2026-12-03 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -161,11 +161,11 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 #### REQ-001-PRS-F004: Problems on the document
 
-**Description**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings on the form of the ERPNext document concerned, for an incoming e-invoice the intake (REQ-003), as a message that holds the rule ID or business term, the finding's severity, Haflinger's text, and the label of the ERPNext field and, for a line, the row number, where the mapping knows them. The mapping knows them for its own refusals, and for a finding of Haflinger's where Haflinger names the business terms it concerns, which it doesn't yet (HAFL-ITEM-012). It SHALL show the findings of Haflinger's German VAT check apart from those of the official rules, as on an XRechnung invoice both report the same KoSIT rules. It SHALL NOT show a traceback in its place. The operator SHALL be able to see the messages of the last attempt until the next one.
+**Description**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings on the form of the ERPNext document concerned, for an incoming e-invoice the intake (REQ-003), as a message that holds the rule ID or business term, the finding's severity, Haflinger's text, and the label of the ERPNext field and, for a line, the row number, where the mapping knows them. The mapping knows them for its own refusals, and for a finding of Haflinger's by the business terms Haflinger names it as concerning (HAFL-REQ-002-PRS-F016), where the mapping filled one of them from a field. It SHALL show the findings of Haflinger's German VAT check apart from those of the official rules, as on an XRechnung invoice both report the same KoSIT rules. It SHALL NOT show a traceback in its place. The operator SHALL be able to see the messages of the last attempt until the next one.
 
 **Related URS**: REQ-001-URS-F003
 
-**Definition of Done**: a test maps a sales invoice whose grand total isn't its net total plus its taxes and finds `BR-CO-15`, its severity and Haflinger's text in the message; a test with a missing unit code on the second line finds the field's label and row 2; a refusal from Haflinger without a field the mapping knows is shown with Haflinger's text alone; on an incoming XRechnung invoice without a delivery date, `BR-DE-TMP-32` appears once in the official rules' list and once in the German check's, each with its severity; the messages are still shown after the form is reloaded, and a new attempt replaces them (tests in a bench).
+**Definition of Done**: a test maps a sales invoice whose grand total isn't its net total plus its taxes and finds `BR-CO-15`, its severity and Haflinger's text in the message; a test with a missing unit code on the second line finds the field's label and row 2; a finding Haflinger names BT-110 for is shown with the label of the field the mapping filled BT-110 from; a refusal or finding from Haflinger without a term the mapping filled is shown with Haflinger's text alone; on an incoming XRechnung invoice without a delivery date, `BR-DE-TMP-32` appears once in the official rules' list and once in the German check's, each with its severity; the messages are still shown after the form is reloaded, and a new attempt replaces them (tests in a bench).
 
 #### REQ-001-PRS-F005: The e-invoice kept
 
@@ -278,7 +278,7 @@ The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address
 - The checks of an invoice's content under German VAT law that the official rules leave to XRechnung (§14(4) UStG), such as the time of supply (BT-72, BG-14), come from Haflinger's German VAT check, `check_german_vat`, decided in HAFL-ADR-014 and released in Haflinger 0.3.0, which the app then needs at least. It runs KoSIT's German rules on the XML, of an outgoing invoice as `write_cii` wrote it and of an incoming one beside `validate`, and returns findings as `validate` does. The app decides which invoices it runs on (REQ-001-PRS-F009), as Haflinger doesn't guess whether German law governs an invoice. The values it checks come from the mapping (REQ-002, REQ-003), and what a finding means is REQ-002's for an outgoing invoice and REQ-003's for an incoming one; the time-of-supply rule `BR-DE-TMP-32` is information only and fires on many correct invoices, so holding an invoice back on it is a choice to make knowingly.
 - Frappe's checks of an attachment apply to a kept e-invoice too (REQ-001-PRS-F005): a site that allows only some file types in its System Settings allows XML and PDF, and a site that limits the attachments of a sales or purchase invoice leaves room for its e-invoices; where it doesn't, Frappe refuses to keep the e-invoice, with its own message. Frappe refuses a PDF that holds JavaScript as unsafe; what an intake does with such a received file is REQ-003's.
 - Haflinger hands out no code lists: its official rules carry the allowed codes without their names. The operator picks the codes of REQ-001-PRS-F002 and REQ-001-PRS-F003 by name from the lists the app brings (REQ-001-PRS-F008), and the official rules still check them when Haflinger writes or validates the invoice, so that a code the profile doesn't allow reaches the operator as a finding (REQ-001-PRS-F004), on XRechnung sometimes only as a warning, as KoSIT lowers some code checks.
-- Haflinger's findings carry the rule, the severity, the place in the XML and the text, but not the business terms they concern; the app shows them without a field until Haflinger names the terms (HAFL-ITEM-012). The place in the XML isn't turned into a field by the app, as that would be format knowledge.
+- Haflinger's findings carry the rule, the severity, the place in the XML, the text and the business terms they concern, where Haflinger knows them; a finding without terms is shown without a field. The place in the XML isn't turned into a field by the app, as that would be format knowledge.
 
 ## Open Questions
 
