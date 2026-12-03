@@ -4,14 +4,14 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-01 |
+| **Date** | 2026-12-03 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
 
 The app receives e-invoices, uploaded by hand or by e-mail, reads them through Haflinger in the background, shows what they say and what is wrong with them, and turns each into a purchase invoice draft that a person reviews and submits. Incoming invoices come from anyone: they are read only through Haflinger, in a background job, with a size limit, and the app never shows them inside ERPNext's pages. Read [REQ-001](req-001-core.md) first.
 
-Out of scope: receiving through Peppol or a provider's interface; scanning for viruses, which the infrastructure does; linking to purchase orders and purchase receipts; linking a credit note to the purchase invoice it corrects; Skonto, until Haflinger reads XRechnung's convention for it (HAFL-ITEM-011); rendering the received XML as a readable invoice (HAFL-ITEM-005); answering or rejecting an invoice towards its supplier.
+Out of scope: receiving through Peppol or a provider's interface; scanning for viruses, which the infrastructure does; linking to purchase orders and purchase receipts; linking a credit note to the purchase invoice it corrects; Skonto, which Haflinger reads in XRechnung's form (HAFL-REQ-001-PRS-F008) but the intake doesn't take into the draft yet (Open Questions); rendering the received XML as a readable invoice (HAFL-ITEM-005); answering or rejecting an invoice towards its supplier.
 
 Key constraints: Haflinger reads CII, UBL and ZUGFeRD PDFs (HAFL-REQ-003), in the versions [ADR-002](../arc42/adr/ADR-002-toolchain.md) allows; the app runs in the bench with nothing else to host ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.md)).
 
@@ -259,9 +259,9 @@ The unit of measure SHALL be the one that carries the unit code in the code list
 
 The rate SHALL be the net price (BT-146) divided by its base quantity (BT-149, else 1) where that times the quantity gives the line's net amount (BT-131); else the net amount divided by the quantity, at the rate field's precision, reported as REQ-001-PRS-NF001 says where it had to be rounded. Any other code REQ-001-PRS-F002 reports SHALL make the intake wait, naming the code and the line.
 
-An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit note SHALL give a return against no purchase invoice, its quantities and its additional discount negative, as ERPNext stores them; a credit note is one whose type code Haflinger reports as a credit note, and, until Haflinger does (HAFL-ITEM-013), one with a code EN 16931 allows for a credit note (`81`, `83`, `261`, `262`, `296`, `308`, `381`, `396`, `420`, `458`, `502`, `503`, `532`). An e-invoice of type `380` or `384` whose net total (BT-109) is negative SHALL give such a return too, its quantities as stated. Any other type code SHALL make the intake wait, naming it; the operator MAY make the draft all the same, as an invoice. The app SHALL NOT submit the draft.
+An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit note SHALL give a return against no purchase invoice, its quantities and its additional discount negative, as ERPNext stores them; a credit note is one whose type code Haflinger reports as a credit note (HAFL-REQ-001-PRS-F007). An e-invoice of type `380` or `384` whose net total (BT-109) is negative SHALL give such a return too, its quantities as stated. Any other type code SHALL make the intake wait, naming it; the operator MAY make the draft all the same, as an invoice. The app SHALL NOT submit the draft.
 
-**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext refuses a return against an invoice whose items, quantities or exchange rate differ, as a credit note for a price reduction does; the corrected invoice's number in the remarks lets the reviewer find it. German suppliers often correct an invoice with a negative one rather than a credit note. The company's "Default Cost of Goods Sold Account" gives a line without an item the account ERPNext requires; the reviewer corrects it. Which codes mean a credit note is format knowledge, which belongs in Haflinger (HAFL-ITEM-013).
+**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext refuses a return against an invoice whose items, quantities or exchange rate differ, as a credit note for a price reduction does; the corrected invoice's number in the remarks lets the reviewer find it. German suppliers often correct an invoice with a negative one rather than a credit note. The company's "Default Cost of Goods Sold Account" gives a line without an item the account ERPNext requires; the reviewer corrects it. Which codes mean a credit note is format knowledge, which belongs in Haflinger.
 
 **Definition of Done**:
 
@@ -379,4 +379,4 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 ## Open Questions
 
-None at present.
+- Should the intake take the Skonto an e-invoice states in XRechnung's form into the draft's payment schedule, as a discount and discount date per row, or leave it in the payment terms' text for the reviewer?
