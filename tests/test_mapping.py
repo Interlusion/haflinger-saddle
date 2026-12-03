@@ -1,6 +1,8 @@
 """The sales invoice mapped (REQ-002-PRS-F010): the header, the parties, the lines, VAT, the
-additional discount and the totals, each term from its stored value or derivation, and empty
-where that is empty (REQ-001-PRS-F001); numbers as ERPNext keeps them (REQ-001-PRS-NF001)."""
+additional discount, the totals and the payment, each term from its stored value or derivation,
+and empty where that is empty (REQ-001-PRS-F001); numbers as ERPNext keeps them
+(REQ-001-PRS-NF001); the mode of payment (REQ-002-PRS-F014), Skonto (REQ-002-PRS-F016) and the
+cases refused (REQ-002-PRS-F011)."""
 
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -8,15 +10,29 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from haflinger import TARGET_PROFILES, AllowanceCharge, Contact, Identifier, PrecedingInvoice
+from haflinger import (
+    TARGET_PROFILES,
+    AllowanceCharge,
+    Contact,
+    CreditTransfer,
+    Identifier,
+    PaymentInstructions,
+    PrecedingInvoice,
+    Skonto,
+    read_skonto,
+    write_cii,
+)
 
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.sales_invoice import (
     BUYER_REFERENCE,
     DELIVERY_DATE,
+    NUMBER_FIELDS,
     AddressRecord,
+    BankAccountRecord,
     LineCodes,
     Records,
+    mode_of_payment,
     to_invoice,
 )
 
@@ -63,10 +79,17 @@ PRECISIONS = {
         "paid_amount": 2,
         "change_amount": 2,
         "conversion_rate": 9,
+        "write_off_amount": 2,
+        "discount_amount": 2,
     },
     "items": {"qty": 3, "rate": 2, "amount": 2, "net_amount": 2},
     "taxes": {"rate": 3},
+    "payment_schedule": {"discount": 3, "payment_amount": 2},
+    "payments": {"amount": 2},
 }
+# A made-up IBAN with right check digits, and a made-up BIC.
+IBAN = "DE79 0000 0000 1234 5678 90"
+BIC = "EXAMDEFFXXX"
 
 
 def line(number: int, **changes: object) -> dict[str, object]:
@@ -158,6 +181,10 @@ def records(**changes: Any) -> Records:
         "change_amount": 0.0,
         "conversion_rate": 1.0,
         "party_account_currency": "EUR",
+        "is_debit_note": 0,
+        "is_cash_or_non_trade_discount": 0,
+        "write_off_amount": 0.0,
+        "discount_amount": 0.0,
     }
     invoice.update(changes.pop("invoice", {}))
     values: dict[str, Any] = {
@@ -181,6 +208,9 @@ def records(**changes: Any) -> Records:
         "customer": {"email_id": "info@example.com"},
         "returned_invoice": None,
         "line_codes": [codes(), codes(unit="HUR")],
+        # SEPA credit transfer, into the company's account.
+        "means_code": "58",
+        "bank_account": BankAccountRecord(account={"iban": IBAN}, swift_number=BIC),
         "precisions": PRECISIONS,
     }
     values.update(changes)
@@ -189,6 +219,12 @@ def records(**changes: Any) -> Records:
 
 def test_the_profiles_are_haflingers() -> None:
     assert {EN16931, XRECHNUNG} == set(TARGET_PROFILES)
+
+
+def test_the_precisions_cover_the_number_fields() -> None:
+    assert {table: set(fields) for table, fields in NUMBER_FIELDS.items()} == {
+        table: set(fields) for table, fields in PRECISIONS.items()
+    }
 
 
 # The invoice
@@ -509,6 +545,8 @@ def test_empty_values_give_empty_terms() -> None:
             company_contact=None,
             submitted_by=None,
             customer={"email_id": None},
+            means_code=None,
+            bank_account=None,
         )
     )
     assert (invoice.number, invoice.issue_date, invoice.currency_code) == (None, None, None)
@@ -531,6 +569,7 @@ def test_empty_values_give_empty_terms() -> None:
     assert seller.country_code is None
     assert seller.contact is None  # BG-6
     assert (buyer.vat_id, buyer.electronic_address, buyer.address_line_1) == (None, None, None)
+    assert invoice.payment_instructions is None  # BG-16
 
 
 # The lines
@@ -1025,3 +1064,299 @@ def test_a_return_states_its_quantities_and_amounts_positive_and_its_rates_uncha
     totals = invoice.totals
     assert totals is not None
     assert (str(totals.total_with_vat), str(totals.amount_due)) == ("261.80", "261.80")
+
+
+# The payment (REQ-002-PRS-F010, BG-16)
+
+
+def test_a_credit_transfer_gives_the_bank_accounts_iban_and_bic() -> None:
+    assert to_invoice(records()).payment_instructions == PaymentInstructions(
+        means_code="58",  # BT-81
+        credit_transfers=(
+            CreditTransfer(
+                account_id="DE79000000001234567890",  # BT-84, without spaces
+                provider_id=BIC,  # BT-86
+            ),
+        ),
+    )
+
+
+def test_a_credit_transfer_other_than_sepa_gives_the_bank_account_too() -> None:
+    instructions = to_invoice(records(means_code="30")).payment_instructions
+    assert instructions is not None
+    assert instructions.means_code == "30"
+    assert [transfer.account_id for transfer in instructions.credit_transfers] == [
+        "DE79000000001234567890"
+    ]
+
+
+def test_a_payment_other_than_a_credit_transfer_gives_no_bank_account() -> None:
+    assert to_invoice(records(means_code="10")).payment_instructions == PaymentInstructions(
+        means_code="10"
+    )
+
+
+@pytest.mark.parametrize(
+    "bank_account",
+    [None, BankAccountRecord(account={"iban": " "}, swift_number=None)],
+)
+def test_a_credit_transfer_without_an_iban_or_bic_states_none(
+    bank_account: BankAccountRecord | None,
+) -> None:
+    assert to_invoice(
+        records(bank_account=bank_account)
+    ).payment_instructions == PaymentInstructions(means_code="58")
+
+
+def test_a_bic_without_an_iban_states_no_account() -> None:
+    # The official rules then report the account missing (BR-61).
+    assert to_invoice(
+        records(bank_account=BankAccountRecord(account={"iban": None}, swift_number=BIC))
+    ).payment_instructions == PaymentInstructions(means_code="58")
+
+
+def test_a_bic_is_stated_without_spaces_in_capitals() -> None:
+    instructions = to_invoice(
+        records(bank_account=BankAccountRecord(account={"iban": IBAN}, swift_number="examdeff xxx"))
+    ).payment_instructions
+    assert instructions is not None
+    assert [transfer.provider_id for transfer in instructions.credit_transfers] == [BIC]
+
+
+def test_an_iban_that_isnt_text_is_refused_naming_its_field() -> None:
+    with pytest.raises(MappingError) as refused:
+        to_invoice(records(bank_account=BankAccountRecord(account={"iban": 1}, swift_number=BIC)))
+    assert (refused.value.term, refused.value.field) == ("BT-84", "IBAN (Bank Account)")
+
+
+# The mode of payment (REQ-002-PRS-F014)
+
+
+def schedule_row(**values: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "description": "Zahlbar innerhalb von 30 Tagen",
+        "mode_of_payment": None,
+        "payment_amount": 261.8,
+        "discount_type": "Percentage",
+        "discount": 0.0,
+        "discount_date": None,
+    }
+    row.update(values)
+    return row
+
+
+def test_the_payment_schedules_mode_of_payment() -> None:
+    invoice = records(
+        invoice={
+            "payment_schedule": [
+                schedule_row(mode_of_payment="Bank Transfer", payment_amount=130.9),
+                schedule_row(mode_of_payment=" ", payment_amount=0.0),
+                schedule_row(mode_of_payment="Bank Transfer", payment_amount=130.9),
+            ]
+        }
+    )["invoice"]
+    assert mode_of_payment(invoice, PRECISIONS, "Cash") == "Bank Transfer"
+
+
+def test_a_pos_invoices_mode_of_payment_is_the_one_paid_with() -> None:
+    invoice = records(
+        invoice={
+            "is_pos": 1,
+            "payment_schedule": [],
+            "payments": [
+                {"mode_of_payment": "Credit Card", "amount": 0.0},
+                {"mode_of_payment": "Cash", "amount": 261.8},
+            ],
+        }
+    )["invoice"]
+    assert mode_of_payment(invoice, PRECISIONS, "Bank Transfer") == "Cash"
+
+
+def test_without_a_mode_of_payment_the_settings_is_taken() -> None:
+    # A return, whose schedule ERPNext clears.
+    invoice = records(invoice={"is_return": 1, "payment_schedule": []})["invoice"]
+    assert mode_of_payment(invoice, PRECISIONS, "Bank Transfer") == "Bank Transfer"
+    assert mode_of_payment(invoice, PRECISIONS, None) is None
+
+
+def test_payments_rows_count_only_with_include_payment() -> None:
+    invoice = records(invoice={"payments": [{"mode_of_payment": "Cash", "amount": 261.8}]})[
+        "invoice"
+    ]
+    assert mode_of_payment(invoice, PRECISIONS, "Bank Transfer") == "Bank Transfer"
+
+
+@pytest.mark.parametrize(
+    ("changes", "field", "row"),
+    [
+        (
+            {
+                "payment_schedule": [
+                    schedule_row(mode_of_payment="Bank Transfer"),
+                    schedule_row(mode_of_payment="Cash"),
+                ]
+            },
+            "Mode of Payment (Payment Schedule)",
+            2,
+        ),
+        (
+            {
+                "is_pos": 1,
+                "payment_schedule": [],
+                "payments": [
+                    {"mode_of_payment": "Cash", "amount": 100.0},
+                    {"mode_of_payment": "Credit Card", "amount": 0.0},
+                    {"mode_of_payment": "Debit Card", "amount": 161.8},
+                ],
+            },
+            "Mode of Payment (Sales Invoice Payment)",
+            3,
+        ),
+    ],
+)
+def test_rows_naming_different_modes_of_payment_are_refused(
+    changes: dict[str, object], field: str, row: int
+) -> None:
+    with pytest.raises(MappingError) as refused:
+        mode_of_payment(records(invoice=changes)["invoice"], PRECISIONS, None)
+    assert (refused.value.term, refused.value.field, refused.value.row) == (
+        "BT-81",
+        field,
+        row,
+    )
+
+
+# Skonto (REQ-002-PRS-F016)
+
+
+def test_skonto_follows_the_terms_description() -> None:
+    schedule = [schedule_row(discount=2.0, discount_date=date(2026, 12, 8))]
+    terms = to_invoice(records(invoice={"payment_schedule": schedule})).payment_terms
+    assert terms == "Zahlbar innerhalb von 30 Tagen\n#SKONTO#TAGE=10#PROZENT=2.00#"  # BT-20
+    assert read_skonto(terms) == (Skonto(days=10, percent=Decimal("2.00")),)
+
+
+def test_skontos_days_count_from_the_posting_date_to_the_discount_date() -> None:
+    # 10 days after the end of the invoice month, as ERPNext derives the discount date.
+    schedule = [schedule_row(discount=2.0, discount_date="2026-12-10")]
+    terms = to_invoice(records(invoice={"payment_schedule": schedule})).payment_terms
+    assert read_skonto(terms) == (Skonto(days=12, percent=Decimal(2)),)
+
+
+def test_skonto_on_one_of_several_rows_names_its_base_amount() -> None:
+    schedule = [
+        schedule_row(
+            description="Hälfte bei Auftrag",
+            payment_amount=130.9,
+            discount=3.0,
+            discount_date=date(2026, 12, 5),
+        ),
+        schedule_row(description="Rest innerhalb von 30 Tagen", payment_amount=130.9),
+    ]
+    terms = to_invoice(records(invoice={"payment_schedule": schedule})).payment_terms
+    assert terms == (
+        "Hälfte bei Auftrag\nRest innerhalb von 30 Tagen\n"
+        "#SKONTO#TAGE=7#PROZENT=3.00#BASISBETRAG=130.90#"
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "field"),
+    [
+        ({"discount_type": "Amount"}, "Discount Type (Payment Schedule)"),
+        ({"discount_type": None}, "Discount Type (Payment Schedule)"),
+        ({"discount_date": None}, "Discount Date (Payment Schedule)"),
+        ({"discount_date": date(2026, 11, 27)}, "Discount Date (Payment Schedule)"),
+        ({"discount": 2.125}, "Discount (Payment Schedule)"),
+        ({"discount": -2.0}, "Discount (Payment Schedule)"),
+    ],
+)
+def test_skonto_that_cant_be_stated_is_refused_naming_its_row(
+    changes: dict[str, object], field: str
+) -> None:
+    schedule = [
+        schedule_row(),
+        schedule_row(**({"discount": 2.0, "discount_date": date(2026, 12, 8)} | changes)),
+    ]
+    with pytest.raises(MappingError) as refused:
+        to_invoice(records(invoice={"payment_schedule": schedule}))
+    assert (refused.value.term, refused.value.field, refused.value.row) == ("BT-20", field, 2)
+
+
+def test_an_empty_discount_type_is_called_empty() -> None:
+    schedule = [schedule_row(discount=2.0, discount_date=date(2026, 12, 8), discount_type=None)]
+    with pytest.raises(MappingError, match=r"^Discount Type \(Payment Schedule\) is empty:"):
+        to_invoice(records(invoice={"payment_schedule": schedule}))
+
+
+def test_skonto_on_a_payment_amount_of_three_places_is_refused_naming_its_row() -> None:
+    # A currency of three places, whose base amount XRechnung's form can't state.
+    precisions = PRECISIONS | {"payment_schedule": {"discount": 3, "payment_amount": 3}}
+    schedule = [
+        schedule_row(payment_amount=130.905, discount=2.0, discount_date=date(2026, 12, 8)),
+        schedule_row(payment_amount=130.895),
+    ]
+    with pytest.raises(MappingError) as refused:
+        to_invoice(records(precisions=precisions, invoice={"payment_schedule": schedule}))
+    assert (refused.value.term, refused.value.field, refused.value.row) == (
+        "BT-20",
+        "Payment Amount (Payment Schedule)",
+        1,
+    )
+
+
+def test_skonto_without_a_posting_date_is_refused() -> None:
+    schedule = [schedule_row(discount=2.0, discount_date=date(2026, 12, 8))]
+    with pytest.raises(MappingError) as refused:
+        to_invoice(records(invoice={"posting_date": None, "payment_schedule": schedule}))
+    assert (refused.value.term, refused.value.field) == ("BT-20", "Posting Date")
+
+
+# The cases refused (REQ-002-PRS-F011)
+
+
+@pytest.mark.parametrize(
+    ("changes", "field", "row"),
+    [
+        ({"invoice": {"is_debit_note": 1}}, "Is Rate Adjustment Entry (Debit Note)", None),
+        ({"invoice": {"is_cash_or_non_trade_discount": 1}}, "Is Cash or Non Trade Discount", None),
+        ({"invoice": {"write_off_amount": 1.8}}, "Write Off Amount", None),
+        ({"invoice": {"discount_amount": -10.0}}, "Additional Discount Amount", None),
+        (
+            {"invoice": {"taxes": [tax(VAT_19, 19.0, 41.8) | {"charge_type": "Actual"}]}},
+            "Type",
+            1,
+        ),
+        (
+            {"invoice": {"taxes": [tax(VAT_19, 19.0, 41.8) | {"included_in_print_rate": 1}]}},
+            "Is this Tax included in Basic Rate?",
+            1,
+        ),
+        ({"line_codes": [codes(), codes("O")]}, "Items", 2),
+    ],
+)
+def test_a_case_the_e_invoice_cant_state_is_refused_naming_its_field(
+    changes: dict[str, Any], field: str, row: int | None
+) -> None:
+    with pytest.raises(MappingError) as refused:
+        to_invoice(records(**changes))
+    assert (refused.value.field, refused.value.row) == (field, row)
+    assert refused.value.term is not None
+
+
+def test_a_returns_additional_discount_is_no_surcharge() -> None:
+    # ERPNext stores a return's additional discount negative, as its amounts.
+    invoice = to_invoice(
+        records(invoice={"is_return": 1, "discount_amount": -10.0, "payment_schedule": []})
+    )
+    assert invoice.type_code == "381"
+
+
+# Written by Haflinger
+
+
+@pytest.mark.parametrize("profile", ["EN 16931", "XRechnung"])
+def test_the_invoice_with_skonto_is_written_in_both_profiles(profile: str) -> None:
+    schedule = [schedule_row(discount=2.0, discount_date=date(2026, 12, 8))]
+    invoice = to_invoice(records(profile=profile, invoice={"payment_schedule": schedule}))
+    assert write_cii(invoice, timeout=60).startswith(b"<?xml")
