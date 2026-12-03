@@ -1,0 +1,124 @@
+"""The e-invoice kept with its document (REQ-001-PRS-F005 to REQ-001-PRS-F007).
+
+Every e-invoice the app hands out or receives is attached to its sales or purchase invoice as a
+new private file, byte for byte; Frappe gives a file whose name is taken a name of its own, so
+nothing kept is overwritten. Its SHA-256 is recorded in a row of the invoice's kept e-invoices,
+a table no one edits in the form and that a new invoice, a copy or an amendment too, starts
+without. Once the invoice is submitted, Frappe's "Protect Attached Files", switched on at
+install (`haflinger_saddle.install`), keeps the file from being deleted; the file is read
+through the invoice's permissions alone. When the app hands a kept e-invoice out, it compares
+its bytes with the SHA-256 recorded and reports on the invoice a difference, or a file gone.
+"""
+
+import hashlib
+
+import frappe
+from frappe import _
+from frappe.model.document import Document
+from frappe.utils import escape_html
+
+# The invoice's table of kept e-invoices, and its rows.
+TABLE = "haflinger_kept_e_invoices"
+ROW = "Kept E-Invoice"
+
+
+def _sha256(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def start_empty(doc: Document, method: str | None = None) -> None:
+    """A new invoice has no kept e-invoice: a copy or an amendment takes over none of the one it
+    was made from, as Frappe's copy and the form's Amend copy the table."""
+    doc.set(TABLE, [])
+
+
+def keep(doc: Document, content: bytes, file_name: str) -> Document:
+    """Attach the e-invoice to the document as a new private file, byte for byte, and record
+    its SHA-256 on the document. The File."""
+    file = frappe.get_doc(
+        {
+            "doctype": "File",
+            "file_name": file_name,
+            "content": content,
+            "is_private": 1,
+            "attached_to_doctype": doc.doctype,
+            "attached_to_name": doc.name,
+        }
+    )
+    # Frappe takes files with the same `content_hash`, an MD5, for one: it points a new record
+    # at the file already there, and moves every such record when one is made public. So the
+    # bytes are written first to a file of their own, under the name Frappe would give them,
+    # inserting takes that file as it is, and the record's hash is their SHA-256, which no
+    # other file's MD5 is.
+    file.set_file_name()
+    file.flags.new_file = True  # nothing on disk yet to read first
+    file.save_file(content=content, ignore_existing_file_check=True)
+    file.flags.copy_from_existing_file = True
+    file.insert()
+    sha256 = _sha256(content)
+    # Read through the document's permissions alone, not also by whoever kept it.
+    file.db_set({"content_hash": sha256, "owner": "Administrator"}, update_modified=False)
+    # Removed again where the transaction is rolled back, as Frappe does with a file it writes.
+    frappe.db.after_rollback.add(file.on_rollback)
+    # The row alone, also on a submitted document, without saving the document again.
+    row = doc.append(TABLE, {"file": file.name, "file_url": file.file_url, "sha256": sha256})
+    row.docstatus = doc.docstatus
+    row.db_insert()
+    # A form opened before is then out of date and isn't saved over the row.
+    doc.update_modified()
+    return file
+
+
+def hand_out(doc: Document, file: str) -> bytes | None:
+    """The bytes of a kept e-invoice of the document, to hand out. Where they no longer have
+    the SHA-256 recorded when it was kept, that is reported on the document; where they are
+    gone, that is reported too, and there is nothing to hand out: `None`."""
+    row = next((row for row in doc.get(TABLE) if row.file == file), None)
+    if row is None:
+        frappe.throw(_("{0} is no kept e-invoice of {1}").format(escape_html(file), doc.name))
+    try:
+        kept = frappe.get_doc("File", file)
+        content = kept.get_content(encodings=())
+    except frappe.DoesNotExistError, OSError:
+        frappe.clear_last_message()
+        _report(
+            doc,
+            _('The kept e-invoice "{0}" ({1}) of {2} is missing; its SHA-256 was {3}.').format(
+                escape_html(row.file_url), row.file, doc.name, row.sha256
+            ),
+            title=_("Kept e-invoice missing"),
+            keys=(row.file, row.sha256),
+        )
+        return None
+    actual = _sha256(content)
+    if actual != row.sha256:
+        _report(
+            doc,
+            _(
+                'The kept e-invoice "{0}" has changed since it was kept: its SHA-256 was {1} '
+                "and is now {2}."
+            ).format(escape_html(kept.file_name), row.sha256, actual),
+            title=_("Kept e-invoice changed"),
+            keys=(row.sha256, actual),
+        )
+    return content
+
+
+def _report(doc: Document, report: str, *, title: str, keys: tuple[str, ...]) -> None:
+    """Show the report, and add it to the document once: where no report there holds all the
+    keys yet. The keys are names and checksums, which Frappe's cleaning of a comment's HTML and
+    the user's language leave as they are, unlike the report's text."""
+    comments = frappe.get_all(
+        "Comment",
+        filters={
+            "reference_doctype": doc.doctype,
+            "reference_name": doc.name,
+            "comment_type": "Info",
+        },
+        pluck="content",
+    )
+    if not any(all(key in comment for key in keys) for comment in comments):
+        doc.add_comment("Info", report)
+        # The report stays even where the request changes nothing else, as a download.
+        frappe.local.flags.commit = True
+    frappe.msgprint(report, title=title, indicator="red")
