@@ -3,18 +3,38 @@
 The Frappe layer gathers the sales invoice and the records it reads into `Records`, each
 document as `as_dict()` gives it, and with what only ERPNext can look up already looked up: the
 codes of the addresses' countries, the contact or the user who submits, the invoice a return is
-against. `to_invoice` maps that to an `Invoice`, each term from its stored value or the
+against, each line's unit code, VAT category and exemption reason, and the precision of each
+number field read. `to_invoice` maps that to an `Invoice`, each term from its stored value or the
 derivation REQ-002-PRS-F010 names, and empty where that is empty (REQ-001-PRS-F001); a text of
-white space only counts as empty, and every other is taken as stored.
+white space only counts as empty, and every other is taken as stored; a number is taken at its
+field's precision (REQ-001-PRS-NF001). A return, which ERPNext stores with negative quantities
+and amounts, is stated with them positive.
 """
 
+import json
+import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from html.parser import HTMLParser
 from typing import TypedDict, cast
 
-from haflinger import Contact, Delivery, Identifier, Invoice, Party, Period, PrecedingInvoice
+from haflinger import (
+    AllowanceCharge,
+    Contact,
+    Delivery,
+    Identifier,
+    Invoice,
+    InvoiceLine,
+    Party,
+    Period,
+    PrecedingInvoice,
+    Totals,
+    VatBreakdown,
+)
 
 from haflinger_saddle.mapping.addresses import AddressTerms, address_terms
+from haflinger_saddle.mapping.decimals import from_stored
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.identifiers import vat_id
 
@@ -33,6 +53,10 @@ _XRECHNUNG_PROCESS = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"
 _INVOICE, _CREDIT_NOTE = "380", "381"
 # BT-34 and BT-49 are e-mail addresses.
 _EMAIL = "EM"
+# BT-98 of the additional discount's allowances: a discount.
+_DISCOUNT = "95"
+# An intra-community supply, whose deliver-to address is the customer's where no other is named.
+_INTRA_COMMUNITY = "K"
 # The labels of the fields the mapping reads, as ERPNext's forms show them, which a refusal names
 # (REQ-001-PRS-F004); a field of another record than the invoice names its record.
 _LABELS = {
@@ -55,6 +79,47 @@ _LABELS = {
     DELIVERY_DATE: "Delivery date",
     "from_date": "From Date",
     "to_date": "To Date",
+    "net_total": "Net Total",
+    "total_taxes_and_charges": "Total Taxes and Charges",
+    "base_total_taxes_and_charges": "Total Taxes and Charges (Company Currency)",
+    "grand_total": "Grand Total",
+    "rounding_adjustment": "Rounding Adjustment",
+    "total_advance": "Total Advance",
+    "is_pos": "Include Payment (POS)",
+    "paid_amount": "Paid Amount",
+    "change_amount": "Change Amount",
+    "conversion_rate": "Exchange Rate",
+    "party_account_currency": "Party Account Currency",
+}
+# The labels of the fields of the invoice's items and taxes.
+_ITEM_LABELS = {
+    "idx": "No.",
+    "qty": "Quantity",
+    "rate": "Rate",
+    "amount": "Amount",
+    "net_amount": "Net Amount",
+    "item_name": "Item Name",
+    "description": "Description",
+    "item_code": "Item",
+    "item_tax_rate": "Item Tax Rate",
+}
+_TAX_LABELS = {"account_head": "Account Head", "rate": "Tax Rate"}
+_ITEMS, _TAXES = "Items", "Sales Taxes and Charges"
+# The number fields the mapping reads, by table, whose precisions `Records` holds.
+NUMBER_FIELDS = {
+    "invoice": (
+        "net_total",
+        "total_taxes_and_charges",
+        "base_total_taxes_and_charges",
+        "grand_total",
+        "rounding_adjustment",
+        "total_advance",
+        "paid_amount",
+        "change_amount",
+        "conversion_rate",
+    ),
+    "items": ("qty", "rate", "amount", "net_amount"),
+    "taxes": ("rate",),
 }
 _PROFILE = "E-invoice profile"
 _PAYMENT_SCHEDULE = "Payment Schedule"
@@ -65,6 +130,16 @@ class AddressRecord(TypedDict):
 
     address: Mapping[str, object]
     country_code: str | None
+
+
+class LineCodes(TypedDict):
+    """What only ERPNext can look up for a line: the code of its unit (REQ-001-PRS-F002), its
+    VAT category and exemption reason with its name (REQ-001-PRS-F003)."""
+
+    unit_code: str | None
+    vat_category: str | None
+    exemption_reason_code: str | None
+    exemption_reason: str | None
 
 
 class Records(TypedDict):
@@ -80,6 +155,10 @@ class Records(TypedDict):
     submitted_by: str | None  # the full name of the user who submits it
     customer: Mapping[str, object]  # the Customer
     returned_invoice: Mapping[str, object] | None  # for a return, the Sales Invoice it's against
+    line_codes: Sequence[LineCodes]  # for each of the invoice's items, in their order
+    # The precision of each field of `NUMBER_FIELDS`, by table, as ERPNext's `precision()` gives
+    # it for this invoice.
+    precisions: Mapping[str, Mapping[str, int]]
 
 
 def _text(
@@ -134,6 +213,39 @@ def _ticked(record: Mapping[str, object], name: str, *, term: str) -> bool:
             return number == 1
     label = _LABELS[name]
     raise MappingError(f"{label} holds neither 0 nor 1 ({value!r})", term=term, field=label)
+
+
+def _number(
+    record: Mapping[str, object],
+    name: str,
+    precisions: Mapping[str, Mapping[str, int]],
+    table: str,
+    *,
+    term: str,
+    row: int | None = None,
+) -> Decimal:
+    """A number field at its precision; an empty one is zero, as ERPNext keeps it."""
+    labels = _LABELS if table == "invoice" else _ITEM_LABELS if table == "items" else _TAX_LABELS
+    return _decimal(
+        record.get(name), precisions[table][name], term=term, label=labels[name], row=row
+    )
+
+
+def _decimal(
+    value: object, precision: int, *, term: str, label: str, row: int | None = None
+) -> Decimal:
+    if isinstance(value, bool) or not isinstance(value, int | float | str | None):
+        raise MappingError(
+            f"{label} holds {type(value).__name__}, not a number", term=term, field=label, row=row
+        )
+    try:
+        number = from_stored(
+            str(value) if isinstance(value, int) else value, precision, term=term, field=label
+        )
+    except MappingError as error:
+        error.row = row
+        raise
+    return number if number is not None else Decimal(0).scaleb(-precision)
 
 
 def _email(value: str | None) -> Identifier | None:
@@ -237,18 +349,18 @@ def _buyer(records: Records) -> Party:
 
 
 def _delivery(records: Records) -> Delivery | None:
-    """BT-72, and the shipping address where it isn't the customer address (BG-15)."""
+    """BT-72, and the shipping address where it isn't the customer address (BG-15); for an
+    intra-community supply without another, the customer address."""
     invoice = records["invoice"]
     shipping = _text(invoice, "shipping_address_name", term="BG-15")
     customer = _text(invoice, "customer_address", term="BG-8")
-    delivery = Delivery(
-        date=_date(invoice, DELIVERY_DATE, term="BT-72"),
-        **_address(
-            invoice,
-            "shipping_address_name",
-            records["shipping_address"] if shipping != customer else None,
-        ),
-    )
+    if shipping is not None and shipping != customer:
+        address = _address(invoice, "shipping_address_name", records["shipping_address"])
+    elif any(codes["vat_category"] == _INTRA_COMMUNITY for codes in records["line_codes"]):
+        address = _address(invoice, "customer_address", records["customer_address"])
+    else:
+        address = _address(invoice, "shipping_address_name", None)
+    delivery = Delivery(date=_date(invoice, DELIVERY_DATE, term="BT-72"), **address)
     return delivery if delivery != Delivery() else None
 
 
@@ -280,6 +392,325 @@ def _preceding_invoices(records: Records, is_return: bool) -> tuple[PrecedingInv
     return (PrecedingInvoice(number=number, issue_date=issue_date),)
 
 
+class _PlainText(HTMLParser):
+    """A Text Editor's HTML as text, as a browser shows it: tags removed, entities decoded, white
+    space collapsed, paragraphs and line breaks kept as line breaks, table cells apart, and what
+    a browser doesn't show left out."""
+
+    _BREAKS = frozenset(
+        {"br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "table"}
+    )
+    _CELLS = frozenset({"td", "th"})
+    _HIDDEN = frozenset({"head", "script", "style", "template"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.hidden = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._HIDDEN:
+            self.hidden += 1
+        elif tag in self._BREAKS:
+            self.parts.append("\n")
+        elif tag in self._CELLS:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._HIDDEN:
+            self.hidden = max(self.hidden - 1, 0)
+        elif tag in self._BREAKS:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self.hidden:
+            # A line break in the source is white space, as any other.
+            self.parts.append(re.sub(r"\s+", " ", data))
+
+
+# Text holds markup where one of the tags ERPNext's Text Editor writes, or a comment, starts
+# in it; a `<` before anything else, as in `x<y`, is text.
+_MARKUP = re.compile(
+    r"<(?:/?(?:p|div|br|span|b|strong|i|em|u|s|a|ul|ol|li|table|tr|td|th|h[1-6]|blockquote"
+    r"|pre|code|img|sub|sup|font|style|script|head|template)\b|!--)",
+    re.IGNORECASE,
+)
+
+
+def _plain_text(description: str | None) -> str | None:
+    """BT-154: a description holding markup as the text a browser shows, one line per paragraph
+    or line break; one without, as stored."""
+    if description is None or not _MARKUP.search(description):
+        return description
+    parser = _PlainText()
+    parser.feed(description)
+    parser.close()
+    lines = (" ".join(line.split()) for line in "".join(parser.parts).split("\n"))
+    return "\n".join(line for line in lines if line) or None
+
+
+class _Line(TypedDict):
+    line: InvoiceLine
+    amount: Decimal  # BT-131, the line's amount before the additional discount
+    net_amount: Decimal  # after it
+    codes: LineCodes
+    row: int
+
+
+def _item_tax_rates(item: Mapping[str, object], precision: int, row: int) -> dict[str, Decimal]:
+    """The rates of the line's item tax template, by tax account, as ERPNext holds them."""
+    label = _ITEM_LABELS["item_tax_rate"]
+    text = _text(item, "item_tax_rate", term="BT-152", label=label, row=row)
+    try:
+        rates: object = json.loads(text) if text is not None else {}
+    except ValueError:
+        rates = None
+    if not isinstance(rates, dict):
+        raise MappingError(
+            f"{label} holds no rates ({text!r})", term="BT-152", field=label, row=row
+        )
+    return {
+        str(account): _decimal(rate, precision, term="BT-152", label=label, row=row)
+        for account, rate in cast("dict[object, object]", rates).items()
+    }
+
+
+def _line_rate(
+    item: Mapping[str, object], taxes: list[Mapping[str, object]], records: Records, row: int
+) -> Decimal:
+    """BT-152: the sum of the rates of the invoice's tax rows as they apply to the line, those of
+    its item tax template in place of the rows' own."""
+    precisions = records["precisions"]
+    overrides = _item_tax_rates(item, precisions["taxes"]["rate"], row)
+    rate = Decimal(0)
+    for number, tax in enumerate(taxes, 1):
+        account = _text(
+            tax, "account_head", term="BT-152", label=_TAX_LABELS["account_head"], row=number
+        )
+        if account is not None and account in overrides:
+            rate += overrides[account]
+        else:
+            rate += _number(tax, "rate", precisions, "taxes", term="BT-152", row=number)
+    return rate
+
+
+def _signed(value: Decimal, is_return: bool) -> Decimal:
+    """The amount as the e-invoice states it: a return's positive; no zero with a sign."""
+    value = -value if is_return else value
+    return value.copy_abs() if value.is_zero() else value
+
+
+def _lines(records: Records, is_return: bool) -> list[_Line]:
+    """BG-25, with what the VAT breakdown and the allowances need of each line."""
+    invoice, precisions = records["invoice"], records["precisions"]
+    items = _rows(invoice, "items", _ITEMS)
+    taxes = _rows(invoice, "taxes", _TAXES)
+    line_codes = records["line_codes"]
+    if len(line_codes) != len(items):
+        raise MappingError(
+            f"{len(line_codes)} lines' codes were looked up for {len(items)} items", field=_ITEMS
+        )
+    lines: list[_Line] = []
+    for number, (item, codes) in enumerate(zip(items, line_codes, strict=True), 1):
+
+        def amount(
+            name: str, term: str, item: Mapping[str, object] = item, row: int = number
+        ) -> Decimal:
+            return _signed(_number(item, name, precisions, "items", term=term, row=row), is_return)
+
+        net_amount = amount("amount", "BT-131")
+        quantity = amount("qty", "BT-129")
+        price = _number(item, "rate", precisions, "items", term="BT-146", row=number)
+        if price < 0:
+            # An item price can't be negative (BR-27): the quantity takes the sign.
+            price, quantity = -price, _signed(quantity, True)
+        lines.append(
+            _Line(
+                line=InvoiceLine(
+                    id=str(number),  # BT-126
+                    quantity=quantity,  # BT-129
+                    unit_code=codes["unit_code"],  # BT-130
+                    net_amount=net_amount,  # BT-131
+                    net_price=price,  # BT-146
+                    vat_category_code=codes["vat_category"],  # BT-151
+                    vat_rate=_line_rate(item, taxes, records, number),  # BT-152
+                    item_name=_text(
+                        item,
+                        "item_name",
+                        term="BT-153",
+                        label=_ITEM_LABELS["item_name"],
+                        row=number,
+                    ),
+                    item_description=_plain_text(  # BT-154
+                        _text(
+                            item,
+                            "description",
+                            term="BT-154",
+                            label=_ITEM_LABELS["description"],
+                            row=number,
+                        )
+                    ),
+                    seller_item_id=_text(  # BT-155
+                        item,
+                        "item_code",
+                        term="BT-155",
+                        label=_ITEM_LABELS["item_code"],
+                        row=number,
+                    ),
+                ),
+                amount=net_amount,
+                net_amount=amount("net_amount", "BT-116"),
+                codes=codes,
+                row=number,
+            )
+        )
+    return lines
+
+
+def _groups(lines: list[_Line]) -> dict[tuple[str | None, Decimal | None], list[_Line]]:
+    """The lines by VAT category and rate, in the order they first appear."""
+    groups: dict[tuple[str | None, Decimal | None], list[_Line]] = {}
+    for line in lines:
+        key = (line["line"].vat_category_code, line["line"].vat_rate)
+        groups.setdefault(key, []).append(line)
+    return groups
+
+
+def _vat_breakdown(
+    lines: list[_Line], vat_total: Decimal, precision: int
+) -> tuple[VatBreakdown, ...]:
+    """BG-23, per VAT category and rate: the lines' net amounts, the tax on them at the
+    currency's precision, the group with the largest taxable amount taking the difference to
+    ERPNext's total taxes, and the exemption reason."""
+    groups = _groups(lines)
+    taxable = {
+        key: sum((line["net_amount"] for line in group), Decimal(0))
+        for key, group in groups.items()
+    }
+    cent = Decimal(1).scaleb(-precision)
+    tax = {
+        key: (amount * (key[1] or 0) / 100).quantize(cent, rounding=ROUND_HALF_UP)
+        for key, amount in taxable.items()
+    }
+    difference = vat_total - sum(tax.values(), Decimal(0))
+    if not difference.is_zero():
+        # A group at 0 % states no tax: the largest group with a rate takes the difference.
+        rated = [key for key in taxable if key[1] is not None and not key[1].is_zero()]
+        if not rated:
+            label = _LABELS["total_taxes_and_charges"]
+            raise MappingError(
+                f"{label} is {vat_total}, but no line has a VAT rate above zero",
+                term="BT-117",
+                field=label,
+            )
+        tax[max(rated, key=lambda key: taxable[key])] += difference
+    breakdown: list[VatBreakdown] = []
+    for key, group in groups.items():
+        reasons = {
+            (line["codes"]["exemption_reason_code"], line["codes"]["exemption_reason"])
+            for line in group
+        }
+        if len(reasons) > 1:
+            rows = ", ".join(str(line["row"]) for line in group)
+            raise MappingError(
+                f"The lines {rows} have the VAT category {key[0]} and rate {key[1]}, but different "
+                "exemption reasons",
+                term="BT-121",
+                field=_ITEMS,
+            )
+        ((reason_code, reason),) = reasons
+        breakdown.append(
+            VatBreakdown(
+                taxable_amount=taxable[key],  # BT-116
+                tax_amount=_signed(tax[key], False),  # BT-117
+                category_code=key[0],  # BT-118
+                rate=key[1],  # BT-119
+                exemption_reason=reason,  # BT-120
+                exemption_reason_code=reason_code,  # BT-121
+            )
+        )
+    return tuple(breakdown)
+
+
+def _allowances(lines: list[_Line]) -> tuple[AllowanceCharge, ...]:
+    """BG-20: per VAT category and rate whose lines the additional discount reduced, what it
+    took off them."""
+    allowances: list[AllowanceCharge] = []
+    for (category, rate), group in _groups(lines).items():
+        amount = sum((line["amount"] - line["net_amount"] for line in group), Decimal(0))
+        if not amount.is_zero():
+            allowances.append(
+                AllowanceCharge(
+                    amount=amount,  # BT-92
+                    reason_code=_DISCOUNT,  # BT-98
+                    vat_category_code=category,  # BT-95
+                    vat_rate=rate,  # BT-96
+                )
+            )
+    return tuple(allowances)
+
+
+def _unless_zero(value: Decimal) -> Decimal | None:
+    return None if value.is_zero() else value
+
+
+def _prepaid(records: Records, is_return: bool, currency: str | None) -> Decimal:
+    """BT-113: the advances allocated, in the invoice's currency, and with "Include Payment
+    (POS)" the paid amount less the change."""
+    invoice, precisions = records["invoice"], records["precisions"]
+
+    def number(name: str) -> Decimal:
+        return _number(invoice, name, precisions, "invoice", term="BT-113")
+
+    advance = number("total_advance")
+    account_currency = _text(invoice, "party_account_currency", term="BT-113")
+    if account_currency != currency and not advance.is_zero():
+        rate = _number(invoice, "conversion_rate", precisions, "invoice", term="BT-113")
+        if rate.is_zero():
+            label = _LABELS["conversion_rate"]
+            raise MappingError(f"{label} is zero", term="BT-113", field=label)
+        cent = Decimal(1).scaleb(-precisions["invoice"]["grand_total"])
+        advance = (advance / rate).quantize(cent, rounding=ROUND_HALF_UP)
+    if _ticked(invoice, "is_pos", term="BT-113"):
+        advance += number("paid_amount") - number("change_amount")
+    return _signed(advance, is_return)
+
+
+def _totals(
+    records: Records,
+    is_return: bool,
+    lines: list[_Line],
+    allowances: tuple[AllowanceCharge, ...],
+    *,
+    currency: str | None,
+    tax_currency: str | None,
+) -> Totals:
+    """BG-22, BT-111 only where the invoice states a tax currency (BT-6)."""
+    invoice, precisions = records["invoice"], records["precisions"]
+
+    def number(name: str, term: str) -> Decimal:
+        return _signed(_number(invoice, name, precisions, "invoice", term=term), is_return)
+
+    total_with_vat = number("grand_total", "BT-112")
+    prepaid = _prepaid(records, is_return, currency)
+    rounding = number("rounding_adjustment", "BT-114")
+    return Totals(
+        line_net_total=sum((line["amount"] for line in lines), Decimal(0)),  # BT-106
+        allowance_total=_unless_zero(  # BT-107
+            sum((allowance.amount or Decimal(0) for allowance in allowances), Decimal(0))
+        ),
+        total_without_vat=number("net_total", "BT-109"),
+        vat_total=number("total_taxes_and_charges", "BT-110"),
+        vat_total_in_tax_currency=(  # BT-111
+            number("base_total_taxes_and_charges", "BT-111") if tax_currency else None
+        ),
+        total_with_vat=total_with_vat,  # BT-112
+        prepaid_amount=_unless_zero(prepaid),  # BT-113
+        rounding_amount=_unless_zero(rounding),  # BT-114
+        amount_due=total_with_vat - prepaid + rounding,  # BT-115
+    )
+
+
 def to_invoice(records: Records) -> Invoice:
     """The sales invoice as Haflinger's `Invoice`."""
     invoice, profile = records["invoice"], records["profile"]
@@ -289,11 +720,24 @@ def to_invoice(records: Records) -> Invoice:
             f"The e-invoice profile {profile!r} makes no e-invoice", term="BT-24", field=_PROFILE
         )
     is_return = _ticked(invoice, "is_return", term="BT-3")
+    currency = _text(invoice, "currency", term="BT-5")
+    company_currency = _text(
+        records["company"], "default_currency", term="BT-6", label="Default Currency (Company)"
+    )
+    # BT-6: the company's currency, where the invoice is in another.
+    tax_currency = company_currency if company_currency not in {None, currency} else None
+    lines = _lines(records, is_return)
+    allowances = _allowances(lines)
+    totals = _totals(
+        records, is_return, lines, allowances, currency=currency, tax_currency=tax_currency
+    )
+    vat_total = totals.vat_total if totals.vat_total is not None else Decimal(0)
     return Invoice(
         number=_text(invoice, "name", term="BT-1"),
         issue_date=_date(invoice, "posting_date", term="BT-2"),
         type_code=_CREDIT_NOTE if is_return else _INVOICE,  # BT-3
-        currency_code=_text(invoice, "currency", term="BT-5"),
+        currency_code=currency,  # BT-5
+        tax_currency_code=tax_currency,  # BT-6
         due_date=_date(invoice, "due_date", term="BT-9"),
         buyer_reference=_text(invoice, BUYER_REFERENCE, term="BT-10"),
         purchase_order_reference=_text(invoice, "po_no", term="BT-13"),
@@ -305,4 +749,10 @@ def to_invoice(records: Records) -> Invoice:
         buyer=_buyer(records),  # BG-7
         delivery=_delivery(records),  # BG-13
         invoicing_period=_invoicing_period(invoice),  # BG-14
+        allowances=allowances,  # BG-20
+        totals=totals,  # BG-22
+        vat_breakdown=_vat_breakdown(  # BG-23
+            lines, vat_total, records["precisions"]["invoice"]["total_taxes_and_charges"]
+        ),
+        lines=tuple(line["line"] for line in lines),  # BG-25
     )
