@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-03 |
+| **Date** | 2026-12-04 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -105,7 +105,7 @@ The personas are REQ-001's.
 
 #### REQ-002-PRS-F001: The e-invoice profile
 
-**Description**: The app SHALL add a field "E-invoice profile" with the values EN 16931, XRechnung and None to the customer and to the sales invoice, and a setting "Default e-invoice profile" with the values None and EN 16931, None when the app is installed. The sales invoice's field SHALL take the customer's value when the customer is set; where the customer's is empty, None for a customer of the type Individual and the setting's value for any other. A sales invoice whose field is still empty at submit, as one made before the app was installed or through the REST API, Data Import or Auto Repeat, SHALL get it by the same rule then. The operator SHALL be able to change it until the invoice is submitted. BT-24 SHALL follow the invoice's field. The app SHALL NOT choose XRechnung itself, as from a buyer reference.
+**Description**: The app SHALL add a field "E-invoice profile" with the values EN 16931, XRechnung and None to the customer and to the sales invoice, and a setting "Default e-invoice profile" with the values None and EN 16931, None when the app is installed. The sales invoice's field SHALL take the customer's value when the operator chooses the customer in the form; where the customer's is empty, None for a customer of the type Individual and the setting's value for any other. A sales invoice whose field is still empty at submit, as one made before the app was installed or through the REST API, Data Import or Auto Repeat, SHALL get it by the same rule then. The operator SHALL be able to change it until the invoice is submitted. BT-24 SHALL follow the invoice's field. The app SHALL NOT choose XRechnung itself, as from a buyer reference.
 
 **Related URS**: REQ-002-URS-F003 | **Rationale**: Every customer existing at install has an empty field; the setting lets the administrator switch e-invoices on for them once units, tax templates and bank details are set up, rather than at install, and the customer type ERPNext records keeps private customers' invoices from needing an e-invoice they don't want.
 
@@ -161,7 +161,7 @@ The personas are REQ-001's.
 
 #### REQ-002-PRS-F008: The delivery date
 
-**Description**: The app SHALL add a field "Delivery date" to the sales invoice. Until the operator changes or clears it, it SHALL hold the latest posting date of the delivery notes its lines come from, else the invoice's posting date, as they stand at each save and at submit. The operator SHALL be able to change or clear it until submit; a copy, an amendment or an invoice Auto Repeat makes SHALL NOT take over a date the operator set on the original. BT-72 SHALL come from this field alone; where it is empty, the e-invoice has no BT-72. The invoice's "From Date" and "To Date", where both are set, SHALL be the invoicing period (BG-14).
+**Description**: The app SHALL add a field "Delivery date" to the sales invoice. Until the operator changes or clears it, it SHALL hold the latest posting date of the delivery notes its lines come from, else the invoice's posting date, as they stand at each save and at submit. The operator SHALL be able to change or clear it until submit; a date given when the invoice is inserted, as through the REST API or Data Import, counts as the operator's. A copy, an amendment or an invoice Auto Repeat makes SHALL NOT take over a date the operator set on the original. BT-72 SHALL come from this field alone; where it is empty, the e-invoice has no BT-72. The invoice's "From Date" and "To Date", where both are set, SHALL be the invoicing period (BG-14).
 
 **Related URS**: REQ-002-URS-F004 | **Rationale**: The operator sees the date on the invoice and corrects it where the delivery was on another day; a print format may show it on the readable invoice. ERPNext moves the posting date to the day of the save unless "Edit Posting Date and Time" is ticked, so a date filled once would go stale. The field is the stored value BT-72 comes from (REQ-001-PRS-F001); what fills it is this requirement's derivation.
 
@@ -169,7 +169,7 @@ The personas are REQ-001's.
 
 #### REQ-002-PRS-F009: The buyer reference
 
-**Description**: The app SHALL add a field "Buyer reference" to the customer and to the sales invoice; the invoice's field SHALL take the customer's value when the customer is set, the operator SHALL be able to change it until submit, and BT-10 SHALL come from it.
+**Description**: The app SHALL add a field "Buyer reference" to the customer and to the sales invoice; the invoice's field SHALL take the customer's value when the operator chooses the customer in the form, and when the invoice is inserted with it empty; the operator SHALL be able to change it until submit, and BT-10 SHALL come from it.
 
 **Related URS**: REQ-002-URS-F005 | **Rationale**: For a public buyer it holds the Leitweg-ID, which may differ per office or order. That XRechnung requires it is KoSIT's rule `BR-DE-15`, which Haflinger runs; the app doesn't check it again.
 
