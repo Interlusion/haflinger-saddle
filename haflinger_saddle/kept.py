@@ -23,7 +23,7 @@ TABLE = "haflinger_kept_e_invoices"
 ROW = "Kept E-Invoice"
 
 
-def _sha256(content: bytes) -> str:
+def sha256(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
@@ -64,7 +64,7 @@ def drop_copies(doc: Document, method: str | None = None) -> None:
             content = frappe.get_doc("File", name).get_content(encodings=())
         except OSError:
             continue
-        if _sha256(content) in recorded:
+        if sha256(content) in recorded:
             frappe.delete_doc("File", name, ignore_permissions=True)
 
 
@@ -91,13 +91,13 @@ def keep(doc: Document, content: bytes, file_name: str) -> Document:
     file.save_file(content=content, ignore_existing_file_check=True)
     file.flags.copy_from_existing_file = True
     file.insert()
-    sha256 = _sha256(content)
+    checksum = sha256(content)
     # Read through the document's permissions alone, not also by whoever kept it.
-    file.db_set({"content_hash": sha256, "owner": "Administrator"}, update_modified=False)
+    file.db_set({"content_hash": checksum, "owner": "Administrator"}, update_modified=False)
     # Removed again where the transaction is rolled back, as Frappe does with a file it writes.
     frappe.db.after_rollback.add(file.on_rollback)
     # The row alone, also on a submitted document, without saving the document again.
-    row = doc.append(TABLE, {"file": file.name, "file_url": file.file_url, "sha256": sha256})
+    row = doc.append(TABLE, {"file": file.name, "file_url": file.file_url, "sha256": checksum})
     row.docstatus = doc.docstatus
     row.db_insert()
     # A form opened before is then out of date and isn't saved over the row.
@@ -126,7 +126,7 @@ def hand_out(doc: Document, file: str) -> bytes | None:
             keys=(row.file, row.sha256),
         )
         return None
-    actual = _sha256(content)
+    actual = sha256(content)
     if actual != row.sha256:
         _report(
             doc,
