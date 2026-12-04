@@ -129,19 +129,19 @@ The personas are REQ-001's.
 
 #### REQ-002-PRS-F004: The ZUGFeRD PDF
 
-**Description**: For the profile EN 16931, the e-invoice SHALL be a PDF/A-3 file whose pages are the sales invoice as ERPNext prints it with its default print format and letter head, and which holds the written CII byte for byte as its embedded invoice.
+**Description**: For the profile EN 16931, the e-invoice SHALL be a PDF/A-3 file whose pages are the sales invoice as submitted, as ERPNext prints it with its default print format, letter head and print language, and which holds the written CII byte for byte as its embedded invoice. Printing it SHALL leave the invoice as it is.
 
 **Related URS**: REQ-002-URS-F001 | **Rationale**: [ADR-001](../arc42/adr/ADR-001-a-frappe-app.md) names how: Ghostscript converts ERPNext's PDF, and `haflinger.pdf.embed` embeds the XML. XRechnung goes out as XML, as `embed` takes only CII of the profile EN 16931.
 
-**Definition of Done**: the ZUGFeRD PDF of a sales invoice passes veraPDF as PDF/A-3; `haflinger.pdf.extract_xml` gives back the written CII byte for byte; its text is the text of ERPNext's print of the invoice (`test_zugferd_pdf`, in a bench with Ghostscript).
+**Definition of Done**: the ZUGFeRD PDF of a sales invoice, of one page and of several pages with a logo in its letter head, passes veraPDF as PDF/A-3 (`scripts/check-pdfa.sh`, on PDFs the test site makes); `haflinger.pdf.extract_xml` gives back the written CII byte for byte; its text is the text of ERPNext's print of the invoice, but for the characters Chromium maps twice (Assumptions); it is printed in the invoice's language and shows what a step after the check changed; an invoice that groups the lines of an item keeps its lines and can be cancelled (`test_zugferd_pdf`, `TestZugferdPdf`, in a bench with Ghostscript).
 
 #### REQ-002-PRS-F005: Without the ZUGFeRD PDF, the XML
 
-**Description**: Where Ghostscript is missing, printing or Ghostscript fails, Ghostscript exceeds its time limit, `haflinger.pdf.embed` refuses, or the time limit is reached after the CII is written and checked (REQ-002-PRS-NF001), the app SHALL keep the written CII as the e-invoice of an EN 16931 invoice, complete the submit, and show on the invoice that there is no ZUGFeRD PDF, naming the step and its cause. That XML stays the invoice's e-invoice.
+**Description**: Where Ghostscript is missing, printing or Ghostscript fails, the files of the conversion can't be written, Ghostscript exceeds its time limit, `haflinger.pdf.embed` refuses, the PDF is larger than the site lets a file be, or the time limit is reached after the CII is written and checked (REQ-002-PRS-NF001), the app SHALL keep the written CII as the e-invoice of an EN 16931 invoice, complete the submit, and show on the invoice that there is no ZUGFeRD PDF, naming the step and its cause. That XML stays the invoice's e-invoice.
 
 **Related URS**: REQ-002-URS-NF001
 
-**Definition of Done**: with Ghostscript unavailable, a sales invoice with EN 16931 is submitted with the CII kept and the message naming Ghostscript; with a Ghostscript that exits with an error, with a print format that raises, with a printed PDF `embed` refuses, and with an `embed` that runs past the time limit, the same, each naming its step (`test_without_zugferd_pdf`, in a bench).
+**Definition of Done**: with Ghostscript unavailable, a sales invoice with EN 16931 is submitted with the CII kept and the message naming Ghostscript; with a Ghostscript that exits with an error, with a print format that raises, with a printed PDF `embed` refuses, without the app's files for the conversion, with a PDF over the site's file size limit, and with an `embed` that runs past the time limit, the same, each naming its step and a cause also where the error has no text or holds HTML, and leaving the messages shown before (`TestWithoutZugferdPdf`, in a bench).
 
 #### REQ-002-PRS-F006: Ghostscript run safely
 
@@ -149,7 +149,7 @@ The personas are REQ-001's.
 
 **Related URS**: REQ-002-URS-NF003 | **Rationale**: One page took 60 ms (ITEM-001); 30 seconds leaves room for long invoices with images inside REQ-002-PRS-NF001's 60 seconds.
 
-**Definition of Done**: inspection of the code shows the printed PDF, the PDF/A definition and the colour profile as Ghostscript's only inputs and SAFER mode never switched off; a Ghostscript that sleeps past the limit leads to REQ-002-PRS-F005, and with 10 seconds left of REQ-002-PRS-NF001's limit it is stopped after 10 (inspection; `test_ghostscript_limit`, in a bench).
+**Definition of Done**: inspection of the code shows the printed PDF, the PDF/A definition and the colour profile as Ghostscript's only inputs and SAFER mode never switched off; a Ghostscript that sleeps past the limit leads to REQ-002-PRS-F005, and with 10 seconds left of REQ-002-PRS-NF001's limit it is stopped after 10, the message naming the time limit (inspection; `TestGhostscriptLimit`, in a bench).
 
 #### REQ-002-PRS-F007: The kept e-invoice handed out
 
@@ -273,11 +273,11 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 #### REQ-002-PRS-NF001: Time limit
 
-**Description**: Making the e-invoice SHALL end within 60 seconds in all: each of Haflinger's calls SHALL get the time that remains, and Ghostscript as REQ-002-PRS-F006 says. Where the limit is reached before the CII is written and checked, the submit SHALL fail with a reason that names the time limit; after, REQ-002-PRS-F005 applies, and a ZUGFeRD PDF finished after the limit SHALL NOT be used.
+**Description**: Making the e-invoice SHALL end within 60 seconds in all, the app's work before the submit is written and after counted together: each of Haflinger's calls SHALL get the time that remains, and Ghostscript as REQ-002-PRS-F006 says. Where the limit is reached before the CII is written and checked, the submit SHALL fail with a reason that names the time limit; after, REQ-002-PRS-F005 applies, and a ZUGFeRD PDF finished after the limit SHALL NOT be used.
 
 **Related URS**: REQ-002-URS-NF002 | **Rationale**: Below the 120 seconds a Frappe bench gives a web request by default, so that the operator gets the reason rather than a timeout page; an EN 16931 invoice runs the official rules three times (`write_cii`, the German VAT check, `embed`).
 
-**Definition of Done**: with the limit lowered to a fraction of a second in a test, the submit fails with the reason naming the time limit and the invoice stays a draft; with the limit reached while `embed` runs, the submit completes with the CII kept and the message of REQ-002-PRS-F005 (`test_time_limit`, in a bench).
+**Definition of Done**: with the limit lowered to a fraction of a second in a test, the submit fails with the reason naming the time limit and the invoice stays a draft; with the limit reached while `embed` runs, the submit completes with the CII kept and the message of REQ-002-PRS-F005; with the e-invoice made again after a later step changed the invoice, the ZUGFeRD PDF gets only what both attempts left (`TestTimeLimit`, `test_an_embed_past_the_time_limit`, `test_one_time_limit_for_the_whole_submit`, in a bench).
 
 ## Acceptance Criteria
 
@@ -302,6 +302,7 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 - Haflinger's `timeout` arguments bound each of its calls, so that REQ-002-PRS-NF001 holds. Printing isn't bound by the app: Frappe's Chromium generator waits up to 60 seconds for the page and 30 for the PDF by its own limits, which on a hung printer can take the submit past the web request's 120 seconds.
 - A buyer in a country without post codes fails KoSIT's `BR-DE-9` from the German VAT check (HAFL-REQ-002-PRS-F015), so its invoices above 250 EUR can't be made as e-invoices. A buyer abroad isn't owed an e-invoice under German law; its customer gets the profile None, and the user guide says so.
 - XRechnung requires the card of a card payment (BG-18) and the mandate of a direct debit (BG-19), which ERPNext doesn't hold, so a sales invoice whose mode of payment has the code of either fails as XRechnung with the official rules' finding. Such payments are rare where XRechnung is required: a public buyer pays by credit transfer; a customer who pays by card at the counter gets EN 16931.
+- Chromium before version 139 maps a character that the font draws as a variant, such as Inter's hyphen, colon and brackets between capitals or digits, twice in the PDF's text: first to no character, then to itself. Ghostscript keeps the first, so the ZUGFeRD PDF shows such characters but leaves them out of the text that copying and search read; the embedded XML is untouched. Measured on 2026-12-04 with Chromium 133, which Frappe installs by default; with Chromium 158 the text is whole. Version 139 is the first whose PDF writer (Skia's `SkPDFMakeToUnicodeCmap.cpp`) maps such a character once, as read in its source on 2026-12-04. A bench chooses its Chromium with `chromium_version` or `chromium_path` in `common_site_config.json`.
 - At run time, `embed`'s check that the PDF declares PDF/A stands behind REQ-002-URS-NF001; that it is PDF/A is shown by veraPDF in the tests (REQ-002-PRS-F004).
 
 ## Open Questions
