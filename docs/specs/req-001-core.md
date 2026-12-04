@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-03 |
+| **Date** | 2026-12-04 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -278,7 +278,8 @@ The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address
 - The checks of an invoice's content under German VAT law that the official rules leave to XRechnung (§14(4) UStG), such as the time of supply (BT-72, BG-14), come from Haflinger's German VAT check, `check_german_vat`, decided in HAFL-ADR-014 and released in Haflinger 0.3.0, which the app then needs at least. It runs KoSIT's German rules on the XML, of an outgoing invoice as `write_cii` wrote it and of an incoming one beside `validate`, and returns findings as `validate` does. The app decides which invoices it runs on (REQ-001-PRS-F009), as Haflinger doesn't guess whether German law governs an invoice. The values it checks come from the mapping (REQ-002, REQ-003), and what a finding means is REQ-002's for an outgoing invoice and REQ-003's for an incoming one; the time-of-supply rule `BR-DE-TMP-32` is information only and fires on many correct invoices, so holding an invoice back on it is a choice to make knowingly.
 - Frappe's checks of an attachment apply to a kept e-invoice too (REQ-001-PRS-F005): a site that allows only some file types in its System Settings allows XML and PDF, and a site that limits the attachments of a sales or purchase invoice leaves room for its e-invoices; where it doesn't, Frappe refuses to keep the e-invoice, with its own message. Frappe refuses a PDF that holds JavaScript as unsafe; what an intake does with such a received file is REQ-003's.
 - Haflinger hands out no code lists: its official rules carry the allowed codes without their names. The operator picks the codes of REQ-001-PRS-F002 and REQ-001-PRS-F003 by name from the lists the app brings (REQ-001-PRS-F008), and the official rules still check them when Haflinger writes or validates the invoice, so that a code the profile doesn't allow reaches the operator as a finding (REQ-001-PRS-F004), on XRechnung sometimes only as a warning, as KoSIT lowers some code checks.
-- Haflinger's findings carry the rule, the severity, the place in the XML, the text and the business terms they concern, where Haflinger knows them; a finding without terms is shown without a field. The place in the XML isn't turned into a field by the app, as that would be format knowledge.
+- Haflinger's findings carry the rule, the severity, the place in the XML, the text and the business terms they concern, where Haflinger knows them; a finding without terms is shown without a field. The place in the XML isn't turned into a field by the app, as that would be format knowledge, so a finding on a line is shown without its row.
+- A failed submit rolls back the database, so the messages of the last attempt (REQ-001-PRS-F004) are kept in Frappe's cache, one entry per document, which the rollback leaves as it is and Frappe's clearing of its cache keeps. Where the cache server loses them, as when it restarts, they are gone until the next attempt shows them anew; the attempt can always be made again. The messages of an attempt that completed, such as the German VAT check's information on a submitted invoice, are kept for 7 days, as there is no next attempt to replace them.
 
 ## Open Questions
 

@@ -14,7 +14,7 @@ from haflinger import Delivery, Party
 from haflinger_saddle.mapping.errors import MappingError
 
 # The labels of the Address's fields, as the form shows them (REQ-001-PRS-F004).
-_LABELS = {
+LABELS = {
     "address_line1": "Address Line 1",
     "address_line2": "Address Line 2",
     "city": "City/Town",
@@ -56,7 +56,7 @@ def _text(address: Mapping[str, object], name: str) -> str | None:
         return None
     if not isinstance(value, str):
         raise MappingError(
-            f"{_LABELS[name]} holds {type(value).__name__}, not text", field=_LABELS[name]
+            f"{LABELS[name]} holds {type(value).__name__}, not text", field=LABELS[name]
         )
     return None if _empty(value) else value
 
@@ -68,7 +68,7 @@ def address_terms(address: Mapping[str, object], country_code: str | None) -> Ad
     country = _text(address, "country")
     code = None if _empty(country_code) else country_code
     if country is not None and code is None:
-        raise MappingError(f"Country {country} has no code", field=_LABELS["country"])
+        raise MappingError(f"Country {country} has no code", field=LABELS["country"])
     return AddressTerms(
         address_line_1=_text(address, "address_line1"),
         address_line_2=_text(address, "address_line2"),

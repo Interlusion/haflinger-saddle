@@ -93,9 +93,10 @@ class FieldsTestCase(IntegrationTestCase):
         frappe.db.set_single_value(SETTINGS, DEFAULT_PROFILE, "None")
         fiscal_year(2026)
         # These invoices hold too little for an e-invoice, which isn't what is tested here.
-        making = patch("haflinger_saddle.submit.on_submit", lambda doc, method=None: None)
-        making.start()
-        self.addCleanup(making.stop)
+        for handler in ("before_submit", "on_submit"):
+            skipped = patch(f"haflinger_saddle.submit.{handler}", lambda doc, method=None: None)
+            skipped.start()
+            self.addCleanup(skipped.stop)
 
 
 class TestProfile(FieldsTestCase):

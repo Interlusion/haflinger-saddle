@@ -12,9 +12,9 @@ from unittest.mock import patch
 
 import frappe
 from erpnext.controllers.sales_and_purchase_return import make_return_doc
-from haflinger import Finding, Identifier, Invoice, Party
+from haflinger import Finding, Identifier, Invoice, Party, write_cii
 
-from haflinger_saddle import codes, kept
+from haflinger_saddle import codes, kept, submit
 from haflinger_saddle.invoice_fields import DEFAULT_MODE_OF_PAYMENT, PROFILE, SETTINGS
 from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE
 from haflinger_saddle.tests.test_codes import DOMESTIC, EU_GOODS, EXPORT, ITEM_TAX, SALES, make_list
@@ -99,6 +99,19 @@ class SubmitTestCase(GatherTestCase):
         frappe.db.set_value("Company", COMPANY, "country", "Germany")
         self.profile("EN 16931")
         frappe.clear_messages()
+        # The cache outlasts the rollback that ends each test, and names repeat in the next.
+        submit.forget_all_attempts()
+        self.addCleanup(submit.forget_all_attempts)
+
+    def without_post_code(self) -> str:
+        """A customer address without a post code, which BR-DE-9 requires above 250 EUR."""
+        return address(
+            "Example Gather AG Lager",
+            ("Customer", CUSTOMER),
+            address_line1="Beispielweg 3",
+            city="Wien",
+            country="Austria",
+        )
 
     def profile(self, profile: str, buyer_reference: str | None = None) -> None:
         """The customer's e-invoice profile and buyer reference, which its invoices take."""
@@ -188,7 +201,139 @@ class TestWhichInvoices(SubmitTestCase):
         self.assertNotIn("e-invoice", self.messages().lower())
 
 
+class TestMessages(SubmitTestCase):
+    """REQ-001-PRS-F004: each refusal and finding with the field its term came from, kept until
+    the next attempt."""
+
+    def test_a_finding_names_the_field_its_term_came_from(self):
+        invoice = self.sales_invoice(customer_address=self.without_post_code())
+        self.assert_refused(invoice, "BR-DE-9 (fatal), Postal Code (Customer Address):")
+        self.profile("XRechnung")
+        self.assert_refused(self.sales_invoice(), "BR-DE-15 (fatal), Buyer reference:")
+
+    def test_a_finding_without_a_term_the_mapping_filled_shows_haflingers_text_alone(self):
+        finding = Finding(rule="BR-CO-15", flag="error", location="/", text="Totals differ")
+        self.assertEqual(submit.finding_message(finding, {}), "BR-CO-15 (error): Totals differ")
+        named = dataclasses.replace(finding, terms=("BT-112", "BT-106"))
+        self.assertEqual(
+            submit.finding_message(named, {"BT-112": "Grand Total"}),
+            "BR-CO-15 (error), Grand Total: Totals differ",
+        )
+
+    def test_the_messages_of_a_refused_submit_stay_until_the_next_attempt(self):
+        missing = self.without_post_code()
+        invoice = self.sales_invoice(customer_address=missing)
+        self.assert_refused(invoice, "BR-DE-9")
+        # After the rollback, as when the form is opened again.
+        attempt = submit.last_attempt(invoice.name)
+        self.assertIsNotNone(attempt)
+        self.assertTrue(attempt["refused"])
+        self.assertIn("BR-DE-9 (fatal), Postal Code (Customer Address):", attempt["message"])
+        # The next attempt replaces them: submitted, with the German check's information.
+        frappe.db.set_value("Address", missing, "pincode", "1010")
+        invoice.reload()
+        invoice.set(DELIVERY_DATE, None)
+        invoice.save()
+        invoice.submit()
+        # Kept once the submit is committed, which a test doesn't do.
+        self.assertIsNone(submit.last_attempt(invoice.name))
+        frappe.db.after_commit.run()
+        attempt = submit.last_attempt(invoice.name)
+        self.assertIsNotNone(attempt)
+        self.assertFalse(attempt["refused"])
+        self.assertNotIn("BR-DE-9", attempt["message"])
+        self.assertIn("BR-DE-TMP-32 (information), Delivery date:", attempt["message"])
+
+    def test_an_attempt_without_messages_leaves_none(self):
+        invoice = self.sales_invoice(customer_address=self.without_post_code())
+        self.assert_refused(invoice, "BR-DE-9")
+        invoice.reload()
+        invoice.set(PROFILE, "None")
+        invoice.save()
+        invoice.submit()
+        self.assertIsNone(submit.last_attempt(invoice.name))
+
+    def test_the_messages_of_a_completed_submit_are_kept_for_seven_days(self):
+        invoice = self.sales_invoice()
+        invoice.set(DELIVERY_DATE, None)
+        invoice.save()
+        invoice.submit()
+        frappe.db.after_commit.run()
+        self.assertIsNotNone(submit.last_attempt(invoice.name))
+        key = frappe.cache.make_key(f"haflinger_saddle:last_attempt:{invoice.name}")
+        self.assertTrue(6 * 24 * 3600 < frappe.cache.ttl(key) <= 7 * 24 * 3600)
+
+    def test_a_deleted_invoice_leaves_no_messages_for_one_given_its_name(self):
+        invoice = self.sales_invoice(customer_address=self.without_post_code())
+        self.assert_refused(invoice, "BR-DE-9")
+        name = invoice.name
+        invoice.delete()
+        # Frappe gives a deleted invoice's name, the last of its series, to the next.
+        self.assertEqual(self.sales_invoice().name, name)
+        self.assertIsNone(submit.last_attempt(name))
+
+    def test_an_invoice_refused_as_it_is_inserted_leaves_no_messages_for_the_next(self):
+        # Inserted and submitted at once, as through the REST API: the rollback frees the name.
+        frappe.db.savepoint("inserted")
+        invoice = self.sales_invoice(customer_address=self.without_post_code())
+        with self.assertRaises(frappe.ValidationError):
+            invoice.submit()
+        frappe.db.rollback(save_point="inserted")
+        self.assertEqual(self.sales_invoice().name, invoice.name)
+        self.assertIsNone(submit.last_attempt(invoice.name))
+
+    def test_frappes_clearing_of_its_cache_keeps_the_messages(self):
+        invoice = self.sales_invoice(customer_address=self.without_post_code())
+        self.assert_refused(invoice, "BR-DE-9")
+        # As on every migrate.
+        frappe.clear_cache()
+        self.assertIsNotNone(submit.last_attempt(invoice.name))
+
+    def test_the_messages_need_the_invoices_permission(self):
+        invoice = self.sales_invoice(customer_address=self.without_post_code())
+        self.assert_refused(invoice, "BR-DE-9")
+        frappe.set_user("Guest")
+        self.addCleanup(frappe.set_user, "Administrator")
+        with self.assertRaises(frappe.PermissionError):
+            submit.last_attempt(invoice.name)
+
+
 class TestSubmit(SubmitTestCase):
+    def test_a_refusal_leaves_a_draft_also_where_the_caller_goes_on(self):
+        # As Auto Repeat catches the error and commits what is there.
+        invoice = self.sales_invoice(customer_address=self.without_post_code())
+        with self.assertRaises(frappe.ValidationError):
+            invoice.submit()
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 0)
+        self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": invoice.name}))
+        self.assertEqual(self.kept_files(invoice), [])
+
+    def test_the_e_invoice_is_made_once(self):
+        with patch("haflinger_saddle.submit.write_cii", wraps=write_cii) as writing:
+            invoice = self.sales_invoice()
+            invoice.submit()
+        self.assertEqual(writing.call_count, 1)
+        self.assertTrue(self.kept_e_invoice(invoice))
+
+    def test_an_invoice_changed_after_its_e_invoice_was_made_gets_it_anew(self):
+        # As a Server Script or another app's handler that runs later before the submit.
+        make = submit.before_submit
+
+        def then_change(doc, method=None):
+            make(doc, method)
+            doc.po_no = "PO-CHANGED"
+
+        with patch("haflinger_saddle.submit.before_submit", then_change):
+            invoice = self.sales_invoice(po_no="PO-4711")
+            invoice.submit()
+        self.assertIn(b"PO-CHANGED", self.kept_e_invoice(invoice))  # BT-13
+
+    def test_an_invoice_submitted_without_validation_still_gets_its_e_invoice(self):
+        invoice = self.sales_invoice(**{PROFILE: "EN 16931"})
+        invoice.flags.ignore_validate = True
+        invoice.submit()
+        self.assertTrue(self.kept_e_invoice(invoice))
+
     def test_a_complete_invoice_is_submitted_with_its_e_invoice_kept(self):
         for profile, buyer_reference in (("EN 16931", None), ("XRechnung", LEITWEG_ID)):
             with self.subTest(profile=profile):
