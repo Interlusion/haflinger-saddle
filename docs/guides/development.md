@@ -30,6 +30,7 @@ scripts/
   test.sh                   both kinds of tests
   test-site.sh              the test site up or down
   check-install.sh          install and uninstall on a site of their own
+  check-pdfa.sh             veraPDF over the ZUGFeRD PDFs the test site makes
   check-links.sh            the Markdown link check
   check-workflows.sh        actionlint and zizmor
   check-secrets.sh          gitleaks over the commits
@@ -60,6 +61,7 @@ uv run mdformat --check .
 uv run basedpyright
 scripts/test.sh
 scripts/check-install.sh    # install and uninstall (REQ-001-PRS-NF003)
+scripts/check-pdfa.sh       # veraPDF over the ZUGFeRD PDFs (REQ-002-PRS-F004)
 scripts/check-links.sh
 scripts/check-workflows.sh
 scripts/check-secrets.sh
@@ -84,7 +86,7 @@ The repository's tests check that the ADR and specs indexes match their document
 
 ## The test site
 
-ERPNext's official image, pinned by digest in `tests/site/Dockerfile`, with Ghostscript and the app installed; MariaDB and Valkey beside it (`tests/site/compose.yml`). The repository is mounted into the bench, read-only, as the app, so a change of code needs no new image; `scripts/test-site.sh up` rebuilds it when `pyproject.toml` changes. The bench runs as the image's user `frappe`, uid 1000: a checkout it can't read, private to another uid, can't be tested there. Each checkout, a worktree too, has a test site of its own, named after its path.
+ERPNext's official image, pinned by digest in `tests/site/Dockerfile`, with Ghostscript, the Chromium Frappe prints with and the app installed; MariaDB and Valkey beside it (`tests/site/compose.yml`). The repository is mounted into the bench, read-only, as the app, so a change of code needs no new image; `scripts/test-site.sh up` rebuilds it when `pyproject.toml` changes. The bench runs as the image's user `frappe`, uid 1000: a checkout it can't read, private to another uid, can't be tested there. Each checkout, a worktree too, has a test site of its own, named after its path.
 
 `up` makes the site `test.localhost` once: ERPNext, then ERPNext's setup wizard for `Example GmbH` in Germany, in euros, with this year in Berlin as its fiscal year, then the app, whose install fetches the code lists from the European Commission (REQ-001-PRS-F008). Without access to `ec.europa.eu` the site has none, which the tests don't need: they make their own. A kept site is migrated when the image brings other versions of Frappe or ERPNext, or the app changed outside its tests, as that may change what migrating installs; `down` removes it with its data. CI makes a new site on each run.
 
@@ -92,11 +94,16 @@ Test data beyond the company is made by the tests themselves, through ERPNext, w
 
 `scripts/check-install.sh` checks the install and the uninstall (REQ-001-PRS-NF003) in the test site's bench, on a site of its own, `install.localhost`, made anew each time in about a minute: ERPNext and the company as above, without the app; then the steps in `haflinger_saddle/tests/install_check.py` before the install, while the app is installed and after it is uninstalled. The site is dropped at the end; `test.localhost` is left as it is.
 
+`scripts/check-pdfa.sh` has the tests of the ZUGFeRD PDF in `test.localhost` write theirs, of one page and of several pages with a logo, copies them out of the bench and checks each with veraPDF, from its image pinned in `.github/verapdf/Dockerfile`, as PDF/A-3b (REQ-002-PRS-F004). veraPDF needs network access, without which it doesn't finish.
+
 Known pitfalls of such a site, handled in `tests/site/`:
 
 - MariaDB 11.8 needs `--innodb-snapshot-isolation=OFF` for Frappe, and the site `--mariadb-user-host-login-scope=%`, as the bench connects from another container.
 - The site's encryption key is made right after the site, before any other process: Frappe makes it on first use, two processes may each make one, and secrets saved under the one overwritten can't be read again, such as an Email Account's password.
 - The image's `sites/apps.txt` ends without a newline.
+- The image keeps its built assets in `frappe-bench/assets`, not in the sites folder where a site that prints looks for them; `setup.sh` links `sites/assets` to them.
+- Frappe downloads the Chromium it prints with on the first print; the test image has it already (`bench setup-chrome`).
+- On x86, the Chromium Frappe downloads needs ATK's bridge library (`libatk-bridge2.0-0t64`), which ERPNext's image lacks; without it Chromium ends at once and Frappe reports "Chromium took too long to start". The test image installs it; the ARM build needs none, so a test site on ARM doesn't show the lack.
 - The unit `Nos` takes whole quantities only; a fractional quantity needs a unit that allows it.
 - A kept site made in one year lacks the next year's fiscal year; `scripts/test-site.sh down` and `up` make a new one.
 - No worker runs the background jobs a site queues, and Frappe refuses new jobs once its limit is queued, counted for the whole bench; the install check drops its site with the jobs it queued.

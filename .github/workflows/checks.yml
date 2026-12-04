@@ -48,7 +48,8 @@ jobs:
         run: scripts/check-workflows.sh
 
   # The Frappe layer's tests in the test site from ERPNext's official image (ADR-002): a new
-  # site on each run; then the install and uninstall on a site of their own (REQ-001-PRS-NF003).
+  # site on each run; veraPDF over the ZUGFeRD PDFs it makes (REQ-002-PRS-F004); then the install
+  # and uninstall on a site of their own (REQ-001-PRS-NF003).
   site:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -60,6 +61,8 @@ jobs:
         run: scripts/test-site.sh up
       - name: Tests in the test site
         run: scripts/test.sh site
+      - name: veraPDF over the ZUGFeRD PDFs
+        run: scripts/check-pdfa.sh
       - name: Install and uninstall
         run: scripts/check-install.sh
 

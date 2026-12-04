@@ -21,9 +21,10 @@ updates:
     groups:
       python:
         update-types: [minor, patch]
-  # The images of CI's tools (actionlint, gitleaks, lychee, semgrep), pinned by digest.
+  # The images of CI's tools (actionlint, gitleaks, lychee, semgrep, veraPDF), pinned by digest.
   - package-ecosystem: docker
-    directories: [/.github/actionlint, /.github/gitleaks, /.github/lychee, /.github/semgrep]
+    directories:
+      [/.github/actionlint, /.github/gitleaks, /.github/lychee, /.github/semgrep, /.github/verapdf]
     schedule:
       interval: weekly
     cooldown:
