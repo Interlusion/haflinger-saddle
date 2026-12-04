@@ -35,6 +35,7 @@ from haflinger_saddle.mapping.sales_invoice import (
     ModeOfPayment,
     Records,
     mode_of_payment,
+    term_labels,
     to_invoice,
 )
 
@@ -1395,3 +1396,59 @@ def test_the_invoice_with_skonto_is_written_in_both_profiles(profile: str) -> No
     schedule = [schedule_row(discount=2.0, discount_date=date(2026, 12, 8))]
     invoice = to_invoice(records(profile=profile, invoice={"payment_schedule": schedule}))
     assert write_cii(invoice, timeout=60).startswith(b"<?xml")
+
+
+# The fields the terms come from, for the findings (REQ-001-PRS-F004)
+
+
+def test_each_term_names_the_field_the_mapping_filled_it_from() -> None:
+    labels = term_labels(records())
+    assert labels["BT-2"] == "Posting Date"
+    assert labels["BT-10"] == "Buyer reference"
+    assert labels["BT-31"] == labels["BT-32"] == "Company Tax ID"
+    assert labels["BT-72"] == "Delivery date"
+    assert labels["BT-110"] == "Total Taxes and Charges"
+    assert labels["BT-112"] == "Grand Total"
+    assert labels["BT-84"] == "IBAN (Bank Account)"
+    # An address's fields, by the invoice's field that names the address.
+    assert labels["BT-38"] == "Postal Code (Company Address Name)"
+    assert labels["BT-53"] == "Postal Code (Customer Address)"
+    assert labels["BT-55"] == "Country (Customer Address)"
+    # A line's, without a row, which a finding doesn't name.
+    assert labels["BT-129"] == "Quantity (Sales Invoice Item)"
+    assert labels["BT-130"] == "UOM (Sales Invoice Item)"
+
+
+def test_a_term_worked_out_rather_than_read_names_no_field() -> None:
+    labels = term_labels(records())
+    for term in ("BT-1", "BT-106", "BT-115", "BT-117", "BT-152"):
+        assert term not in labels, term
+
+
+def test_the_seller_contact_names_where_it_comes_from() -> None:
+    with_contact = term_labels(records())
+    assert (with_contact["BT-41"], with_contact["BT-43"]) == (
+        "Full Name (Contact)",
+        "Email Address (Contact)",
+    )
+    without = term_labels(records(invoice={"company_contact_person": None}))
+    assert (without["BT-41"], without["BT-43"]) == ("Full Name (User)", "Email (Company)")
+    administrator = term_labels(
+        records(invoice={"company_contact_person": None}, submitted_by=None)
+    )
+    assert administrator["BT-41"] == "Company"
+
+
+def test_the_buyers_electronic_address_names_where_it_comes_from() -> None:
+    assert term_labels(records())["BT-49"] == "Contact Email"
+    assert term_labels(records(invoice={"contact_email": ""}))["BT-49"] == "Email Id (Customer)"
+
+
+def test_the_deliver_to_address_names_where_it_comes_from() -> None:
+    # The shipping address is the customer address: no deliver-to address.
+    assert "BT-78" not in term_labels(records())
+    other = term_labels(records(invoice={"shipping_address_name": "Example AG-Lager"}))
+    assert other["BT-78"] == "Postal Code (Shipping Address Name)"
+    # An intra-community supply takes the customer address.
+    supply = term_labels(records(line_codes=[codes("K"), codes("K", unit="HUR")]))
+    assert supply["BT-78"] == "Postal Code (Customer Address)"
