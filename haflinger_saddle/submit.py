@@ -1,21 +1,27 @@
 """The e-invoice made at submit (REQ-002-PRS-F002, REQ-002-PRS-F003, REQ-002-PRS-F013,
-REQ-002-PRS-NF001).
+REQ-002-PRS-NF001), and its problems shown (REQ-001-PRS-F004).
 
 A sales invoice submitted with the e-invoice profile EN 16931 or XRechnung, unless it is an
-opening or a consolidated invoice, gets its e-invoice once ERPNext, every app and every Server
-Script have done what they do before the submit, so that it holds the invoice as submitted: the
-invoice gathered and mapped, the values other apps add through the hook
-`haflinger_saddle_before_write`, written as CII by Haflinger, which checks it against the
-official rules of its profile, and for a company in Germany checked under German VAT law
-(REQ-001-PRS-F009). Where a step refuses or the German check has a blocking finding, the submit
-fails with every refusal and finding, its rule or business term, severity and text, and the
-field and row the mapping names, and Frappe rolls back the transaction, so that the invoice stays
-a draft. Otherwise the e-invoice is kept with the invoice (REQ-001-PRS-F005) and the German
-check's other findings are shown. All of it ends within `TIME_LIMIT` seconds: each of
-Haflinger's calls gets the time that remains, and a step that ends past it refuses the submit.
+opening or a consolidated invoice, gets its e-invoice before the submit writes anything, so that
+a refusal leaves a draft also where the caller goes on, as Auto Repeat does: the invoice
+gathered and mapped, the values other apps add through the hook `haflinger_saddle_before_write`,
+written as CII by Haflinger, which checks it against the official rules of its profile, and for
+a company in Germany checked under German VAT law (REQ-001-PRS-F009). Where a step refuses or the
+German check has a blocking finding, the submit fails with every refusal and finding. Once the
+invoice is submitted, it is mapped again: where a step after this app's, such as a Server Script
+or another app's handler, changed what the e-invoice states, or none ran before the submit, as
+with `ignore_validate`, the e-invoice is made then, and a refusal there relies on the caller's
+rollback. The e-invoice is kept with the invoice (REQ-001-PRS-F005) and the German check's other
+findings are shown. All of it ends within `TIME_LIMIT` seconds: each of Haflinger's calls gets
+the time that remains, and a step that ends past it refuses the submit.
 
-Not yet, of REQ-001-PRS-F004: a finding shown with the ERPNext field its business term came
-from, and the messages kept on the invoice until the next attempt.
+A refusal of the mapping names its business term, field and row; a finding its rule, severity
+and text, with the fields the mapping filled its terms from (`term_labels`), also where another
+app's function set the term. The messages of the last attempt stay in Frappe's cache, which the
+rollback leaves as it is and Frappe's clearing keeps (`persistent_cache_keys`), until the next
+attempt; those of an attempt that completed are kept once it is committed, for `KEPT_FOR`
+seconds. They belong to the invoice created when they were kept, as a rolled-back insert or a
+deletion gives its name to the next. The invoice's form shows them.
 """
 
 import time
@@ -25,7 +31,7 @@ from typing import NamedTuple, NoReturn
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import escape_html
+from frappe.utils import escape_html, get_datetime
 from haflinger import (
     Finding,
     Invoice,
@@ -37,14 +43,20 @@ from haflinger import (
 
 from haflinger_saddle import gather, invoice_fields, kept
 from haflinger_saddle.mapping.errors import MappingError
-from haflinger_saddle.mapping.sales_invoice import to_invoice
+from haflinger_saddle.mapping.sales_invoice import Records, term_labels, to_invoice
 
 # Seconds for making the e-invoice, below the 120 a Frappe bench gives a web request.
 TIME_LIMIT = 60.0
 # Functions of other apps that add values to the model before it is written (REQ-002-PRS-F013).
 HOOK = "haflinger_saddle_before_write"
+# The cache's key of the messages of a sales invoice's last attempt, before its name.
+ATTEMPT = "haflinger_saddle:last_attempt:"
+# Seconds the messages of an attempt that completed are kept.
+KEPT_FOR = 7 * 24 * 3600
 _PROFILES = ("EN 16931", "XRechnung")
 _BLOCKING = frozenset({"fatal", "error"})
+# The e-invoice made before the submit, until it is kept.
+_MADE = "haflinger_e_invoice"
 
 
 class EInvoiceRefusedError(frappe.ValidationError):
@@ -52,59 +64,117 @@ class EInvoiceRefusedError(frappe.ValidationError):
 
 
 class Made(NamedTuple):
-    """An e-invoice made and checked, with the German VAT check's findings, none blocking."""
+    """An e-invoice made and checked, with the German VAT check's findings, none blocking, the
+    fields the terms came from, and the model as the mapping gave it, before other apps'
+    functions."""
 
     content: bytes
     findings: tuple[Finding, ...]
+    labels: dict[str, str]
+    mapped: Invoice
 
 
 class _Section(NamedTuple):
     heading: str | None
-    items: Sequence[str]
+    items: Sequence[str]  # each as HTML
+
+
+class _RefusedError(Exception):
+    """The e-invoice can't be made, for the reasons in the sections."""
+
+    def __init__(self, sections: list[_Section]) -> None:
+        super().__init__()
+        self.sections = sections
+
+
+def _profile(doc: Document) -> str | None:
+    """The profile the invoice's e-invoice is made in; None where it gets none."""
+    profile = doc.get(invoice_fields.PROFILE)
+    if profile not in _PROFILES or doc.get("is_opening") == "Yes" or doc.get("is_consolidated"):
+        return None
+    return profile
+
+
+def before_submit(doc: Document, method: str | None = None) -> None:
+    """Make the sales invoice's e-invoice, where it gets one, or refuse the submit; the messages
+    replace those of the last attempt."""
+    doc.flags.pop(_MADE, None)
+    if not frappe.get_meta(doc.doctype).has_field(invoice_fields.PROFILE):
+        return
+    frappe.cache.delete_value(ATTEMPT + doc.name)
+    profile = _profile(doc)
+    if profile is not None:
+        doc.flags[_MADE] = _attempt(doc, profile)
 
 
 def on_submit(doc: Document, method: str | None = None) -> None:
-    """Make the sales invoice's e-invoice, where it gets one, and keep it, or refuse the
-    submit."""
+    """Keep the e-invoice made before the submit, made again where the invoice changed since,
+    and show the German VAT check's other findings."""
+    made: Made | None = doc.flags.pop(_MADE, None)
     if not frappe.get_meta(doc.doctype).has_field(invoice_fields.PROFILE):
         return
-    profile = doc.get(invoice_fields.PROFILE)
-    if profile not in _PROFILES or doc.get("is_opening") == "Yes" or doc.get("is_consolidated"):
+    profile = _profile(doc)
+    if profile is None:
         return
-    made = make_e_invoice(doc, profile)
+    if made is None or not _unchanged(doc, profile, made):
+        made = _attempt(doc, profile)
     kept.keep(doc, made.content, f"{doc.name}.xml")
     if made.findings:
-        frappe.msgprint(
-            _html([_Section(_("German VAT check"), [_finding(f) for f in made.findings])]),
-            title=_("E-invoice made, with findings"),
-            indicator="orange",
+        items = [escape_html(finding_message(f, made.labels)) for f in made.findings]
+        message = _("The e-invoice is made, with these findings.") + _html(
+            [_Section(_("German VAT check"), items)]
         )
+        frappe.msgprint(message, title=_("E-invoice made, with findings"), indicator="orange")
+        # Not where the submit is rolled back after all.
+        frappe.db.after_commit.add(lambda: _remember(doc, message, refused=False))
 
 
-def make_e_invoice(doc: Document, profile: str) -> Made:
-    """The sales invoice's e-invoice in the profile, made and checked; refuses the submit where
-    that fails."""
+def _attempt(doc: Document, profile: str) -> Made:
+    """The e-invoice made, or the submit refused with the messages kept."""
+    try:
+        return _make_e_invoice(doc, profile)
+    except _RefusedError as refused:
+        message = _("The e-invoice can't be made, so the invoice isn't submitted.") + _html(
+            refused.sections
+        )
+        _remember(doc, message, refused=True)
+        frappe.throw(message, exc=EInvoiceRefusedError, title=_("No e-invoice"))
+
+
+def _unchanged(doc: Document, profile: str, made: Made) -> bool:
+    """Whether the invoice still maps to the model the e-invoice was made from."""
+    try:
+        return to_invoice(_records(doc, profile)) == made.mapped
+    except MappingError, InvoiceWriteError:
+        return False
+
+
+def _records(doc: Document, profile: str) -> Records:
+    return gather.sales_invoice_records(
+        doc, profile=profile, default_mode_of_payment=invoice_fields.default_mode_of_payment()
+    )
+
+
+def _make_e_invoice(doc: Document, profile: str) -> Made:
+    """The sales invoice's e-invoice in the profile, made and checked; raises `_RefusedError`
+    where that fails."""
     deadline = time.monotonic() + TIME_LIMIT
     try:
-        model = to_invoice(
-            gather.sales_invoice_records(
-                doc,
-                profile=profile,
-                default_mode_of_payment=invoice_fields.default_mode_of_payment(),
-            )
-        )
+        records = _records(doc, profile)
+        mapped = to_invoice(records)
     except MappingError as error:
         _refuse([_Section(None, [_refusal(error)])], deadline)
     except InvoiceWriteError as error:
         _refuse([_Section(None, [escape_html(str(error))])], deadline)
-    model = _before_write(doc, model, deadline)
+    labels = term_labels(records)
+    model = _before_write(doc, mapped, deadline)
     try:
         content = write_cii(model, timeout=_remaining(deadline))
     except InvoiceWriteError as error:
         _refuse(
             [
                 _Section(None, [escape_html(str(error))]),
-                _Section(_("Official rules"), [_finding(f) for f in error.findings]),
+                _Section(_("Official rules"), _findings(error.findings, labels)),
             ],
             deadline,
         )
@@ -115,9 +185,34 @@ def make_e_invoice(doc: Document, profile: str) -> Made:
         except InvoiceReadError as error:
             _refuse([_Section(_("German VAT check"), [escape_html(str(error))])], deadline)
         if any(finding.flag in _BLOCKING for finding in findings):
-            _refuse([_Section(_("German VAT check"), [_finding(f) for f in findings])], deadline)
+            _refuse([_Section(_("German VAT check"), _findings(findings, labels))], deadline)
     _remaining(deadline)  # the last step, too, ended within the time limit
-    return Made(content, findings)
+    return Made(content, findings, labels, mapped)
+
+
+@frappe.whitelist()
+def last_attempt(name: str) -> dict[str, object] | None:
+    """The messages of the sales invoice's last attempt, as its form shows them: `message` in
+    HTML, and whether the attempt was `refused`; None where it left none."""
+    frappe.has_permission("Sales Invoice", "read", name, throw=True)
+    attempt = frappe.cache.get_value(ATTEMPT + name, use_local_cache=False)
+    created = frappe.db.get_value("Sales Invoice", name, "creation")
+    # Not those of another invoice that had this name.
+    if not attempt or not created or get_datetime(attempt.get("created")) != get_datetime(created):
+        return None
+    return {"message": attempt["message"], "refused": attempt["refused"]}
+
+
+def forget_all_attempts() -> None:
+    frappe.cache.delete_keys(ATTEMPT)
+
+
+def _remember(doc: Document, message: str, *, refused: bool) -> None:
+    frappe.cache.set_value(
+        ATTEMPT + doc.name,
+        {"message": message, "refused": refused, "created": str(doc.creation)},
+        expires_in_sec=None if refused else KEPT_FOR,
+    )
 
 
 def _before_write(doc: Document, model: Invoice, deadline: float) -> Invoice:
@@ -146,16 +241,11 @@ def _remaining(deadline: float) -> float:
 
 
 def _refuse(sections: list[_Section], deadline: float) -> NoReturn:
-    """Fail the submit with the sections, after the time limit where it is reached."""
+    """Refuse with the sections, after the time limit where it is reached."""
     if time.monotonic() >= deadline:
         limit = _("Making the e-invoice took longer than its time limit of {0} seconds.")
-        sections = [_Section(None, [limit.format(f"{TIME_LIMIT:g}")]), *sections]
-    frappe.throw(
-        _("The e-invoice can't be made, so the invoice isn't submitted.")
-        + _html([section for section in sections if section.items]),
-        exc=EInvoiceRefusedError,
-        title=_("No e-invoice"),
-    )
+        sections = [_Section(None, [escape_html(limit.format(f"{TIME_LIMIT:g}"))]), *sections]
+    raise _RefusedError([section for section in sections if section.items])
 
 
 def _refusal(error: MappingError) -> str:
@@ -172,8 +262,16 @@ def _refusal(error: MappingError) -> str:
     return escape_html(f"{label}: {error.reason}" if label else error.reason)
 
 
-def _finding(finding: Finding) -> str:
-    return escape_html(f"{finding.rule} ({finding.flag}): {finding.text}")
+def finding_message(finding: Finding, labels: dict[str, str]) -> str:
+    """The finding's rule, severity and text, with the fields its terms came from where the
+    mapping filled any from a field; as text."""
+    fields = list(dict.fromkeys(labels[term] for term in finding.terms if term in labels))
+    where = f", {'; '.join(fields)}" if fields else ""
+    return f"{finding.rule} ({finding.flag}){where}: {finding.text}"
+
+
+def _findings(findings: Iterable[Finding], labels: dict[str, str]) -> list[str]:
+    return [escape_html(finding_message(finding, labels)) for finding in findings]
 
 
 def _html(sections: Iterable[_Section]) -> str:

@@ -40,6 +40,7 @@ from haflinger import (
     skonto_terms,
 )
 
+from haflinger_saddle.mapping.addresses import LABELS as ADDRESS_LABELS
 from haflinger_saddle.mapping.addresses import AddressTerms, address_terms
 from haflinger_saddle.mapping.decimals import from_stored
 from haflinger_saddle.mapping.errors import MappingError
@@ -1049,3 +1050,105 @@ def to_invoice(records: Records) -> Invoice:
         ),
         lines=tuple(line["line"] for line in lines),  # BG-25
     )
+
+
+# The terms read from one field of the invoice, by that field (REQ-001-PRS-F004).
+_INVOICE_TERMS = {
+    "BT-2": "posting_date",
+    "BT-3": "is_return",
+    "BT-5": "currency",
+    "BT-9": "due_date",
+    "BT-10": BUYER_REFERENCE,
+    "BT-13": "po_no",
+    "BT-25": "return_against",
+    "BT-31": "company_tax_id",
+    "BT-32": "company_tax_id",
+    "BT-44": "customer_name",
+    "BT-48": "tax_id",
+    "BT-72": DELIVERY_DATE,
+    "BT-73": "from_date",
+    "BT-74": "to_date",
+    "BT-109": "net_total",
+    "BT-110": "total_taxes_and_charges",
+    "BT-111": "base_total_taxes_and_charges",
+    "BT-112": "grand_total",
+    "BT-114": "rounding_adjustment",
+}
+# The terms read from one field of another record, by that field's label.
+_RECORD_TERMS = {
+    "BT-6": "Default Currency (Company)",
+    "BT-24": _PROFILE,
+    "BT-27": "Company",
+    "BT-34": "Email (Company)",
+    "BT-84": "IBAN (Bank Account)",
+    "BT-86": "SWIFT number (Bank)",
+}
+# The terms of a line read from one of its fields, by that field's label.
+_LINE_TERMS = {
+    "BT-129": _ITEM_LABELS["qty"],
+    "BT-130": "UOM",
+    "BT-131": _ITEM_LABELS["amount"],
+    "BT-146": _ITEM_LABELS["rate"],
+    "BT-153": _ITEM_LABELS["item_name"],
+    "BT-154": _ITEM_LABELS["description"],
+    "BT-155": _ITEM_LABELS["item_code"],
+}
+# An address's terms of the seller, the buyer and the deliver-to address, by the Address's field.
+_ADDRESS_TERMS = {
+    "address_line1": ("BT-35", "BT-50", "BT-75"),
+    "address_line2": ("BT-36", "BT-51", "BT-76"),
+    "city": ("BT-37", "BT-52", "BT-77"),
+    "pincode": ("BT-38", "BT-53", "BT-78"),
+    "state": ("BT-39", "BT-54", "BT-79"),
+    "country": ("BT-40", "BT-55", "BT-80"),
+}
+
+
+def term_labels(records: Records) -> dict[str, str]:
+    """The label of the field each term is read from, for the invoice `to_invoice` mapped, so
+    that a finding Haflinger names the term for can name the field (REQ-001-PRS-F004): an
+    address's field by the invoice's field that names the address, a line's without its row. A
+    term worked out from several fields, such as a total of the lines, names none."""
+    invoice = records["invoice"]
+    labels = {term: _LABELS[name] for term, name in _INVOICE_TERMS.items()}
+    labels.update(_RECORD_TERMS)
+    labels.update({term: f"{label} (Sales Invoice Item)" for term, label in _LINE_TERMS.items()})
+    # BG-6, as `_seller_contact` reads it.
+    if _text(invoice, "company_contact_person") is not None:
+        labels.update(
+            {
+                "BT-41": "Full Name (Contact)",
+                "BT-42": "Phone (Contact)",
+                "BT-43": "Email Address (Contact)",
+            }
+        )
+    else:
+        labels.update(
+            {
+                "BT-41": "Full Name (User)" if records["submitted_by"] is not None else "Company",
+                "BT-42": "Phone No (Company)",
+                "BT-43": "Email (Company)",
+            }
+        )
+    # BT-49, as `_buyer` reads it.
+    labels["BT-49"] = (
+        _LABELS["contact_email"]
+        if _text(invoice, "contact_email") is not None
+        else "Email Id (Customer)"
+    )
+    # The deliver-to address, as `_delivery` chooses it.
+    shipping = _text(invoice, "shipping_address_name")
+    customer = _text(invoice, "customer_address")
+    if shipping is not None and shipping != customer:
+        delivery = "shipping_address_name"
+    elif any(codes["vat_category"] == _INTRA_COMMUNITY for codes in records["line_codes"]):
+        delivery = "customer_address"
+    else:
+        delivery = None
+    for name, (seller, buyer, deliver_to) in _ADDRESS_TERMS.items():
+        label = ADDRESS_LABELS[name]
+        labels[seller] = f"{label} ({_LABELS['company_address']})"
+        labels[buyer] = f"{label} ({_LABELS['customer_address']})"
+        if delivery is not None:
+            labels[deliver_to] = f"{label} ({_LABELS[delivery]})"
+    return labels

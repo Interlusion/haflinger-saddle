@@ -15,13 +15,16 @@ after_migrate = "haflinger_saddle.install.after_migrate"
 
 # A new invoice starts without kept e-invoices (REQ-001-PRS-F007); a sales invoice gets its
 # profile, buyer reference and delivery date (REQ-002-PRS-F001, REQ-002-PRS-F008,
-# REQ-002-PRS-F009), and at submit its e-invoice (REQ-002-PRS-F003); an amendment drops the
-# kept e-invoices Frappe copies from the invoice it amends; the form takes the customer's values.
+# REQ-002-PRS-F009), and at submit its e-invoice, made before the submit writes anything and
+# kept once it has (REQ-002-PRS-F003); an amendment drops the kept e-invoices Frappe copies from
+# the invoice it amends; the form takes the customer's values and shows the messages of the last
+# attempt to make the e-invoice (REQ-001-PRS-F004).
 doc_events = {
     "Sales Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
         "on_update": "haflinger_saddle.kept.drop_copies",
         "validate": "haflinger_saddle.invoice_fields.validate",
+        "before_submit": "haflinger_saddle.submit.before_submit",
         "on_submit": "haflinger_saddle.submit.on_submit",
     },
     "Purchase Invoice": {
@@ -31,3 +34,7 @@ doc_events = {
 }
 
 doctype_js = {"Sales Invoice": "public/js/sales_invoice.js"}
+
+# The messages of the last attempt to make a sales invoice's e-invoice outlast Frappe's clearing
+# of its cache, as on every migrate (REQ-001-PRS-F004).
+persistent_cache_keys = ["haflinger_saddle:last_attempt:*"]

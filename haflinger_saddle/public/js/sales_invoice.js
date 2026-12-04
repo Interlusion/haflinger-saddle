@@ -1,8 +1,33 @@
 // The sales invoice takes the customer's e-invoice profile and buyer reference when the
 // operator chooses the customer (REQ-002-PRS-F001, REQ-002-PRS-F009); an amendment starts
 // with no delivery date of its own, so that one the operator gives before saving is kept
-// (REQ-002-PRS-F008).
+// (REQ-002-PRS-F008); the messages of the last attempt to make its e-invoice are shown at the
+// top (REQ-001-PRS-F004).
 frappe.ui.form.on("Sales Invoice", {
+	refresh(frm) {
+		// Only the answer to the latest refresh is shown, in place of the block shown before.
+		const asked = (frm.haflinger_asked || 0) + 1;
+		frm.haflinger_asked = asked;
+		remove_last_attempt(frm);
+		if (frm.is_new()) {
+			return;
+		}
+		frappe
+			.call("haflinger_saddle.submit.last_attempt", { name: frm.doc.name })
+			.then(({ message }) => {
+				if (message && frm.haflinger_asked === asked) {
+					remove_last_attempt(frm);
+					frm.haflinger_last_attempt = frm.dashboard.set_headline_alert(
+						message.message,
+						message.refused ? "red" : "orange",
+					);
+				}
+			});
+	},
+	before_submit(frm) {
+		// A new attempt replaces the messages of the last.
+		remove_last_attempt(frm);
+	},
 	onload(frm) {
 		if (frm.is_new() && frm.doc.amended_from) {
 			frm.doc.haflinger_delivery_date = null;
@@ -24,3 +49,10 @@ frappe.ui.form.on("Sales Invoice", {
 			});
 	},
 });
+
+function remove_last_attempt(frm) {
+	if (frm.haflinger_last_attempt) {
+		frm.haflinger_last_attempt.remove();
+		frm.haflinger_last_attempt = null;
+	}
+}
