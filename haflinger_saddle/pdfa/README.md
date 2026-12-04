@@ -1,0 +1,6 @@
+# Files for the ZUGFeRD PDF
+
+What the app gives Ghostscript to convert ERPNext's print of a sales invoice to PDF/A-3 (REQ-002-PRS-F006). Ghostscript reads them, with the print, from a folder of its own.
+
+- `pdfa.ps`: the PDF/A output intent, written for this app, under its licence.
+- `sRGB2014.icc`: the sRGB colour profile of the International Color Consortium, version 2, as revised in February 2015, unchanged, from [the ICC's sRGB profiles](https://registry.color.org/rgb-registry/srgbprofiles) (`https://registry.color.org/rgb-registry/profiles/sRGB2014.icc`, downloaded on 2026-12-04), SHA-256 `384b832de3412066743b52a75ee906b6fb9fb8d9e09e936fc2c43223815c6e0a`. Its copyright tag reads "Copyright International Color Consortium, 2015". The ICC's terms for its profiles, as its [profile library](https://registry.color.org/profile-library/#license) states them: "This profile is made available by the International Color Consortium, and may be copied, distributed, embedded, made, used, and sold without restriction. Altered versions of this profile shall have the original identification and copyright information removed and shall not be misrepresented as the original profile." ([ADR-003](../../docs/arc42/adr/ADR-003-licences-and-name.md))

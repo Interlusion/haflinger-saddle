@@ -13,6 +13,8 @@ bench set-config -gp db_port 3306
 for key in redis_cache redis_queue redis_socketio; do
   bench set-config -g "$key" redis://valkey:6379
 done
+# The image keeps the built assets beside the sites, where a site that prints looks for them.
+[ -e sites/assets ] || ln -s ../assets sites/assets
 # The image's apps.txt ends without a newline.
 grep -qx haflinger_saddle sites/apps.txt || printf '\nhaflinger_saddle\n' >> sites/apps.txt
 

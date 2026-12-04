@@ -1,0 +1,19 @@
+%!
+% The PDF/A output intent Ghostscript writes into the ZUGFeRD PDF (REQ-002-PRS-F006): the sRGB
+% colour profile beside this file, which Ghostscript reads from the folder the app runs it in.
+% Written for Haflinger Saddle, GPL-3.0.
+
+[/_objdef {haflinger_profile} /type /stream /OBJ pdfmark
+[{haflinger_profile} << /N 3 >> /PUT pdfmark
+[{haflinger_profile} (sRGB2014.icc) (r) file /PUT pdfmark
+
+[/_objdef {haflinger_intent} /type /dict /OBJ pdfmark
+[{haflinger_intent} <<
+  /Type /OutputIntent
+  /S /GTS_PDFA1
+  /DestOutputProfile {haflinger_profile}
+  /OutputConditionIdentifier (sRGB IEC61966-2.1)
+  /Info (sRGB IEC61966-2.1)
+>> /PUT pdfmark
+
+[{Catalog} << /OutputIntents [ {haflinger_intent} ] >> /PUT pdfmark

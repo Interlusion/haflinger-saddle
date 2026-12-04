@@ -13,10 +13,12 @@ from unittest.mock import patch
 import frappe
 from erpnext.controllers.sales_and_purchase_return import make_return_doc
 from haflinger import Finding, Identifier, Invoice, Party, write_cii
+from haflinger.pdf import extract_xml
 
 from haflinger_saddle import codes, kept, submit
 from haflinger_saddle.invoice_fields import DEFAULT_MODE_OF_PAYMENT, PROFILE, SETTINGS
 from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE
+from haflinger_saddle.tests.test_code_lists import remove_files_written_since
 from haflinger_saddle.tests.test_codes import DOMESTIC, EU_GOODS, EXPORT, ITEM_TAX, SALES, make_list
 from haflinger_saddle.tests.test_gather import (
     COMPANY,
@@ -93,6 +95,9 @@ def _hook(function) -> str:
 
 class SubmitTestCase(GatherTestCase):
     def setUp(self):
+        # Files written stay on disk when the database is rolled back: removed after the
+        # rollback, which the base registers later and so runs first, those no File names.
+        self.addCleanup(remove_files_written_since, time.time())
         super().setUp()
         fiscal_year(2026)
         frappe.db.set_single_value(SETTINGS, DEFAULT_MODE_OF_PAYMENT, "Wire Transfer")
@@ -126,13 +131,20 @@ class SubmitTestCase(GatherTestCase):
             pluck="name",
         )
 
-    def kept_e_invoice(self, invoice) -> bytes:
-        """The one e-invoice kept with the invoice, as kept."""
+    def kept_file(self, invoice) -> tuple[str, bytes]:
+        """The name and bytes of the one e-invoice kept with the invoice, as kept."""
         invoice.reload()
         (row,) = invoice.get(kept.TABLE)
-        content = frappe.get_doc("File", row.file).get_content(encodings=())
+        file = frappe.get_doc("File", row.file)
+        content = file.get_content(encodings=())
         self.assertEqual(hashlib.sha256(content).hexdigest(), row.sha256)
-        return content
+        return file.file_name, content
+
+    def kept_e_invoice(self, invoice) -> bytes:
+        """The CII of the one e-invoice kept with the invoice: the XML, or the one a ZUGFeRD PDF
+        holds."""
+        _, content = self.kept_file(invoice)
+        return extract_xml(content) if content.startswith(b"%PDF") else content
 
     def messages(self) -> str:
         """The messages shown since the test began."""
@@ -341,13 +353,14 @@ class TestSubmit(SubmitTestCase):
                 invoice = self.sales_invoice()
                 invoice.submit()
                 self.assertEqual(invoice.docstatus, 1)
-                content = self.kept_e_invoice(invoice)
-                self.assertTrue(content.startswith(b"<?xml"))
-                self.assertIn(f"<ram:ID>{invoice.name}</ram:ID>".encode(), content)  # BT-1
-                (file,) = self.kept_files(invoice)
-                self.assertEqual(
-                    frappe.db.get_value("File", file, "file_name"), f"{invoice.name}.xml"
-                )
+                # EN 16931 as a ZUGFeRD PDF, XRechnung as XML (REQ-002-PRS-F004).
+                name, content = self.kept_file(invoice)
+                self.assertEqual(len(self.kept_files(invoice)), 1)  # nothing else attached
+                extension = "pdf" if profile == "EN 16931" else "xml"
+                self.assertEqual(name, f"{invoice.name}.{extension}")
+                self.assertTrue(content.startswith(b"%PDF" if extension == "pdf" else b"<?xml"))
+                cii = self.kept_e_invoice(invoice)
+                self.assertIn(f"<ram:ID>{invoice.name}</ram:ID>".encode(), cii)  # BT-1
 
     def test_a_blocking_finding_of_the_german_vat_check_refuses_the_submit(self):
         # More than 250 EUR, to a customer address without a post code.

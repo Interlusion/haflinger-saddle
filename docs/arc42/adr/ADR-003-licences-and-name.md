@@ -3,7 +3,7 @@
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-12-02 |
+| **Date** | 2026-12-04 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context
@@ -22,6 +22,7 @@ What the app uses, and how it gets there:
 | Ghostscript | AGPL-3.0 | A system package the administrator installs, or Frappe Cloud from the app's declaration ([ADR-001](ADR-001-a-frappe-app.md)); the app runs the `gs` program with files in and out |
 | The code lists for EN 16931, as the European Commission publishes them | Units (UN/ECE Recommendations 20 and 21), VAT categories (UNTDID 5305) and payment means (UNTDID 4461): the United Nations', "all rights reserved"; exemption reasons (VATEX): the Commission's, CC BY 4.0 | Fetched from the Commission at install and imported (REQ-001-PRS-F008); the app doesn't ship them |
 | ALYF's European e-Invoice (`alyf-de/eu_einvoice`) | GPL-3.0 | Prior work the app may reuse ([ITEM-001](../../backlog/item-001-invoices-in-erpnext.md)) |
+| The sRGB colour profile `sRGB2014.icc` of the International Color Consortium | The ICC's terms for its profiles: "may be copied, distributed, embedded, made, used, and sold without restriction"; an altered version loses the ICC's identification and copyright | Shipped unchanged in the app, for Ghostscript's PDF/A conversion (REQ-002-PRS-F006), with a README naming its source and terms |
 | veraPDF | GPL-3.0-or-later or MPL-2.0 | Runs in CI only, to check the ZUGFeRD PDF ([ADR-002](ADR-002-toolchain.md)) |
 
 GPL-3.0 governs conveying, not running (GPL-3.0, sections 2 and 9): a company that runs ERPNext, the app and their dependencies on its own servers conveys nothing. The questions arise when the app is published, and when someone conveys an image or installer that holds the app with its dependencies.
