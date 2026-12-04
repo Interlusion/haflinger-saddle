@@ -21,7 +21,8 @@ haflinger_saddle/           the app's package
   haflinger_saddle/         the app's Frappe module and its DocTypes
   hooks.py                  what Frappe reads of the app
   modules.txt, patches.txt  Frappe's lists of the app's modules and patches
-  config/, patches/, public/, templates/   as `bench new-app` writes them
+  public/js/                the forms' scripts, which `hooks.py` names
+  config/, patches/, templates/   as `bench new-app` writes them
 tests/                      pytest: the mapping's tests and the repository's
   site/                     the test site: compose.yml, Dockerfile, setup.sh, new-site.sh;
                             the install check's site: install.sh

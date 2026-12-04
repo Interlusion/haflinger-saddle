@@ -1,0 +1,178 @@
+"""The app's fields on the customer and the sales invoice, and its settings for them: the
+e-invoice profile (REQ-002-PRS-F001), the delivery date (REQ-002-PRS-F008), the buyer reference
+(REQ-002-PRS-F009) and the default mode of payment (REQ-002-PRS-F014).
+
+In the form, choosing the customer gives its profile and buyer reference (`customer_values`).
+The rules run when a sales invoice is validated, at each save and at submit, after ERPNext's
+own, which may move the posting date to the day of the save: a new invoice without a buyer
+reference gets the customer's; a profile still empty at submit gets the customer's, else None
+for an individual and the setting's for any other; and the delivery date follows the delivery
+notes or the posting date until the operator changes or clears it. A copy, Auto Repeat's
+included, takes neither the profile nor the buyer reference over (`no_copy`), so that it
+follows the customer as it is then; an amendment, which Frappe's Amend makes with every field,
+keeps them.
+
+A hidden field keeps the date the delivery date would follow, set at each save: a delivery
+date that differs from the one it held at the last save is the operator's, and so is one given
+at insert, but not one a copy brings with that field, as Frappe's `copy_doc` copies it. The
+form clears both on an amendment, whose date the operator may then change before saving.
+"""
+
+from datetime import date
+
+import frappe
+from frappe.model.document import Document
+from frappe.utils import getdate
+
+from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE
+
+SETTINGS = "Haflinger Saddle Settings"
+DEFAULT_PROFILE = "default_e_invoice_profile"
+DEFAULT_MODE_OF_PAYMENT = "default_mode_of_payment"
+PROFILE = "haflinger_e_invoice_profile"
+# The delivery date the invoice's field last followed, hidden.
+DELIVERY_DATE_FOLLOWED = "haflinger_delivery_date_followed"
+NO_E_INVOICE = "None"
+_PROFILES = "\nEN 16931\nXRechnung\nNone"
+
+# The custom fields, with the app's module added by `haflinger_saddle.install`.
+CUSTOM_FIELDS = {
+    "Customer": [
+        {
+            "fieldname": "haflinger_e_invoicing_section",
+            "fieldtype": "Section Break",
+            "label": "E-Invoicing",
+            "insert_after": "tax_withholding_category",
+        },
+        {
+            "fieldname": PROFILE,
+            "fieldtype": "Select",
+            "label": "E-invoice profile",
+            "options": _PROFILES,
+            "description": "The e-invoice this customer accepts. Empty: None for an individual, "
+            "else the default in Haflinger Saddle Settings.",
+            "insert_after": "haflinger_e_invoicing_section",
+        },
+        {
+            "fieldname": BUYER_REFERENCE,
+            "fieldtype": "Data",
+            "label": "Buyer reference",
+            "description": "For a public buyer, its Leitweg-ID, which XRechnung requires.",
+            "insert_after": PROFILE,
+        },
+    ],
+    "Sales Invoice": [
+        {
+            # Not taken over by a copy, nor by Auto Repeat: it follows the customer then.
+            "fieldname": PROFILE,
+            "fieldtype": "Select",
+            "label": "E-invoice profile",
+            "options": _PROFILES,
+            "insert_after": "tax_id",
+            "print_hide": 1,
+            "no_copy": 1,
+        },
+        {
+            "fieldname": BUYER_REFERENCE,
+            "fieldtype": "Data",
+            "label": "Buyer reference",
+            "insert_after": PROFILE,
+            "no_copy": 1,
+        },
+        {
+            # Not taken over by a copy, an amendment or Auto Repeat.
+            "fieldname": DELIVERY_DATE,
+            "fieldtype": "Date",
+            "label": "Delivery date",
+            "insert_after": "due_date",
+            "no_copy": 1,
+        },
+        {
+            "fieldname": DELIVERY_DATE_FOLLOWED,
+            "fieldtype": "Date",
+            "label": "Delivery date followed",
+            "insert_after": DELIVERY_DATE,
+            "hidden": 1,
+            "read_only": 1,
+            "no_copy": 1,
+            "print_hide": 1,
+        },
+    ],
+}
+
+
+def _profile_for(customer: str | None) -> str:
+    """The customer's profile; where it has none, None for an individual and the setting's for
+    any other."""
+    values = (
+        frappe.db.get_value("Customer", customer, [PROFILE, "customer_type"], as_dict=True)
+        if customer
+        else None
+    )
+    if values and values.get(PROFILE):
+        return values[PROFILE]
+    if values and values.customer_type == "Individual":
+        return NO_E_INVOICE
+    return frappe.db.get_single_value(SETTINGS, DEFAULT_PROFILE) or NO_E_INVOICE
+
+
+@frappe.whitelist()
+def customer_values(customer: str) -> dict[str, str | None]:
+    """The profile and buyer reference a sales invoice takes when the operator chooses the
+    customer in the form."""
+    # As ERPNext's own party details: a role that may only select customers may choose one.
+    ptype = "select" if frappe.only_has_select_perm("Customer") else "read"
+    frappe.has_permission("Customer", ptype, customer, throw=True)
+    return {
+        PROFILE: _profile_for(customer),
+        BUYER_REFERENCE: frappe.db.get_value("Customer", customer, BUYER_REFERENCE) or None,
+    }
+
+
+def default_mode_of_payment() -> str | None:
+    """The mode of payment of an e-invoice whose invoice names none (REQ-002-PRS-F014)."""
+    return frappe.db.get_single_value(SETTINGS, DEFAULT_MODE_OF_PAYMENT) or None
+
+
+def _derived_delivery_date(doc: Document) -> date | None:
+    """The latest posting date of the submitted delivery notes the lines come from, else the
+    posting date."""
+    notes = {item.delivery_note for item in doc.get("items") if item.get("delivery_note")}
+    dates = (
+        frappe.get_all(
+            "Delivery Note",
+            filters={"name": ["in", sorted(notes)], "docstatus": 1},
+            pluck="posting_date",
+        )
+        if notes
+        else []
+    )
+    latest = max(dates, default=None) or doc.get("posting_date")
+    return getdate(latest) if latest else None
+
+
+def _same_date(a: object, b: object) -> bool:
+    return (getdate(a) if a else None) == (getdate(b) if b else None)
+
+
+def _set_delivery_date(doc: Document) -> None:
+    current = doc.get(DELIVERY_DATE)
+    followed = doc.get(DELIVERY_DATE_FOLLOWED)
+    # A new invoice with the hidden field set is a copy.
+    follows = (not current or bool(followed)) if doc.is_new() else _same_date(current, followed)
+    derived = _derived_delivery_date(doc)
+    doc.set(DELIVERY_DATE_FOLLOWED, derived)
+    if follows:
+        doc.set(DELIVERY_DATE, derived)
+
+
+def validate(doc: Document, method: str | None = None) -> None:
+    """The sales invoice's buyer reference, profile and delivery date, at each save and at
+    submit; nothing before the app's fields exist, as while the migrate that adds them runs."""
+    if not frappe.get_meta(doc.doctype).has_field(PROFILE):
+        return
+    if doc.is_new() and not doc.get(BUYER_REFERENCE) and doc.get("customer"):
+        doc.set(BUYER_REFERENCE, frappe.db.get_value("Customer", doc.customer, BUYER_REFERENCE))
+    if getattr(doc, "_action", None) == "submit" and not doc.get(PROFILE):
+        doc.set(PROFILE, _profile_for(doc.get("customer")))
+    _set_delivery_date(doc)

@@ -1,13 +1,15 @@
 """What installing, migrating and uninstalling the app set up in ERPNext (REQ-001-PRS-NF003).
 
 The custom fields carry the app's module, so that uninstalling removes them with the app's
-DocTypes; the protection of attachments carries none and stays.
+DocTypes; the protection of attachments carries none and stays. The default e-invoice profile
+is None until the administrator chooses another (REQ-002-PRS-F001).
 """
 
+import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
-from haflinger_saddle import code_lists, kept
+from haflinger_saddle import code_lists, invoice_fields, kept
 
 INVOICES = ("Sales Invoice", "Purchase Invoice")
 MODULE = "Haflinger Saddle"
@@ -40,6 +42,26 @@ CUSTOM_FIELDS = {
 }
 
 
+def custom_fields() -> dict:
+    """The app's custom fields, each with its module: the kept e-invoices and the fields of
+    REQ-002 (`haflinger_saddle.invoice_fields`)."""
+    return {
+        **CUSTOM_FIELDS,
+        **{
+            doctype: [{**field, "module": MODULE} for field in fields]
+            for doctype, fields in invoice_fields.CUSTOM_FIELDS.items()
+        },
+    }
+
+
+def _default_profile() -> None:
+    """None, where no default e-invoice profile is set yet."""
+    if not frappe.db.get_single_value(invoice_fields.SETTINGS, invoice_fields.DEFAULT_PROFILE):
+        frappe.db.set_single_value(
+            invoice_fields.SETTINGS, invoice_fields.DEFAULT_PROFILE, invoice_fields.NO_E_INVOICE
+        )
+
+
 def protect_attachments() -> None:
     """REQ-001-PRS-F006: Frappe's "Protect Attached Files" on the invoices, at install only, so
     that an administrator who switches it off in Customize Form keeps it off."""
@@ -49,10 +71,14 @@ def protect_attachments() -> None:
 
 def after_install() -> None:
     protect_attachments()
-    create_custom_fields(CUSTOM_FIELDS)
+    create_custom_fields(custom_fields())
+    _default_profile()
     code_lists.after_install()
 
 
 def after_migrate() -> None:
-    """The custom fields as the app defines them now."""
-    create_custom_fields(CUSTOM_FIELDS)
+    """The custom fields an install lacks, and the default profile of an install that has none
+    yet. A field there already keeps what an administrator changed of it in Customize Form; a
+    change of the app's own to a field comes as a patch."""
+    create_custom_fields(custom_fields(), update=False)
+    _default_profile()
