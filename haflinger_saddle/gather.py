@@ -122,7 +122,7 @@ def sales_invoice_records(
 ) -> Records:
     """What the mapping reads of the sales invoice, for the e-invoice profile given, with the
     mode of payment `default_mode_of_payment` where the invoice names none (REQ-002-PRS-F014);
-    the user who submits is the session's."""
+    the user who submits is the session's, and none where that is the Administrator."""
     values = cast("Mapping[str, object]", invoice.as_dict())
     precisions = _precisions(invoice)
     mode = mode_of_payment(values, precisions, default_mode_of_payment)
@@ -140,7 +140,11 @@ def sales_invoice_records(
             if contact and frappe.db.exists("Contact", contact)
             else None
         ),
-        submitted_by=get_fullname(frappe.session.user),
+        # The Administrator, as whom a scheduled job such as Auto Repeat's submits, means nothing
+        # to the customer: the mapping gives the company's name instead.
+        submitted_by=(
+            None if frappe.session.user == "Administrator" else get_fullname(frappe.session.user)
+        ),
         customer=frappe.get_doc("Customer", invoice.customer).as_dict(),
         returned_invoice=(
             frappe.db.get_value(_SALES_INVOICE, returned, ["posting_date"], as_dict=True)

@@ -4,10 +4,11 @@ Every e-invoice the app hands out or receives is attached to its sales or purcha
 new private file, byte for byte; Frappe gives a file whose name is taken a name of its own, so
 nothing kept is overwritten. Its SHA-256 is recorded in a row of the invoice's kept e-invoices,
 a table no one edits in the form and that a new invoice, a copy or an amendment too, starts
-without. Once the invoice is submitted, Frappe's "Protect Attached Files", switched on at
-install (`haflinger_saddle.install`), keeps the file from being deleted; the file is read
-through the invoice's permissions alone. When the app hands a kept e-invoice out, it compares
-its bytes with the SHA-256 recorded and reports on the invoice a difference, or a file gone.
+without; an amendment also drops the files Frappe copies from the invoice it amends. Once the
+invoice is submitted, Frappe's "Protect Attached Files", switched on at install
+(`haflinger_saddle.install`), keeps the file from being deleted; the file is read through the
+invoice's permissions alone. When the app hands a kept e-invoice out, it compares its bytes with
+the SHA-256 recorded and reports on the invoice a difference, or a file gone.
 """
 
 import hashlib
@@ -30,6 +31,41 @@ def start_empty(doc: Document, method: str | None = None) -> None:
     """A new invoice has no kept e-invoice: a copy or an amendment takes over none of the one it
     was made from, as Frappe's copy and the form's Amend copy the table."""
     doc.set(TABLE, [])
+
+
+def drop_copies(doc: Document, method: str | None = None) -> None:
+    """An amendment has none of the kept e-invoices of the invoice it amends. Frappe's insert
+    copies every attachment of that invoice to it, after `after_insert`, each as a new file of
+    the same bytes; those whose SHA-256 is one the invoice amended recorded go again, each with
+    its own file, while the kept ones stay with the invoice amended."""
+    if not (doc.flags.in_insert and doc.get("amended_from")):
+        return
+    recorded = set(
+        frappe.get_all(
+            ROW,
+            filters={"parenttype": doc.doctype, "parent": doc.amended_from, "parentfield": TABLE},
+            pluck="sha256",
+        )
+    )
+    if not recorded:
+        return
+    copies = frappe.get_all(
+        "File",
+        filters={
+            "attached_to_doctype": doc.doctype,
+            "attached_to_name": doc.name,
+            "is_private": 1,
+            "is_folder": 0,
+        },
+        pluck="name",
+    )
+    for name in copies:
+        try:
+            content = frappe.get_doc("File", name).get_content(encodings=())
+        except OSError:
+            continue
+        if _sha256(content) in recorded:
+            frappe.delete_doc("File", name, ignore_permissions=True)
 
 
 def keep(doc: Document, content: bytes, file_name: str) -> Document:

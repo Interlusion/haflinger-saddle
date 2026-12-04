@@ -212,7 +212,9 @@ class Records(TypedDict):
     customer_address: AddressRecord | None  # its Customer Address
     shipping_address: AddressRecord | None  # its Shipping Address
     company_contact: Mapping[str, object] | None  # its Company Contact Person's Contact
-    submitted_by: str | None  # the full name of the user who submits it
+    # The full name of the user who submits it; None where that is the Administrator, as when a
+    # scheduled job submits.
+    submitted_by: str | None
     customer: Mapping[str, object]  # the Customer
     returned_invoice: Mapping[str, object] | None  # for a return, the Sales Invoice it's against
     line_codes: Sequence[LineCodes]  # for each of the invoice's items, in their order
@@ -513,8 +515,9 @@ def _address(
 
 
 def _seller_contact(records: Records) -> Contact | None:
-    """BG-6: the invoice's Company Contact Person; where it names none, the user who submits it
-    with the company's phone and e-mail."""
+    """BG-6: the invoice's Company Contact Person; where it names none, the user who submits it,
+    or the company's name where that is the Administrator, with the company's phone and
+    e-mail."""
     if _text(records["invoice"], "company_contact_person") is not None:
         contact = records["company_contact"]
         if contact is None:
@@ -527,8 +530,13 @@ def _seller_contact(records: Records) -> Contact | None:
         )
     else:
         company = records["company"]
+        point = (
+            _text(records, "submitted_by", term="BT-41", label="Full Name (User)")
+            if records["submitted_by"] is not None
+            else _text(company, "company_name", term="BT-41", label="Company")
+        )
         terms = Contact(
-            point=_text(records, "submitted_by", term="BT-41", label="Full Name (User)"),
+            point=point,
             telephone=_text(company, "phone_no", term="BT-42", label="Phone No (Company)"),
             email=_text(company, "email", term="BT-43", label="Email (Company)"),
         )

@@ -15,13 +15,19 @@ after_migrate = "haflinger_saddle.install.after_migrate"
 
 # A new invoice starts without kept e-invoices (REQ-001-PRS-F007); a sales invoice gets its
 # profile, buyer reference and delivery date (REQ-002-PRS-F001, REQ-002-PRS-F008,
-# REQ-002-PRS-F009); its form takes the customer's values.
+# REQ-002-PRS-F009), and at submit its e-invoice (REQ-002-PRS-F003); an amendment drops the
+# kept e-invoices Frappe copies from the invoice it amends; the form takes the customer's values.
 doc_events = {
     "Sales Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
+        "on_update": "haflinger_saddle.kept.drop_copies",
         "validate": "haflinger_saddle.invoice_fields.validate",
+        "on_submit": "haflinger_saddle.submit.on_submit",
     },
-    "Purchase Invoice": {"before_insert": "haflinger_saddle.kept.start_empty"},
+    "Purchase Invoice": {
+        "before_insert": "haflinger_saddle.kept.start_empty",
+        "on_update": "haflinger_saddle.kept.drop_copies",
+    },
 }
 
 doctype_js = {"Sales Invoice": "public/js/sales_invoice.js"}

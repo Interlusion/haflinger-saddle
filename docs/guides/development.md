@@ -101,12 +101,14 @@ Known pitfalls of such a site, handled in `tests/site/`:
 - A kept site made in one year lacks the next year's fiscal year; `scripts/test-site.sh down` and `up` make a new one.
 - No worker runs the background jobs a site queues, and Frappe refuses new jobs once its limit is queued, counted for the whole bench; the install check drops its site with the jobs it queued.
 - `bench execute` refuses a module of an app the site hasn't installed; the install check runs its steps with the bench's Python.
+- A change to `hooks.py` reaches a kept site after `bench --site test.localhost clear-cache` in the bench container, as Frappe keeps the hooks in its cache.
 - What only the app's install sets up, such as "Protect Attached Files" on the invoices (REQ-001-PRS-F006), a kept site gets only when it is made anew: migrating doesn't run the install; `scripts/test-site.sh down` and `up`.
 
 Pitfalls of the invoices tests make through ERPNext, which each such test handles itself, as `haflinger_saddle/tests/test_gather.py` does:
 
 - The German setup's item tax templates, such as `19% - EX`, name seven accounts at 19 %, purchase accounts among them. With "Automatically add Taxes and Charges from Item Tax Template" on in the Accounts Settings (`add_taxes_from_item_tax_template`), its default, a sales invoice gets a tax row for each of the template's accounts, and ERPNext charges 133 %. A test switches it off and gives the invoice the two rows of its taxes template, as the form fetches them.
 - An invoice in another currency than its customer's receivable account needs "Allow multi-currency invoices against single party account" in the Accounts Settings.
+- An opening invoice ("Is Opening Entry") refuses an income account of the profit and loss; a test books its lines to the temporary opening account, as ERPNext's Opening Invoice Creation Tool does.
 - ERPNext rounds the grand total to the currency's smallest fraction, 0.01 for euros, so an invoice has a rounding adjustment only where the test sets a larger one.
 
 ## Updating
