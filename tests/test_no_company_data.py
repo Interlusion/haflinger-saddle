@@ -26,6 +26,7 @@ PUBLIC_HOSTS = frozenset(
         "github.com",
         "lychee.cli.rs",
         "pypi.org",
+        "registry.color.org",
         "www.conventionalcommits.org",
         "www.gnu.org",
         "www.saxonica.com",

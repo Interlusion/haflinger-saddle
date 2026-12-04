@@ -1,0 +1,178 @@
+"""The ZUGFeRD PDF of a sales invoice (REQ-002-PRS-F004 to REQ-002-PRS-F006).
+
+ERPNext prints a copy of the invoice, as printing changes the document it prints, with its
+default print format, named as the desk names it, its letter head, and in the language the desk
+prints it in: the invoice's, else the format's, else the user's. Ghostscript converts the print
+to PDF/A-3b in a folder of its own, which holds only the print and the files the app
+ships in `pdfa/`: the PDF/A output intent and the ICC's sRGB colour profile. It runs with its
+SAFER mode on, may read no file but those named to it and the profile, and is stopped after
+`GHOSTSCRIPT_LIMIT` seconds or the time left, whichever is less. Haflinger's `embed` then embeds
+the written CII, and refuses a PDF that doesn't declare PDF/A. Where a step fails, the PDF is
+larger than the site lets a file be, or it is finished after the time limit, `NoZugferdPdfError`
+names the step and its cause, and the XML stays the e-invoice (REQ-002-PRS-F005).
+"""
+
+import os
+import shutil
+import signal
+import subprocess
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+import frappe
+from frappe import _
+from frappe.core.api.file import get_max_file_size
+from frappe.model.document import Document
+from frappe.translate import print_language
+from frappe.utils import strip_html
+from haflinger import InvoiceWriteError
+from haflinger.pdf import embed
+
+# The program, as found on the PATH.
+GHOSTSCRIPT = "gs"
+# Seconds Ghostscript may take at most (REQ-002-PRS-F006).
+GHOSTSCRIPT_LIMIT = 30.0
+_FILES = Path(__file__).parent / "pdfa"
+_DEFINITION, _PROFILE = "pdfa.ps", "sRGB2014.icc"
+_PRINTED, _CONVERTED = "printed.pdf", "pdfa.pdf"
+
+
+class NoZugferdPdfError(Exception):
+    """The ZUGFeRD PDF can't be made: the step that failed, and its cause."""
+
+    def __init__(self, step: str, cause: str) -> None:
+        super().__init__(f"{step}: {cause}")
+        self.step = step
+        self.cause = cause
+
+
+def zugferd_pdf(doc: Document, cii: bytes, remaining: Callable[[], float]) -> bytes:
+    """The ZUGFeRD PDF of the sales invoice, holding `cii`; `remaining` gives the seconds left
+    of the time limit."""
+    program = shutil.which(GHOSTSCRIPT)
+    if program is None:
+        raise NoZugferdPdfError(_("Ghostscript"), _("it isn't installed"))
+    printed = _print(doc)
+    converted = _convert(program, printed, _left(remaining))
+    try:
+        pdf = embed(converted, cii, timeout=_left(remaining))
+    except InvoiceWriteError as error:
+        _left(remaining)  # where the time limit was the cause, it is named
+        raise NoZugferdPdfError(_("embedding the XML (haflinger.pdf.embed)"), str(error)) from None
+    _left(remaining)  # a ZUGFeRD PDF finished after the time limit isn't used
+    if len(pdf) > (limit := get_max_file_size()):
+        raise NoZugferdPdfError(
+            _("keeping the PDF"),
+            _("it has {0} MB, more than the site's file size limit of {1} MB").format(
+                f"{len(pdf) / 2**20:.1f}", f"{limit / 2**20:g}"
+            ),
+        )
+    return pdf
+
+
+def _print(doc: Document) -> bytes:
+    """ERPNext's print of the invoice, as the desk makes it."""
+    print_format = frappe.get_meta(doc.doctype).default_print_format or "Standard"
+    language = doc.get("language") or (
+        print_format != "Standard"
+        and frappe.db.get_value("Print Format", print_format, "default_print_language")
+    )
+    shown = len(frappe.local.message_log)
+    try:
+        with print_language(language or None):
+            return frappe.get_print(
+                doc.doctype,
+                doc.name,
+                print_format=print_format,
+                # A copy: printing changes the document, and marks it so that it isn't saved.
+                doc=frappe.get_doc(doc.as_dict()),
+                as_pdf=True,
+            )
+    except Exception as error:  # noqa: BLE001 - a print format may raise anything
+        del frappe.local.message_log[shown:]  # shown here, with the step
+        raise NoZugferdPdfError(_("printing the invoice"), _cause(error)) from None
+
+
+def _cause(error: Exception) -> str:
+    """The error's text, without HTML; its kind where it has none."""
+    return " ".join(strip_html(str(error)).split()) or type(error).__name__
+
+
+def _left(remaining: Callable[[], float]) -> float:
+    left = remaining()
+    if left <= 0:
+        raise _time_limit()
+    return left
+
+
+def _time_limit() -> NoZugferdPdfError:
+    return NoZugferdPdfError(
+        _("the time limit"), _("making the e-invoice reached it before the ZUGFeRD PDF")
+    )
+
+
+def _convert(program: str, printed: bytes, left: float) -> bytes:
+    """The print as PDF/A-3b, by Ghostscript."""
+    try:
+        return _run(program, printed, left)
+    except OSError as error:  # the folder, its files, or the program
+        raise NoZugferdPdfError(_("Ghostscript"), str(error)) from None
+
+
+def _run(program: str, printed: bytes, left: float) -> bytes:
+    limit = min(GHOSTSCRIPT_LIMIT, left)
+    with tempfile.TemporaryDirectory(prefix="haflinger-saddle-") as folder:
+        work = Path(folder)
+        (work / _PRINTED).write_bytes(printed)
+        for name in (_DEFINITION, _PROFILE):
+            shutil.copyfile(_FILES / name, work / name)
+        command = [
+            program,
+            "-dSAFER",
+            "-dBATCH",
+            "-dNOPAUSE",
+            "-dPDFA=3",
+            "-dPDFACompatibilityPolicy=2",
+            "-sColorConversionStrategy=RGB",
+            "-sDEVICE=pdfwrite",
+            # The profile alone, by the name the output intent opens it with; the files named
+            # here Ghostscript may read anyway.
+            f"--permit-file-read={_PROFILE}",
+            f"-sOutputFile={_CONVERTED}",
+            _DEFINITION,
+            _PRINTED,
+        ]
+        # A session of its own, so that a stop ends whatever it started too.
+        process = subprocess.Popen(  # noqa: S603 - the program found, the app's arguments
+            command,
+            cwd=work,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+        try:
+            output, errors = process.communicate(timeout=limit)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            if limit < GHOSTSCRIPT_LIMIT:  # stopped by the time limit, not its own
+                raise _time_limit() from None
+            raise NoZugferdPdfError(
+                _("Ghostscript"), _("it took longer than {0} s").format(f"{limit:g}")
+            ) from None
+        if process.returncode != 0:
+            # Ghostscript writes its errors to the output, its last words to the error stream;
+            # where no line says error, its last lines.
+            text = (output + errors).decode(errors="replace")
+            lines = [line.strip() for line in text.splitlines() if line.strip()]
+            said = "; ".join([line for line in lines if "error" in line.lower()] or lines[-3:])
+            raise NoZugferdPdfError(
+                _("Ghostscript"),
+                _("it ended with exit status {0}: {1}").format(process.returncode, said[-500:]),
+            )
+        output = work / _CONVERTED
+        if not output.is_file():
+            raise NoZugferdPdfError(_("Ghostscript"), _("it wrote no PDF"))
+        return output.read_bytes()

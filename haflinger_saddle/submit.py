@@ -11,9 +11,11 @@ German check has a blocking finding, the submit fails with every refusal and fin
 invoice is submitted, it is mapped again: where a step after this app's, such as a Server Script
 or another app's handler, changed what the e-invoice states, or none ran before the submit, as
 with `ignore_validate`, the e-invoice is made then, and a refusal there relies on the caller's
-rollback. The e-invoice is kept with the invoice (REQ-001-PRS-F005) and the German check's other
-findings are shown. All of it ends within `TIME_LIMIT` seconds: each of Haflinger's calls gets
-the time that remains, and a step that ends past it refuses the submit.
+rollback. For EN 16931 the ZUGFeRD PDF is made then too, from the invoice as it is submitted,
+and where it can't be, the XML stays the e-invoice (REQ-002-PRS-F005). The e-invoice is kept
+with the invoice (REQ-001-PRS-F005) and the German check's other findings are shown. The app's
+work of one submit, before it and after, ends within `TIME_LIMIT` seconds together: each of
+Haflinger's calls gets the time that remains, and a step that ends past it refuses the submit.
 
 A refusal of the mapping names its business term, field and row; a finding its rule, severity
 and text, with the fields the mapping filled its terms from (`term_labels`), also where another
@@ -44,6 +46,7 @@ from haflinger import (
 from haflinger_saddle import gather, invoice_fields, kept
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.sales_invoice import Records, term_labels, to_invoice
+from haflinger_saddle.zugferd import NoZugferdPdfError, zugferd_pdf
 
 # Seconds for making the e-invoice, below the 120 a Frappe bench gives a web request.
 TIME_LIMIT = 60.0
@@ -57,6 +60,8 @@ _PROFILES = ("EN 16931", "XRechnung")
 _BLOCKING = frozenset({"fatal", "error"})
 # The e-invoice made before the submit, until it is kept.
 _MADE = "haflinger_e_invoice"
+# The seconds of the time limit used before the submit.
+_SPENT = "haflinger_e_invoice_seconds"
 
 
 class EInvoiceRefusedError(frappe.ValidationError):
@@ -68,7 +73,7 @@ class Made(NamedTuple):
     fields the terms came from, and the model as the mapping gave it, before other apps'
     functions."""
 
-    content: bytes
+    content: bytes  # the CII
     findings: tuple[Finding, ...]
     labels: dict[str, str]
     mapped: Invoice
@@ -99,40 +104,63 @@ def before_submit(doc: Document, method: str | None = None) -> None:
     """Make the sales invoice's e-invoice, where it gets one, or refuse the submit; the messages
     replace those of the last attempt."""
     doc.flags.pop(_MADE, None)
+    doc.flags.pop(_SPENT, None)
     if not frappe.get_meta(doc.doctype).has_field(invoice_fields.PROFILE):
         return
     frappe.cache.delete_value(ATTEMPT + doc.name)
     profile = _profile(doc)
     if profile is not None:
-        doc.flags[_MADE] = _attempt(doc, profile)
+        started = time.monotonic()
+        doc.flags[_MADE] = _attempt(doc, profile, started + TIME_LIMIT)
+        doc.flags[_SPENT] = time.monotonic() - started
 
 
 def on_submit(doc: Document, method: str | None = None) -> None:
     """Keep the e-invoice made before the submit, made again where the invoice changed since,
-    and show the German VAT check's other findings."""
+    for EN 16931 as the ZUGFeRD PDF where it can be made, and show the German VAT check's other
+    findings."""
     made: Made | None = doc.flags.pop(_MADE, None)
+    deadline = time.monotonic() + TIME_LIMIT - doc.flags.pop(_SPENT, 0.0)
     if not frappe.get_meta(doc.doctype).has_field(invoice_fields.PROFILE):
         return
     profile = _profile(doc)
     if profile is None:
         return
     if made is None or not _unchanged(doc, profile, made):
-        made = _attempt(doc, profile)
-    kept.keep(doc, made.content, f"{doc.name}.xml")
+        made = _attempt(doc, profile, deadline)
+    without_pdf = None
+    if profile == "EN 16931":
+        try:
+            pdf = zugferd_pdf(doc, made.content, lambda: deadline - time.monotonic())
+        except NoZugferdPdfError as error:
+            without_pdf = error
+        else:
+            kept.keep(doc, pdf, f"{doc.name}.pdf")
+    if profile != "EN 16931" or without_pdf is not None:
+        kept.keep(doc, made.content, f"{doc.name}.xml")
+    sections = []
+    if without_pdf is not None:
+        why = _("{0}: {1}").format(without_pdf.step, without_pdf.cause)
+        sections.append(_Section(_("No ZUGFeRD PDF"), [escape_html(why)]))
     if made.findings:
         items = [escape_html(finding_message(f, made.labels)) for f in made.findings]
-        message = _("The e-invoice is made, with these findings.") + _html(
-            [_Section(_("German VAT check"), items)]
+        sections.append(_Section(_("German VAT check"), items))
+    if sections:
+        intro = (
+            _("The e-invoice is the XML, as there is no ZUGFeRD PDF.")
+            if without_pdf is not None
+            else _("The e-invoice is made, with these findings.")
         )
-        frappe.msgprint(message, title=_("E-invoice made, with findings"), indicator="orange")
+        message = intro + _html(sections)
+        frappe.msgprint(message, title=_("E-invoice made, with messages"), indicator="orange")
         # Not where the submit is rolled back after all.
         frappe.db.after_commit.add(lambda: _remember(doc, message, refused=False))
 
 
-def _attempt(doc: Document, profile: str) -> Made:
-    """The e-invoice made, or the submit refused with the messages kept."""
+def _attempt(doc: Document, profile: str, deadline: float) -> Made:
+    """The e-invoice made by the deadline, or the submit refused with the messages kept."""
     try:
-        return _make_e_invoice(doc, profile)
+        return _make_e_invoice(doc, profile, deadline)
     except _RefusedError as refused:
         message = _("The e-invoice can't be made, so the invoice isn't submitted.") + _html(
             refused.sections
@@ -155,10 +183,9 @@ def _records(doc: Document, profile: str) -> Records:
     )
 
 
-def _make_e_invoice(doc: Document, profile: str) -> Made:
-    """The sales invoice's e-invoice in the profile, made and checked; raises `_RefusedError`
-    where that fails."""
-    deadline = time.monotonic() + TIME_LIMIT
+def _make_e_invoice(doc: Document, profile: str, deadline: float) -> Made:
+    """The sales invoice's e-invoice in the profile, made and checked by the deadline; raises
+    `_RefusedError` where that fails."""
     try:
         records = _records(doc, profile)
         mapped = to_invoice(records)
@@ -186,7 +213,7 @@ def _make_e_invoice(doc: Document, profile: str) -> Made:
             _refuse([_Section(_("German VAT check"), [escape_html(str(error))])], deadline)
         if any(finding.flag in _BLOCKING for finding in findings):
             _refuse([_Section(_("German VAT check"), _findings(findings, labels))], deadline)
-    _remaining(deadline)  # the last step, too, ended within the time limit
+    _remaining(deadline)  # the CII, too, was written and checked within the time limit
     return Made(content, findings, labels, mapped)
 
 
