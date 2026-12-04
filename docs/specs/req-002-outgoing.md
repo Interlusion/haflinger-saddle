@@ -113,11 +113,11 @@ The personas are REQ-001's.
 
 #### REQ-002-PRS-F002: Which sales invoices get one
 
-**Description**: The app SHALL make an e-invoice for every sales invoice submitted with the profile EN 16931 or XRechnung, and none for one with None or for an opening invoice ("Is Opening Entry").
+**Description**: The app SHALL make an e-invoice for every sales invoice submitted with the profile EN 16931 or XRechnung, and none for one with None, for an opening invoice ("Is Opening Entry") or for a consolidated invoice ("Is Consolidated").
 
-**Related URS**: REQ-002-URS-F001 | **Rationale**: An opening invoice carries a balance over from an earlier system, where it was invoiced; it goes to nobody.
+**Related URS**: REQ-002-URS-F001 | **Rationale**: An opening invoice carries a balance over from an earlier system, where it was invoiced; a consolidated invoice, which ERPNext's POS closing makes, books the day's POS invoices, which were handed out at the till. Neither goes to anybody.
 
-**Definition of Done**: a sales invoice with None and an opening invoice with EN 16931 are submitted without an e-invoice and without a message about one (`test_which_invoices`, in a bench).
+**Definition of Done**: a sales invoice with None, an opening invoice with EN 16931 and a consolidated invoice with EN 16931 are submitted without an e-invoice and without a message about one (`test_which_invoices`, in a bench).
 
 #### REQ-002-PRS-F003: Made at submit, or no submit
 
@@ -191,7 +191,7 @@ The personas are REQ-001's.
 | BT-25, BT-26 | For a return, the invoice it returns against, and that invoice's posting date |
 | BG-4, BG-5 (seller) | The company's name; the invoice's company tax ID as BT-31 where it is a VAT identifier (REQ-001-PRS-F010), else as BT-32; the company address the invoice names (REQ-001-PRS-F011) |
 | BT-34 | The company's e-mail, with scheme `EM` |
-| BG-6 (seller contact) | The invoice's "Company Contact Person": its full name (BT-41), phone (BT-42) and e-mail (BT-43); where none is set, the full name of the user who submits and the company's phone and e-mail |
+| BG-6 (seller contact) | The invoice's "Company Contact Person": its full name (BT-41), phone (BT-42) and e-mail (BT-43); where none is set, the full name of the user who submits, or the company's name where that is the Administrator, and the company's phone and e-mail |
 | BG-7, BG-8 (buyer) | The invoice's customer name; its tax ID as BT-48 where it is a VAT identifier (REQ-001-PRS-F010); the customer address it names (REQ-001-PRS-F011) |
 | BT-49 | The invoice's contact e-mail, else the customer's e-mail, with scheme `EM` |
 | BT-72, BG-14 | REQ-002-PRS-F008 |
@@ -205,7 +205,7 @@ The personas are REQ-001's.
 
 For a return, which ERPNext stores with negative quantities and amounts, the mapping SHALL reverse the signs of quantities and amounts, and of no rate or price, as a credit note states them positive. A line whose rate is negative, such as a discount entered as a line, SHALL be stated with its price positive and its quantity's sign reversed, its amount as it is, as an item price can't be negative (CEN's `BR-27`). The mapping SHALL stop with a refusal naming them where the lines of one VAT category and rate have different exemption reasons, where ERPNext's total taxes differ from the groups' BT-117 and no group's rate is above zero, and where an advance is in another currency than the invoice and the exchange rate is zero.
 
-**Related URS**: REQ-002-URS-F005 | **Rationale**: The allowances are what ERPNext took off the lines, whether it applies the additional discount to the net or the grand total, so their sum is BT-107 and the totals add up. A company with a tax number and no VAT identifier needs a register number or another seller identifier (CEN's `BR-CO-26`), which another app adds (REQ-002-PRS-F013).
+**Related URS**: REQ-002-URS-F005 | **Rationale**: The allowances are what ERPNext took off the lines, whether it applies the additional discount to the net or the grand total, so their sum is BT-107 and the totals add up. A company with a tax number and no VAT identifier needs a register number or another seller identifier (CEN's `BR-CO-26`), which another app adds (REQ-002-PRS-F013). A scheduled job, such as Auto Repeat's "Submit on Creation" or a subscription, submits as the Administrator, whose name means nothing to the customer; an operator who wants a person named sets the "Company Contact Person", which Auto Repeat copies to each invoice it makes.
 
 **Definition of Done**:
 
@@ -213,7 +213,7 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 - A return of two lines gives a credit note with positive quantities and amounts and its rates unchanged, naming the returned invoice.
 - An additional discount on lines of 19 % and 7 %, once on the net total and once on the grand total, gives one allowance per rate whose sum is BT-107, and totals that add up.
 - A company tax ID `DE 123 456 789` gives BT-31 `DE123456789` and `12/345/67890` BT-32; a customer tax ID `12/345/67890` gives no BT-48.
-- An invoice with a "Company Contact Person" gives that contact as BG-6; one without gives the submitting user.
+- An invoice with a "Company Contact Person" gives that contact as BG-6; one without gives the submitting user, and the company's name where the Administrator submits.
 - An intra-community supply (`K`) without a shipping address gives the customer address as BG-15.
 - An invoice with lines at 19 % whose taxes round one cent away from BT-116 × 19 % gives BT-117 so that BT-110 is ERPNext's total taxes. Where the largest group is exempt, the largest group with a rate takes the cent, and the exempt group's BT-117 stays zero.
 - A line of quantity 1 at −10.00 gives BT-129 −1 and BT-146 10.00, and BT-131 −10.00.
@@ -281,7 +281,7 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 ## Acceptance Criteria
 
-- A sales invoice with EN 16931 or XRechnung is submitted only with its e-invoice made and kept; with None, or as an opening invoice, without one.
+- A sales invoice with EN 16931 or XRechnung is submitted only with its e-invoice made and kept; with None, or as an opening or consolidated invoice, without one.
 - The profile comes from the customer, else from its type and the app's setting, None when installed, also for an invoice that reaches submit with none; it can be changed for one invoice; the app never picks XRechnung itself.
 - A refusal or a blocking finding stops the submit, with the reasons on the invoice; the German VAT check's other findings are shown and don't stop it.
 - The delivery date is the invoice's own field, which the operator sees and can change; a cleared one is shown as missing, not filled in.
@@ -306,4 +306,4 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 ## Open Questions
 
-- Who is the seller's contact (BG-6) of an invoice without a "Company Contact Person" that a scheduled job submits, such as Auto Repeat's "Submit on Creation" or a subscription: the session's user is then the Administrator, whose name would reach the customer. To decide with the submit (REQ-002-PRS-F003).
+None at present.
