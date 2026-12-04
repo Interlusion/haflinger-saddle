@@ -3,6 +3,7 @@ e-invoice profile (REQ-002-PRS-F001), the delivery date (REQ-002-PRS-F008), the 
 (REQ-002-PRS-F009) and the default mode of payment (REQ-002-PRS-F014)."""
 
 from typing import Any
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
@@ -91,6 +92,10 @@ class FieldsTestCase(IntegrationTestCase):
         frappe.set_user("Administrator")
         frappe.db.set_single_value(SETTINGS, DEFAULT_PROFILE, "None")
         fiscal_year(2026)
+        # These invoices hold too little for an e-invoice, which isn't what is tested here.
+        making = patch("haflinger_saddle.submit.on_submit", lambda doc, method=None: None)
+        making.start()
+        self.addCleanup(making.stop)
 
 
 class TestProfile(FieldsTestCase):

@@ -104,6 +104,8 @@ class TestKept(IntegrationTestCase):
         self.addCleanup(frappe.set_user, frappe.session.user)
         # A report asks the request to commit; no test leaves that behind.
         self.addCleanup(frappe.local.flags.pop, "commit", None)
+        # The invoices submitted here hold too little for an e-invoice (REQ-002-PRS-F002).
+        frappe.db.set_single_value("Haflinger Saddle Settings", "default_e_invoice_profile", "None")
 
     # REQ-001-PRS-F005
 
@@ -265,6 +267,40 @@ class TestKept(IntegrationTestCase):
         amendment.docstatus = 0
         amendment.insert()
         self.assertEqual(amendment.get(kept.TABLE), [])
+
+    def test_an_amendment_takes_over_the_other_attachments_but_no_kept_e_invoice(self):
+        for doctype, make in zip(INVOICES, (sales_invoice, purchase_invoice), strict=True):
+            with self.subTest(doctype=doctype):
+                invoice = make()
+                note = frappe.get_doc(
+                    {
+                        "doctype": "File",
+                        "file_name": "note.txt",
+                        "content": b"A note",
+                        "is_private": 1,
+                        "attached_to_doctype": doctype,
+                        "attached_to_name": invoice.name,
+                    }
+                ).insert()
+                invoice.submit()
+                file = kept.keep(invoice, HANDED_OUT, "invoice.xml")
+                invoice.reload()
+                invoice.cancel()
+                # The form's Amend; Frappe's insert copies the attachments of the original.
+                amendment = frappe.copy_doc(invoice)
+                amendment.amended_from = invoice.name
+                amendment.docstatus = 0
+                amendment.insert()
+                attached = frappe.get_all(
+                    "File",
+                    filters={"attached_to_doctype": doctype, "attached_to_name": amendment.name},
+                    pluck="file_url",
+                )
+                self.assertEqual(attached, [note.file_url])
+                # The original's kept e-invoice stays, on disk too, once the deletion commits.
+                frappe.db.after_commit.run()
+                self.assertTrue(frappe.db.exists("File", file.name))
+                self.assertEqual(on_disk(file.name), HANDED_OUT)
 
     def test_the_kept_e_invoice_is_handed_out_as_kept(self):
         invoice = sales_invoice(submit=True)

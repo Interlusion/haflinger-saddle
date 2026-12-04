@@ -122,12 +122,17 @@ def with_app_fields(records: Records) -> Records:
     return {**records, "invoice": invoice}
 
 
-class TestGather(IntegrationTestCase):
+class GatherTestCase(IntegrationTestCase):
+    """The codes, addresses, bank account and items of a complete sales invoice of the company,
+    for a customer in Austria."""
+
     def setUp(self):
         frappe.db.savepoint("gather")
         # A cleanup, unlike tearDown, runs also where setUp fails after this point.
         self.addCleanup(frappe.db.rollback, save_point="gather")
         frappe.set_user("Administrator")
+        # The invoices these tests submit get no e-invoice, unless their customer has a profile.
+        frappe.db.set_single_value("Haflinger Saddle Settings", "default_e_invoice_profile", "None")
         # On, ERPNext adds a row for each account of a line's item tax template, and the German
         # setup's templates name seven accounts at 19 %: ERPNext then charges 133 %.
         frappe.db.set_single_value("Accounts Settings", "add_taxes_from_item_tax_template", 0)
@@ -205,6 +210,8 @@ class TestGather(IntegrationTestCase):
     def gather(self, invoice, profile: str = "EN 16931", default: str | None = "Wire Transfer"):
         return sales_invoice_records(invoice, profile=profile, default_mode_of_payment=default)
 
+
+class TestGather(GatherTestCase):
     def assert_written(self, invoice) -> dict[str, Invoice]:
         """The invoice mapped and written by Haflinger, without a refusal, in both profiles, and
         without a blocking finding of the German VAT check."""
@@ -237,9 +244,25 @@ class TestGather(IntegrationTestCase):
         self.assertEqual(company_address["address"]["city"], "Berlin")
         self.assertEqual(company_address["country_code"], "DE")
         self.assertEqual(customer_address["country_code"], "AT")
-        self.assertEqual(records["submitted_by"], get_fullname("Administrator"))
         self.assertIsNone(records["company_contact"])
         self.assertIsNone(records["returned_invoice"])
+
+    def test_the_user_who_submits(self):
+        invoice = self.sales_invoice()
+        # The Administrator, as whom a scheduled job submits, gives way to the company's name.
+        self.assertIsNone(self.gather(invoice)["submitted_by"])
+        user = frappe.get_doc(
+            {
+                "doctype": "User",
+                "email": "max.mustermann@example.com",
+                "first_name": "Max",
+                "last_name": "Mustermann",
+                "send_welcome_email": 0,
+            }
+        ).insert()
+        frappe.set_user(user.name)
+        self.addCleanup(frappe.set_user, "Administrator")
+        self.assertEqual(self.gather(invoice)["submitted_by"], get_fullname(user.name))
 
     def test_each_lines_codes(self):
         records = self.gather(self.sales_invoice())

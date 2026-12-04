@@ -1,0 +1,400 @@
+"""The e-invoice made at submit: which sales invoices get one (REQ-002-PRS-F002), made and kept,
+or the submit refused with every refusal and finding shown (REQ-002-PRS-F003,
+REQ-001-PRS-F004), the cases the mapping refuses (REQ-002-PRS-F011), the German VAT check only
+for a company in Germany (REQ-001-PRS-F009), the values other apps add (REQ-002-PRS-F013) and
+the time limit (REQ-002-PRS-NF001)."""
+
+import dataclasses
+import hashlib
+import time
+from typing import Any
+from unittest.mock import patch
+
+import frappe
+from erpnext.controllers.sales_and_purchase_return import make_return_doc
+from haflinger import Finding, Identifier, Invoice, Party
+
+from haflinger_saddle import codes, kept
+from haflinger_saddle.invoice_fields import DEFAULT_MODE_OF_PAYMENT, PROFILE, SETTINGS
+from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE
+from haflinger_saddle.tests.test_codes import DOMESTIC, EU_GOODS, EXPORT, ITEM_TAX, SALES, make_list
+from haflinger_saddle.tests.test_gather import (
+    COMPANY,
+    CUSTOMER,
+    DOMESTIC_TAXES,
+    VAT_7,
+    VAT_19,
+    GatherTestCase,
+    address,
+)
+from haflinger_saddle.tests.test_invoice_fields import fiscal_year
+
+LEITWEG_ID = "04011000-12345-67"
+HOOK = "haflinger_saddle_before_write"
+# Made up, as are the court and the company.
+REGISTER_NUMBER = "HRB 00000"
+
+
+# Functions another app lists under the hook (REQ-002-PRS-F013).
+
+
+def _seller(invoice: Invoice) -> Party:
+    if invoice.seller is None:
+        msg = "The invoice has no seller"
+        raise ValueError(msg)
+    return invoice.seller
+
+
+def add_register_number(doc, invoice: Invoice) -> Invoice:
+    seller = dataclasses.replace(
+        _seller(invoice), legal_registration_id=Identifier(value=REGISTER_NUMBER)
+    )
+    return dataclasses.replace(invoice, seller=seller)
+
+
+def state_the_register_court(doc, invoice: Invoice) -> Invoice:
+    """The register number the function before added, with its court; fails without it."""
+    registration = _seller(invoice).legal_registration_id
+    if registration is None:
+        msg = "No register number"
+        raise ValueError(msg)
+    seller = dataclasses.replace(
+        _seller(invoice),
+        additional_legal_information=f"Amtsgericht Musterstadt, {registration.value}",
+    )
+    return dataclasses.replace(invoice, seller=seller)
+
+
+def add_an_unknown_scheme(doc, invoice: Invoice) -> Invoice:
+    seller = dataclasses.replace(
+        _seller(invoice),
+        electronic_address=Identifier(value="rechnung@example.com", scheme="XX"),
+    )
+    return dataclasses.replace(invoice, seller=seller)
+
+
+def fail(doc, invoice: Invoice) -> Invoice:
+    msg = "The register is unreachable"
+    raise RuntimeError(msg)
+
+
+def throw(doc, invoice: Invoice) -> Invoice:
+    frappe.throw("The register is unreachable")
+    return invoice
+
+
+def return_nothing(doc, invoice: Invoice) -> None:
+    pass
+
+
+def _hook(function) -> str:
+    return f"{__name__}.{function.__name__}"
+
+
+class SubmitTestCase(GatherTestCase):
+    def setUp(self):
+        super().setUp()
+        fiscal_year(2026)
+        frappe.db.set_single_value(SETTINGS, DEFAULT_MODE_OF_PAYMENT, "Wire Transfer")
+        frappe.db.set_value("Company", COMPANY, "country", "Germany")
+        self.profile("EN 16931")
+        frappe.clear_messages()
+
+    def profile(self, profile: str, buyer_reference: str | None = None) -> None:
+        """The customer's e-invoice profile and buyer reference, which its invoices take."""
+        frappe.db.set_value(
+            "Customer", CUSTOMER, {PROFILE: profile, BUYER_REFERENCE: buyer_reference}
+        )
+
+    def kept_files(self, invoice) -> list[str]:
+        return frappe.get_all(
+            "File",
+            filters={"attached_to_doctype": "Sales Invoice", "attached_to_name": invoice.name},
+            pluck="name",
+        )
+
+    def kept_e_invoice(self, invoice) -> bytes:
+        """The one e-invoice kept with the invoice, as kept."""
+        invoice.reload()
+        (row,) = invoice.get(kept.TABLE)
+        content = frappe.get_doc("File", row.file).get_content(encodings=())
+        self.assertEqual(hashlib.sha256(content).hexdigest(), row.sha256)
+        return content
+
+    def messages(self) -> str:
+        """The messages shown since the test began."""
+        return "\n".join(str(message.get("message")) for message in frappe.get_message_log())
+
+    def assert_refused(self, invoice, *expected: str) -> str:
+        """The submit fails with a message holding each of `expected`; the invoice stays a draft
+        without an e-invoice. The message."""
+        frappe.db.savepoint("submit")
+        with self.assertRaises(frappe.ValidationError) as refused:
+            invoice.submit()
+        # What Frappe does with the transaction of a request or job that fails.
+        frappe.db.rollback(save_point="submit")
+        message = str(refused.exception)
+        # The app's refusal, not one of ERPNext's own validations.
+        self.assertIn("e-invoice", message)
+        for text in expected:
+            self.assertIn(text, message)
+        self.assertNotIn("Traceback", message)
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 0)
+        self.assertEqual(self.kept_files(invoice), [])
+        return message
+
+
+class TestWhichInvoices(SubmitTestCase):
+    def test_an_invoice_with_none_gets_no_e_invoice(self):
+        self.profile("None")
+        invoice = self.sales_invoice()
+        invoice.submit()
+        self.assertEqual(invoice.get(PROFILE), "None")
+        self.assertEqual(self.kept_files(invoice), [])
+        self.assertNotIn("e-invoice", self.messages().lower())
+
+    def test_an_opening_invoice_gets_no_e_invoice(self):
+        # A balance carried over: against the temporary opening account, as ERPNext requires.
+        opening = frappe.get_all(
+            "Account",
+            filters={"company": COMPANY, "account_type": "Temporary", "is_group": 0},
+            pluck="name",
+        )[0]
+        invoice = self.sales_invoice(
+            is_opening="Yes",
+            items=[
+                {
+                    "item_code": self.services,
+                    "qty": 2,
+                    "rate": 150,
+                    "item_tax_template": VAT_19,
+                    "income_account": opening,
+                }
+            ],
+        )
+        invoice.submit()
+        self.assertEqual(invoice.get(PROFILE), "EN 16931")
+        self.assertEqual(self.kept_files(invoice), [])
+        self.assertNotIn("e-invoice", self.messages().lower())
+
+    def test_a_consolidated_invoice_gets_no_e_invoice(self):
+        # As ERPNext's POS closing makes it, of the POS invoices handed out at the till.
+        # ERPNext takes a consolidated invoice's line amounts as given, so it is made as any.
+        invoice = self.sales_invoice()
+        invoice.is_consolidated = 1
+        invoice.submit()
+        self.assertEqual(invoice.get(PROFILE), "EN 16931")
+        self.assertEqual(self.kept_files(invoice), [])
+        self.assertNotIn("e-invoice", self.messages().lower())
+
+
+class TestSubmit(SubmitTestCase):
+    def test_a_complete_invoice_is_submitted_with_its_e_invoice_kept(self):
+        for profile, buyer_reference in (("EN 16931", None), ("XRechnung", LEITWEG_ID)):
+            with self.subTest(profile=profile):
+                self.profile(profile, buyer_reference)
+                invoice = self.sales_invoice()
+                invoice.submit()
+                self.assertEqual(invoice.docstatus, 1)
+                content = self.kept_e_invoice(invoice)
+                self.assertTrue(content.startswith(b"<?xml"))
+                self.assertIn(f"<ram:ID>{invoice.name}</ram:ID>".encode(), content)  # BT-1
+                (file,) = self.kept_files(invoice)
+                self.assertEqual(
+                    frappe.db.get_value("File", file, "file_name"), f"{invoice.name}.xml"
+                )
+
+    def test_a_blocking_finding_of_the_german_vat_check_refuses_the_submit(self):
+        # More than 250 EUR, to a customer address without a post code.
+        without_post_code = address(
+            "Example Gather AG Lager",
+            ("Customer", CUSTOMER),
+            address_line1="Beispielweg 3",
+            city="Wien",
+            country="Austria",
+        )
+        invoice = self.sales_invoice(customer_address=without_post_code)
+        self.assertGreater(invoice.grand_total, 250)
+        # The rule, its severity and Haflinger's text, apart from the official rules.
+        self.assert_refused(invoice, "German VAT check", "BR-DE-9 (fatal)", "(BT-53)")
+
+    def test_the_german_vat_check_runs_only_for_a_company_in_germany(self):
+        frappe.db.set_value("Company", COMPANY, "country", "Austria")
+        without_post_code = address(
+            "Example Gather AG Lager",
+            ("Customer", CUSTOMER),
+            address_line1="Beispielweg 3",
+            city="Wien",
+            country="Austria",
+        )
+        invoice = self.sales_invoice(customer_address=without_post_code)
+        invoice.submit()
+        self.assertTrue(self.kept_e_invoice(invoice))
+        self.assertNotIn("BR-DE-9", self.messages())
+
+    def test_xrechnung_without_a_buyer_reference_refuses_the_submit(self):
+        self.profile("XRechnung")
+        invoice = self.sales_invoice()
+        self.assertFalse(invoice.get(BUYER_REFERENCE))
+        self.assert_refused(invoice, "Official rules", "BR-DE-15 (fatal)")
+
+    def test_the_german_vat_checks_other_findings_are_shown(self):
+        # More than 250 EUR, its delivery date cleared by the operator.
+        invoice = self.sales_invoice()
+        invoice.set(DELIVERY_DATE, None)
+        invoice.save()
+        invoice.submit()
+        self.assertTrue(self.kept_e_invoice(invoice))
+        self.assertIn("BR-DE-TMP-32 (information)", self.messages())
+
+    def test_a_refusal_of_the_mapping_names_its_field_and_row(self):
+        invoice = self.sales_invoice(
+            items=[
+                {"item_code": self.services, "qty": 1, "rate": 50, "item_tax_template": VAT_19},
+                {"item_code": self.services, "qty": 1, "rate": 50, "uom": "Box"},
+            ]
+        )
+        label = frappe.get_meta("Sales Invoice Item").get_label("uom")
+        self.assert_refused(invoice, "BT-130", label, "row 2", "Box")
+
+
+class TestRefusedCases(SubmitTestCase):
+    def expense_account(self) -> str:
+        return frappe.get_all(
+            "Account",
+            filters={"company": COMPANY, "root_type": "Expense", "is_group": 0},
+            pluck="name",
+            limit=1,
+        )[0]
+
+    def test_each_case_refuses_the_submit_naming_its_field_or_row(self):
+        original = self.sales_invoice(**{PROFILE: "None"})
+        original.submit()
+        # Category O, not subject to VAT, for an export in this test.
+        make_list(
+            codes.VAT_CATEGORIES,
+            "2026-11-16",
+            {
+                "S": [(SALES, DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)],
+                "K": [(SALES, EU_GOODS)],
+                "O": [(SALES, EXPORT)],
+            },
+        )
+        account = self.expense_account()
+        cost_center = frappe.get_cached_value("Company", COMPANY, "cost_center")
+        cases: dict[str, tuple[str, dict[str, Any]]] = {
+            "a debit note": (
+                "Debit Note",
+                {"is_debit_note": 1, "return_against": original.name},
+            ),
+            "a tax row not on the net total": (
+                "Actual",
+                {
+                    "taxes": [
+                        {
+                            "charge_type": "Actual",
+                            "account_head": DOMESTIC_TAXES[0]["account_head"],
+                            "description": "Pauschale",
+                            "tax_amount": 5,
+                        }
+                    ]
+                },
+            ),
+            "a tax included in the rate": (
+                "included",
+                {"taxes": [{**row, "included_in_print_rate": 1} for row in DOMESTIC_TAXES]},
+            ),
+            "a cash or non-trade discount": (
+                "Cash or Non Trade Discount",
+                {
+                    "is_cash_or_non_trade_discount": 1,
+                    "additional_discount_account": account,
+                    "discount_amount": 10,
+                },
+            ),
+            "a write-off": (
+                "Write Off",
+                {
+                    "is_pos": 1,
+                    "payments": [{"mode_of_payment": "Cash", "amount": 260.8}],
+                    "write_off_amount": 1,
+                    "write_off_account": account,
+                    "write_off_cost_center": cost_center,
+                },
+            ),
+            "a negative additional discount": ("Discount", {"discount_amount": -10}),
+            "category O": (
+                "BT-151",
+                {
+                    "taxes_and_charges": EXPORT,
+                    "taxes": [],
+                    "items": [{"item_code": self.services, "qty": 2, "rate": 50}],
+                },
+            ),
+        }
+        for case, (named, values) in cases.items():
+            with self.subTest(case=case):
+                self.assert_refused(self.sales_invoice(**values), named)
+
+
+class TestHook(SubmitTestCase):
+    def test_another_app_adds_a_value(self):
+        with self.patch_hooks({HOOK: [_hook(add_register_number)]}):
+            invoice = self.sales_invoice()
+            invoice.submit()
+        self.assertIn(REGISTER_NUMBER.encode(), self.kept_e_invoice(invoice))  # BT-30
+
+    def test_the_functions_run_in_order_each_seeing_the_one_before(self):
+        hooks = [_hook(add_register_number), _hook(state_the_register_court)]
+        with self.patch_hooks({HOOK: hooks}):
+            invoice = self.sales_invoice()
+            invoice.submit()
+        self.assertIn(
+            f"Amtsgericht Musterstadt, {REGISTER_NUMBER}".encode(),
+            self.kept_e_invoice(invoice),
+        )  # BT-33
+
+    def test_what_another_app_adds_is_checked(self):
+        with self.patch_hooks({HOOK: [_hook(add_an_unknown_scheme)]}):
+            self.assert_refused(self.sales_invoice(), "BR-CL-25")
+
+    def test_a_function_that_raises_refuses_the_submit_with_its_message(self):
+        with self.patch_hooks({HOOK: [_hook(fail)]}):
+            self.assert_refused(self.sales_invoice(), _hook(fail), "The register is unreachable")
+
+    def test_a_message_a_function_shows_itself_is_shown_once(self):
+        with self.patch_hooks({HOOK: [_hook(throw)]}):
+            self.assert_refused(self.sales_invoice(), _hook(throw), "The register is unreachable")
+        self.assertEqual(self.messages().count("The register is unreachable"), 1)
+
+    def test_a_function_that_returns_no_invoice_is_named(self):
+        with self.patch_hooks({HOOK: [_hook(return_nothing)]}):
+            self.assert_refused(self.sales_invoice(), _hook(return_nothing), "None")
+
+
+class TestTimeLimit(SubmitTestCase):
+    def test_past_the_time_limit_the_submit_is_refused_naming_it(self):
+        with patch("haflinger_saddle.submit.TIME_LIMIT", 0.001):
+            self.assert_refused(self.sales_invoice(), "time limit")
+
+    def test_a_check_that_ends_past_the_time_limit_refuses_the_submit(self):
+        # The German VAT check, the last step, returns only after the time left.
+        def slow_check(content: bytes, *, timeout: float) -> tuple[Finding, ...]:
+            time.sleep(timeout + 0.1)
+            return ()
+
+        with (
+            patch("haflinger_saddle.submit.TIME_LIMIT", 2.0),
+            patch("haflinger_saddle.submit.check_german_vat", slow_check),
+        ):
+            self.assert_refused(self.sales_invoice(), "time limit")
+
+
+class TestReturn(SubmitTestCase):
+    def test_a_return_is_submitted_with_its_credit_note_kept(self):
+        invoice = self.sales_invoice()
+        invoice.submit()
+        returned = make_return_doc("Sales Invoice", invoice.name)
+        returned.insert()
+        returned.submit()
+        self.assertIn(b"<ram:TypeCode>381</ram:TypeCode>", self.kept_e_invoice(returned))

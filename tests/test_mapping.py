@@ -429,6 +429,15 @@ def test_without_a_contact_person_the_submitting_user_is_the_sellers_contact() -
     )
 
 
+def test_where_the_administrator_submits_the_companys_name_is_the_sellers_contact() -> None:
+    # As a scheduled job, such as Auto Repeat's, submits: the Frappe layer hands over no user.
+    seller = to_invoice(records(invoice={"company_contact_person": None}, submitted_by=None)).seller
+    assert seller is not None
+    assert seller.contact == Contact(
+        point="Example GmbH", telephone="+49 30 1234567", email="rechnung@example.com"
+    )
+
+
 def test_a_contact_person_without_their_contact_is_refused() -> None:
     with pytest.raises(MappingError) as refused:
         to_invoice(records(company_contact=None))
