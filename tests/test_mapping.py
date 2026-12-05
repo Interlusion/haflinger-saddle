@@ -1281,20 +1281,57 @@ def test_skontos_days_count_from_the_posting_date_to_the_discount_date() -> None
     assert read_skonto(terms) == (Skonto(days=12, percent=Decimal(2)),)
 
 
-def test_skonto_on_one_of_several_rows_names_its_base_amount() -> None:
+def test_skonto_after_an_advance_names_the_grand_total_as_its_base_amount() -> None:
+    # ERPNext takes the percentage of the grand total, also of an invoice paid in part.
+    schedule = [schedule_row(payment_amount=161.8, discount=3.0, discount_date=date(2026, 12, 5))]
+    advances = [{"allocated_amount": 100.0}]
+    terms = to_invoice(
+        records(invoice={"advances": advances, "payment_schedule": schedule})
+    ).payment_terms
+    assert terms == (
+        "Zahlbar innerhalb von 30 Tagen\n#SKONTO#TAGE=7#PROZENT=3.00#BASISBETRAG=261.80#"
+    )
+
+
+def test_skonto_after_a_rounding_names_the_grand_total_as_its_base_amount() -> None:
+    schedule = [schedule_row(payment_amount=262.0, discount=2.0, discount_date=date(2026, 12, 8))]
+    terms = to_invoice(
+        records(invoice={"rounding_adjustment": 0.2, "payment_schedule": schedule})
+    ).payment_terms
+    assert terms == (
+        "Zahlbar innerhalb von 30 Tagen\n#SKONTO#TAGE=10#PROZENT=2.00#BASISBETRAG=261.80#"
+    )
+
+
+def test_no_skonto_where_nothing_is_due() -> None:
+    # ERPNext grants no discount on a row with nothing outstanding.
+    schedule = [schedule_row(payment_amount=0.0, discount=2.0, discount_date=date(2026, 12, 8))]
+    advances = [{"allocated_amount": 261.8}]
+    terms = to_invoice(
+        records(invoice={"advances": advances, "payment_schedule": schedule})
+    ).payment_terms
+    assert terms == "Zahlbar innerhalb von 30 Tagen"
+
+
+def test_skonto_on_a_schedule_of_several_rows_is_refused_naming_the_schedule() -> None:
+    # ERPNext takes the discount of each row still in time, of the grand total; refused before
+    # the row's own discount type.
     schedule = [
         schedule_row(
             description="Hälfte bei Auftrag",
             payment_amount=130.9,
             discount=3.0,
             discount_date=date(2026, 12, 5),
+            discount_type="Amount",
         ),
         schedule_row(description="Rest innerhalb von 30 Tagen", payment_amount=130.9),
     ]
-    terms = to_invoice(records(invoice={"payment_schedule": schedule})).payment_terms
-    assert terms == (
-        "Hälfte bei Auftrag\nRest innerhalb von 30 Tagen\n"
-        "#SKONTO#TAGE=7#PROZENT=3.00#BASISBETRAG=130.90#"
+    with pytest.raises(MappingError, match="a schedule of several rows") as refused:
+        to_invoice(records(invoice={"payment_schedule": schedule}))
+    assert (refused.value.term, refused.value.field, refused.value.row) == (
+        "BT-20",
+        "Payment Schedule",
+        None,
     )
 
 
@@ -1312,13 +1349,10 @@ def test_skonto_on_one_of_several_rows_names_its_base_amount() -> None:
 def test_skonto_that_cant_be_stated_is_refused_naming_its_row(
     changes: dict[str, object], field: str
 ) -> None:
-    schedule = [
-        schedule_row(),
-        schedule_row(**({"discount": 2.0, "discount_date": date(2026, 12, 8)} | changes)),
-    ]
+    schedule = [schedule_row(**({"discount": 2.0, "discount_date": date(2026, 12, 8)} | changes))]
     with pytest.raises(MappingError) as refused:
         to_invoice(records(invoice={"payment_schedule": schedule}))
-    assert (refused.value.term, refused.value.field, refused.value.row) == ("BT-20", field, 2)
+    assert (refused.value.term, refused.value.field, refused.value.row) == ("BT-20", field, 1)
 
 
 def test_an_empty_discount_type_is_called_empty() -> None:
@@ -1327,19 +1361,24 @@ def test_an_empty_discount_type_is_called_empty() -> None:
         to_invoice(records(invoice={"payment_schedule": schedule}))
 
 
-def test_skonto_on_a_payment_amount_of_three_places_is_refused_naming_its_row() -> None:
+def test_skonto_on_a_grand_total_of_three_places_is_refused_naming_it() -> None:
     # A currency of three places, whose base amount XRechnung's form can't state.
-    precisions = PRECISIONS | {"payment_schedule": {"discount": 3, "payment_amount": 3}}
-    schedule = [
-        schedule_row(payment_amount=130.905, discount=2.0, discount_date=date(2026, 12, 8)),
-        schedule_row(payment_amount=130.895),
-    ]
+    precisions = PRECISIONS | {
+        "invoice": PRECISIONS["invoice"] | {"grand_total": 3},
+        "advances": {"allocated_amount": 3},
+    }
+    schedule = [schedule_row(discount=2.0, discount_date=date(2026, 12, 8))]
+    invoice = {
+        "grand_total": 261.805,
+        "advances": [{"allocated_amount": 100.0}],
+        "payment_schedule": schedule,
+    }
     with pytest.raises(MappingError) as refused:
-        to_invoice(records(precisions=precisions, invoice={"payment_schedule": schedule}))
+        to_invoice(records(precisions=precisions, invoice=invoice))
     assert (refused.value.term, refused.value.field, refused.value.row) == (
         "BT-20",
-        "Payment Amount (Payment Schedule)",
-        1,
+        "Grand Total",
+        None,
     )
 
 
