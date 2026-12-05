@@ -157,7 +157,7 @@ The personas are REQ-001's.
 
 **Related URS**: REQ-002-URS-F001
 
-**Definition of Done**: after the customer's address changes, the download of a submitted invoice's e-invoice still gives the bytes kept at submit, and so does the download after the invoice is cancelled (`test_download`, in a bench).
+**Definition of Done**: after the customer's address changes, the download of a submitted invoice's e-invoice still gives the bytes kept at submit, without the e-invoice made again, and so does the download after the invoice is cancelled; a user who may not read the invoice gets nothing (`test_download`, in a bench).
 
 #### REQ-002-PRS-F008: The delivery date
 
@@ -255,11 +255,11 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 #### REQ-002-PRS-F015: The e-mail dialog
 
-**Description**: For a submitted sales invoice with a kept e-invoice, ERPNext's e-mail dialog SHALL have the kept e-invoice selected as an attachment, and the newly printed PDF not selected where the kept e-invoice is a ZUGFeRD PDF; the operator MAY change both.
+**Description**: For a submitted sales invoice with a kept e-invoice, ERPNext's e-mail dialog, other than for a reply, SHALL have the kept e-invoice selected as an attachment, and the newly printed PDF not selected where the kept e-invoice is a ZUGFeRD PDF; the operator MAY change both. The app SHALL check the kept e-invoice as it hands it out (REQ-001-PRS-F007) when the invoice's form loads, select none that is gone, and send it under the name it was kept with.
 
 **Related URS**: REQ-002-URS-F007
 
-**Definition of Done**: opening the e-mail dialog on a submitted invoice with EN 16931 shows its ZUGFeRD PDF selected and the print not selected, and the e-mail sent holds the kept bytes; on an XRechnung invoice, the XML and the print are both selected; on an invoice without an e-invoice, the dialog is as ERPNext has it (`test_email_dialog`, in a bench).
+**Definition of Done**: for a submitted invoice with EN 16931, the form is given its ZUGFeRD PDF for the e-mail dialog to select and the print not to, and the e-mail sent with that selection, also by an Accounts User, holds the kept bytes under the kept name; for an XRechnung invoice, the XML and the print; for an invoice without an e-invoice, a draft and a cancelled one, nothing, so the dialog is as ERPNext has it; a kept e-invoice changed on disk is reported, and one gone is reported and not given; a user who may not read the invoice gets nothing (`TestEmailDialog`, in a bench); the form script asks for the selection as the form loads and makes the dialog select it where the kept e-invoice is among its files, other than for a reply, and only then leaves the print unselected (inspection).
 
 #### REQ-002-PRS-F016: Skonto stated
 
