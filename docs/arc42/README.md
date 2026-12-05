@@ -14,7 +14,7 @@ Haflinger Saddle is a Frappe app that brings e-invoicing into ERPNext, built on 
 | :- | :- | :- |
 | 1 | **Correctness** | An invoice says what the ERPNext document says: no amount, party or date lost, changed or guessed on the way. |
 | 2 | **Easy to install** | It installs like any other app, on one's own server, in Docker or on Frappe Cloud, with nothing else to host ([ADR-001](adr/ADR-001-a-frappe-app.md)). |
-| 3 | **Safety with incoming files** | Incoming invoices come from anyone; they are read only through Haflinger, in a background job, with a size limit. |
+| 3 | **Safety with incoming files** | Incoming invoices come from anyone; they are read only through Haflinger, in a background job, with a size limit, each file in a child process with a time limit, its checks included ([ADR-004](adr/ADR-004-reading-in-a-child-process.md)). |
 
 ### Stakeholders
 
