@@ -86,7 +86,7 @@ PRECISIONS = {
     },
     "items": {"qty": 3, "rate": 2, "amount": 2, "net_amount": 2},
     "taxes": {"rate": 3},
-    "payment_schedule": {"discount": 3, "payment_amount": 2},
+    "payment_schedule": {"discount": 3},
     "payments": {"amount": 2},
     "advances": {"allocated_amount": 2},
 }

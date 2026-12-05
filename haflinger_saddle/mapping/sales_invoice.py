@@ -134,7 +134,6 @@ _SCHEDULE_LABELS = {
     name: f"{label} (Payment Schedule)"
     for name, label in {
         "mode_of_payment": "Mode of Payment",
-        "payment_amount": "Payment Amount",
         "discount_type": "Discount Type",
         "discount": "Discount",
         "discount_date": "Discount Date",
@@ -173,7 +172,7 @@ NUMBER_FIELDS = {
     ),
     "items": ("qty", "rate", "amount", "net_amount"),
     "taxes": ("rate",),
-    "payment_schedule": ("discount", "payment_amount"),
+    "payment_schedule": ("discount",),
     "payments": ("amount",),
     "advances": ("allocated_amount",),
 }
@@ -356,12 +355,12 @@ def _skonto(
     row: Mapping[str, object],
     number: int,
     *,
-    is_return: bool,
     issue_date: date | None,
-    amount_due: Decimal | None,
+    totals: Totals,
 ) -> str | None:
     """The line of BT-20 that states the row's discount for early payment, in XRechnung's form
-    (REQ-002-PRS-F016); none where the row grants none."""
+    (REQ-002-PRS-F016); none where the row grants none. Its base amount is the grand total, of
+    which ERPNext takes the percentage, where that isn't the amount due."""
     precisions = records["precisions"]
     discount = _number(row, "discount", precisions, "payment_schedule", term="BT-20", row=number)
     if discount.is_zero():
@@ -389,44 +388,53 @@ def _skonto(
     days = (until - issue_date).days
     if days < 0:
         raise refuse("discount_date", f"is before the {_LABELS['posting_date']}")
-    payment = _signed(
-        _number(row, "payment_amount", precisions, "payment_schedule", term="BT-20", row=number),
-        is_return,
-    )
     # Haflinger refuses a value it can't write as given; the refusal names the field.
     try:
         line = skonto_terms(Skonto(days=days, percent=discount))
     except InvoiceWriteError as error:
         raise refuse("discount", f"can't be stated: {error}") from None
-    if payment == amount_due:
+    if totals.total_with_vat == totals.amount_due:
         return line
     try:
-        return skonto_terms(Skonto(days=days, percent=discount, base_amount=payment))
+        return skonto_terms(Skonto(days=days, percent=discount, base_amount=totals.total_with_vat))
     except InvoiceWriteError as error:
-        raise refuse("payment_amount", f"can't be stated: {error}") from None
+        label = _LABELS["grand_total"]
+        raise MappingError(
+            f"{label} can't be stated as Skonto's base amount: {error}", term="BT-20", field=label
+        ) from None
 
 
-def _payment_terms(
-    records: Records, *, is_return: bool, issue_date: date | None, amount_due: Decimal | None
-) -> str | None:
-    """BT-20: the descriptions of the payment schedule's terms, one per line, then the lines
-    of its Skonto."""
+def _payment_terms(records: Records, *, issue_date: date | None, totals: Totals) -> str | None:
+    """BT-20: the descriptions of the payment schedule's terms, one per line, then the line of
+    its Skonto; none where nothing is due, as ERPNext then grants none. ERPNext takes the
+    discount of each row still in time, which XRechnung's form can't state, so a discount on a
+    schedule of several rows is refused, before any row's own refusal."""
     rows = list(enumerate(_rows(records["invoice"], "payment_schedule", _PAYMENT_SCHEDULE), 1))
     descriptions = [
         _text(row, "description", term="BT-20", label=_PAYMENT_SCHEDULE, row=number)
         for number, row in rows
     ]
-    skontos = [
-        _skonto(
-            records,
-            row,
-            number,
-            is_return=is_return,
-            issue_date=issue_date,
-            amount_due=amount_due,
+    skontos: list[str | None] = []
+    if totals.amount_due is not None and totals.amount_due > 0:
+        precisions = records["precisions"]
+        granting = any(
+            not _number(
+                row, "discount", precisions, "payment_schedule", term="BT-20", row=number
+            ).is_zero()
+            for number, row in rows
         )
-        for number, row in rows
-    ]
+        if granting and len(rows) > 1:
+            raise MappingError(
+                f"{_PAYMENT_SCHEDULE} grants Skonto on a schedule of several rows, which "
+                "XRechnung can't state as ERPNext takes it: of the grand total for each row "
+                "still in time",
+                term="BT-20",
+                field=_PAYMENT_SCHEDULE,
+            )
+        skontos = [
+            _skonto(records, row, number, issue_date=issue_date, totals=totals)
+            for number, row in rows
+        ]
     return "\n".join(line for line in descriptions + skontos if line is not None) or None
 
 
@@ -1041,9 +1049,7 @@ def to_invoice(records: Records) -> Invoice:
         due_date=_date(invoice, "due_date", term="BT-9"),
         buyer_reference=_text(invoice, BUYER_REFERENCE, term="BT-10"),
         purchase_order_reference=_text(invoice, "po_no", term="BT-13"),
-        payment_terms=_payment_terms(  # BT-20
-            records, is_return=is_return, issue_date=issue_date, amount_due=totals.amount_due
-        ),
+        payment_terms=_payment_terms(records, issue_date=issue_date, totals=totals),  # BT-20
         business_process=_XRECHNUNG_PROCESS if profile == "XRechnung" else None,  # BT-23
         specification_id=specification,  # BT-24
         preceding_invoices=_preceding_invoices(records, is_return),  # BG-3
