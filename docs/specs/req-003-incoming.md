@@ -4,14 +4,14 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-03 |
+| **Date** | 2026-12-05 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
 
 The app receives e-invoices, uploaded by hand or by e-mail, reads them through Haflinger in the background, shows what they say and what is wrong with them, and turns each into a purchase invoice draft that a person reviews and submits. Incoming invoices come from anyone: they are read only through Haflinger, in a background job, with a size limit, and the app never shows them inside ERPNext's pages. Read [REQ-001](req-001-core.md) first.
 
-Out of scope: receiving through Peppol or a provider's interface; scanning for viruses, which the infrastructure does; linking to purchase orders and purchase receipts; linking a credit note to the purchase invoice it corrects; Skonto, which Haflinger reads in XRechnung's form (HAFL-REQ-001-PRS-F008) but the intake doesn't take into the draft yet (Open Questions); rendering the received XML as a readable invoice (HAFL-ITEM-005); answering or rejecting an invoice towards its supplier.
+Out of scope: receiving through Peppol or a provider's interface; scanning for viruses, which the infrastructure does; linking to purchase orders and purchase receipts; linking a credit note to the purchase invoice it corrects; Skonto in a form other than XRechnung's (HAFL-REQ-001-PRS-F008), such as free text in the payment terms (BT-20), which the reviewer reads in the terms the intake shows; rendering the received XML as a readable invoice (HAFL-ITEM-005); answering or rejecting an invoice towards its supplier.
 
 Key constraints: Haflinger reads CII, UBL and ZUGFeRD PDFs (HAFL-REQ-003), in the versions [ADR-002](../arc42/adr/ADR-002-toolchain.md) allows; the app runs in the bench with nothing else to host ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.md)).
 
@@ -345,6 +345,21 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 **Definition of Done**: an e-invoice with a prepaid amount, and one with the means `59`, each show the warning on intake and draft; one with the means `58` and nothing prepaid shows none (`test_paid_warning`, in a bench).
 
+#### REQ-003-PRS-F025: Skonto
+
+**Description**: Where the payment terms (BT-20) state a discount for early payment in XRechnung's form, as Haflinger reads it (HAFL-REQ-001-PRS-F008), the intake and the purchase invoice made from it SHALL show each such discount: its percentage, its base amount where stated, its days and its last day, the invoice date (BT-2) plus the days, where that gives a date. Where each such discount has a last day and no base amount or one equal to the amount due (BT-115), and the amount due equals the grand total (BT-112), the draft, also the amendment of a cancelled one, SHALL show a warning naming BT-20 and the percentage and last day of the discount that ends first, until it is submitted, while it has a payment schedule and no row of it has the discount type "Percentage", that percentage as the discount and that day as the discount date; where no row is due on that day or later, the warning SHALL also say to move a row's due date there. The app SHALL NOT set a discount on the payment schedule itself.
+
+**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext takes a schedule row's discount off a payment made from the invoice by the row's discount date, as a percentage of the grand total. That is the supplier's Skonto only where it applies to the whole amount due and nothing was paid in advance (BT-113) or rounded off; other discounts the reviewer takes at payment, from what the purchase invoice shows. A row holds one discount, so of several the warning names the first. The reviewer sees whether it fits and enters it, as for an invoice entered by hand; the warning keeps a Skonto from being forgotten, also where ERPNext's form makes the schedule anew after a change of dates or payment terms. ERPNext refuses a discount date after the row's due date, which is the posting date where neither BT-9 nor the supplier's payment terms give one. A return, a purchase invoice marked as paid and an opening one have no schedule.
+
+**Definition of Done**:
+
+- An e-invoice dated 2026-11-02, due 2026-12-02, with `#SKONTO#TAGE=10#PROZENT=2.00#` shows 2 %, 10 days and 2026-11-12 on the intake and the draft; the draft's schedule has no discount, and the draft shows the warning naming BT-20, 2 % and 2026-11-12; once the reviewer enters "Percentage", 2 and 2026-11-12 on the row, the warning is gone, and the submitted purchase invoice and its amendment show the Skonto; with `#BASISBETRAG=` the amount due, the same.
+- With the supplier's payment terms template, once the schedule is replaced by the template's rows, as ERPNext's form does on a change of the posting date, the warning is back, unless the template's rows give 2 % and 2026-11-12; where they give 3 %, the warning shows.
+- One dated today, without BT-9, from a supplier without payment terms, shows the warning saying to move the due date.
+- One with `#SKONTO#TAGE=8#PROZENT=3.00#` and `#SKONTO#TAGE=14#PROZENT=2.00#` shows both, and the warning names 3 % and the eighth day.
+- Each of these shows its discounts and no warning: a base amount less than the amount due; an amount paid in advance; a credit note; a draft marked as paid; `TAGE=999999999`, shown without a last day.
+- One without such a line shows no Skonto and no warning, also where the supplier's payment terms give a discount (`test_skonto`, in a bench).
+
 ## PRS — Non-Functional
 
 #### REQ-003-PRS-NF001: Who sees intakes
@@ -364,6 +379,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 - Duplicates make no draft; a known invoice number waits with a warning; a credit note becomes a return naming the invoice it corrects.
 - The draft's taxes come from the templates linked to the e-invoice's VAT categories, or are left empty with the reason.
 - Bank details the supplier hasn't got, an invoice paid or collected already, and totals that differ from the e-invoice's, show as warnings on the draft.
+- A Skonto the e-invoice states in XRechnung's form shows on the intake and the purchase invoice; where ERPNext's payment schedule can hold it, the draft warns until it does.
 - The findings show in three lists; a purchase invoice from an e-invoice with a blocking finding is submitted only after "Findings checked" and with its e-invoice attached, and the app never submits one itself.
 - Only users who may create purchase invoices for the company see its intakes.
 
@@ -376,7 +392,9 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 - Frappe's own links to a file, in a form's sidebar or the file's own form, can show a PDF in the browser's PDF viewer; they send HTML, SVG and XML files as downloads. The app doesn't change them; received files are private, so only users with access reach them.
 - ERPNext spreads the additional discount over the lines in proportion to their amounts, and replaces an item tax template with the item's own where the item or its group has taxes; where the supplier's e-invoice differs, the totals check shows it (REQ-003-PRS-F021).
 - The mail server or the infrastructure scans incoming e-mails for viruses; the install guide recommends it.
+- XRechnung doesn't say from which date Skonto's days count; the app counts them from the invoice date (BT-2), as it does for outgoing invoices (REQ-002).
+- ERPNext books the Skonto of a payment, received or granted, to the company's one "Default Payment Discount Account", without which a payment with a discount can't be saved; charts of accounts such as SKR03 and SKR04 keep the two apart, which ERPNext doesn't. Only with "Book tax loss on early payment discount", off unless set, does ERPNext correct the VAT on the discount (§17 UStG); it then takes the loss on the lines from the total before the additional discount, and the loss on each tax row alike, also on one that deducts, as reverse charge has, so that a payment with a discount from an invoice with an additional discount or such a row can't be submitted (read in ERPNext 16.55.0 on 2026-12-05). The install guide says so and leaves the setting to the accountant.
 
 ## Open Questions
 
-- Should the intake take the Skonto an e-invoice states in XRechnung's form into the draft's payment schedule, as a discount and discount date per row, or leave it in the payment terms' text for the reviewer?
+None at present.
