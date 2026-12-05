@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-04 |
+| **Date** | 2026-12-05 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -200,12 +200,12 @@ The personas are REQ-001's.
 | BT-84, BT-86 | For the means codes `30` and `58`: the IBAN (REQ-001-PRS-F010) of the bank account ERPNext itself proposes for the customer, the customer's "Company Bank Account" where it is the company's and isn't disabled, else the company's default bank account that isn't disabled; and its bank's SWIFT number |
 | BG-25 (lines) | Per line: its row number (BT-126), quantity and unit (BT-129, BT-130), amount and rate, before the additional discount (BT-131, BT-146), item name (BT-153), description as plain text, its HTML tags removed, entities decoded and paragraphs and line breaks kept as line breaks (BT-154), item code (BT-155), VAT category (REQ-001-PRS-F003) and rate (BT-151, BT-152), the rate as the sum of the rates of the invoice's tax rows as they apply to the line, its item tax template's included |
 | BG-20 | Per VAT category and rate whose lines ERPNext's additional discount reduced, one allowance: the sum of those lines' amounts less their net amounts (BT-92), the reason code `95` (BT-98), the lines' category and rate (BT-95, BT-96) |
-| BG-22 | BT-106 the sum of the lines' amounts; BT-107 the sum of the allowances; BT-109 the net total; BT-110 the total taxes; BT-112 the grand total; BT-113 the advances allocated, in the invoice's currency: as stored where the customer's receivable account is in that currency, else divided by the invoice's exchange rate and rounded half up to the grand total's precision; with "Include Payment (POS)", plus the paid amount less the change amount, which ERPNext keeps in the invoice's currency; BT-114 the rounding adjustment; BT-115 as BT-112 less BT-113 plus BT-114. BT-107, BT-113 and BT-114 are left empty where they are zero |
+| BG-22 | BT-106 the sum of the lines' amounts; BT-107 the sum of the allowances; BT-109 the net total; BT-110 the total taxes; BT-112 the grand total; BT-113 the advances allocated, the sum of the allocated amounts of the invoice's advances, in the invoice's currency: as stored where the customer's receivable account is in that currency, else divided by the invoice's exchange rate and rounded half up to the grand total's precision; with "Include Payment (POS)", plus the paid amount less the change amount, which ERPNext keeps in the invoice's currency; BT-114 the rounding adjustment; BT-115 as BT-112 less BT-113 plus BT-114. BT-107, BT-113 and BT-114 are left empty where they are zero |
 | BG-23 | Per VAT category and rate: the sum of the lines' net amounts (BT-116); the rate (BT-119) as on the lines; BT-116 times BT-119 ÷ 100, rounded half up at the currency's precision (BT-117), the group with the largest BT-116 among those whose rate isn't zero taking the difference to ERPNext's total taxes; the exemption reason of REQ-001-PRS-F003 (BT-120, BT-121) |
 
 For a return, which ERPNext stores with negative quantities and amounts, the mapping SHALL reverse the signs of quantities and amounts, and of no rate or price, as a credit note states them positive. A line whose rate is negative, such as a discount entered as a line, SHALL be stated with its price positive and its quantity's sign reversed, its amount as it is, as an item price can't be negative (CEN's `BR-27`). The mapping SHALL stop with a refusal naming them where the lines of one VAT category and rate have different exemption reasons, where ERPNext's total taxes differ from the groups' BT-117 and no group's rate is above zero, and where an advance is in another currency than the invoice and the exchange rate is zero.
 
-**Related URS**: REQ-002-URS-F005 | **Rationale**: The allowances are what ERPNext took off the lines, whether it applies the additional discount to the net or the grand total, so their sum is BT-107 and the totals add up. A company with a tax number and no VAT identifier needs a register number or another seller identifier (CEN's `BR-CO-26`), which another app adds (REQ-002-PRS-F013). A scheduled job, such as Auto Repeat's "Submit on Creation" or a subscription, submits as the Administrator, whose name means nothing to the customer; an operator who wants a person named sets the "Company Contact Person", which Auto Repeat copies to each invoice it makes.
+**Related URS**: REQ-002-URS-F005 | **Rationale**: The allowances are what ERPNext took off the lines, whether it applies the additional discount to the net or the grand total, so their sum is BT-107 and the totals add up. A company with a tax number and no VAT identifier needs a register number or another seller identifier (CEN's `BR-CO-26`), which another app adds (REQ-002-PRS-F013). A scheduled job, such as Auto Repeat's "Submit on Creation" or a subscription, submits as the Administrator, whose name means nothing to the customer; an operator who wants a person named sets the "Company Contact Person", which Auto Repeat copies to each invoice it makes. ERPNext books the allocated amounts of the advances; its "Total Advance" is summed before it allocates them as it validates the invoice, so on an invoice submitted in one step, as through the REST API, it falls short of them.
 
 **Definition of Done**:
 
@@ -218,6 +218,7 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 - An invoice with lines at 19 % whose taxes round one cent away from BT-116 × 19 % gives BT-117 so that BT-110 is ERPNext's total taxes. Where the largest group is exempt, the largest group with a rate takes the cent, and the exempt group's BT-117 stays zero.
 - A line of quantity 1 at −10.00 gives BT-129 −1 and BT-146 10.00, and BT-131 −10.00.
 - An invoice without an additional discount, advance or rounding adjustment gives no BT-107, BT-113 or BT-114.
+- An invoice whose advances allocate 100.00 gives BT-113 100.00, also where its "Total Advance" is 0.00.
 - A line description `<p>Repair &amp; service</p><p>Heater</p>` gives `Repair & service` and `Heater` on two lines.
 - A foreign-currency invoice with an advance gives BT-113 and BT-115 in the invoice's currency; a POS invoice paid in cash with change gives BT-113 the amount paid less the change (`test_mapping`).
 
@@ -235,7 +236,7 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 **Related URS**: REQ-002-URS-F005 | **Rationale**: Haflinger refuses an invalid invoice itself; what the app answers for is that ordinary invoices aren't refused.
 
-**Definition of Done**: one test per kind and profile makes the e-invoice, with no refusal, and `validate` and `check_german_vat` find no blocking finding in it (`test_common_invoices`, in a bench).
+**Definition of Done**: one test per kind makes the e-invoice in both profiles, with no refusal: `write_cii` writes it, which it does only where the official rules find nothing blocking, and `check_german_vat` finds no blocking finding in it (`TestGather`, in a bench).
 
 #### REQ-002-PRS-F013: Values added by other apps
 
