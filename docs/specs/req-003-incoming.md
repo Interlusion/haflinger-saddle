@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-05 |
+| **Date** | 2026-12-06 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -129,11 +129,11 @@ It SHALL show its received files, the e-mail's sender, subject and date where it
 
 #### REQ-003-PRS-F002: No intake stuck
 
-**Description**: The operator SHALL be able to close an intake in any status but Draft made, and a closed intake stays listed. The operator SHALL be able to read again an intake that has no draft, which replaces what was read and found. Deleting an intake's draft SHALL return the intake to Waiting, "draft deleted". An intake whose reading started and neither ended nor failed, as when the worker is stopped for lack of memory, SHALL get Failed, "reading stopped", within 10 minutes of the start, unless an e-invoice was read, which then goes on as REQ-003-PRS-F015 says.
+**Description**: The operator SHALL be able to close an intake in any status but Draft made, and a closed intake stays listed. The operator SHALL be able to read again an intake that has no draft, which replaces what was read and found. While an intake is being read, within the time its job may take, it can be neither closed nor read again. Deleting an intake's draft SHALL return the intake to Waiting, "draft deleted". An intake whose reading started and neither ended nor failed, as when the worker is stopped for lack of memory, SHALL get Failed, "reading stopped", within 15 minutes of the start, unless an e-invoice was read, which then goes on as REQ-003-PRS-F015 says.
 
-**Related URS**: REQ-003-URS-F002 | **Rationale**: Every status has a way out: a reading can fail for a passing cause, and a Haflinger update can read what an older version couldn't.
+**Related URS**: REQ-003-URS-F002 | **Rationale**: Every status has a way out: a reading can fail for a passing cause, and a Haflinger update can read what an older version couldn't. A reading may take its job's 6 minutes (REQ-003-PRS-F005), and Frappe's scheduler looks every 4 minutes by default, so 15 minutes leave room for both.
 
-**Definition of Done**: an intake in Waiting, Failed and Not an e-invoice can each be closed, one in Draft made can't; reading a Failed intake again with the cause removed reaches Draft made; deleting a draft gives Waiting, "draft deleted", and "Create draft" makes a new one; an intake marked as reading 11 minutes ago with no job running gets Failed, "reading stopped" (`test_intake_lifecycle`, in a bench).
+**Definition of Done**: an intake in Waiting, Failed and Not an e-invoice can each be closed, one in Draft made can't; reading a Failed intake again with the cause removed reaches Draft made; deleting a draft gives Waiting, "draft deleted", and "Create draft" makes a new one; an intake in Received can be closed and read again, but not while it is being read; an intake marked as reading 16 minutes ago with no job running gets Failed, "reading stopped", and one marked a minute ago stays as it is (`test_intake_lifecycle`, in a bench).
 
 #### REQ-003-PRS-F003: Upload
 
