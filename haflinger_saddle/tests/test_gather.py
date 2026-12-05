@@ -2,8 +2,8 @@
 the codes only ERPNext can look up (REQ-001-PRS-F002, REQ-001-PRS-F003), the mode of payment
 (REQ-002-PRS-F014), the bank account and the precision of each number field
 (REQ-001-PRS-NF001). Each kind of invoice is made through ERPNext, mapped and written by
-Haflinger in both profiles, and passes Haflinger's German VAT check without a blocking
-finding."""
+Haflinger in both profiles, and passes Haflinger's German VAT check without a blocking finding
+(REQ-002-PRS-F012)."""
 
 from typing import Any
 
@@ -38,7 +38,7 @@ COMPANY = "Example GmbH"
 CUSTOMER = "Example Gather AG"
 # The item tax templates of the German setup, which hold the rates; the invoice's template holds
 # rows of 0 %, as the form fetches them.
-VAT_19, VAT_7 = "19% - EX", "7% - EX"
+VAT_19, VAT_7, VAT_EXEMPT = "19% - EX", "7% - EX", "0 % - EX"
 DOMESTIC_TAXES = [
     {
         "charge_type": "On Net Total",
@@ -388,6 +388,34 @@ class TestGather(GatherTestCase):
             {(19, "19.00"), (7, "2.10")},
         )
 
+    def test_an_invoice_of_two_categories(self):
+        # Lines at 19 % and lines exempt, with their exemption reason.
+        make_list(
+            codes.VAT_CATEGORIES,
+            "2026-11-16",
+            {
+                "S": [(SALES, DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)],
+                "K": [(SALES, EU_GOODS)],
+                "E": [(ITEM_TAX, VAT_EXEMPT)],
+            },
+        )
+        make_list(
+            codes.EXEMPTION_REASONS,
+            "2026-11-16",
+            {"VATEX-EU-IC": [(SALES, EU_GOODS)], "VATEX-EU-132-1I": [(ITEM_TAX, VAT_EXEMPT)]},
+        )
+        invoice = self.sales_invoice(
+            items=[
+                {"item_code": self.services, "qty": 2, "rate": 50, "item_tax_template": VAT_19},
+                {"item_code": self.services, "qty": 1, "rate": 30, "item_tax_template": VAT_EXEMPT},
+            ]
+        )
+        mapped = self.assert_written(invoice)["EN 16931"]
+        self.assertEqual(
+            {(group.category_code, str(group.tax_amount)) for group in mapped.vat_breakdown},
+            {("S", "19.00"), ("E", "0.00")},
+        )
+
     def test_an_additional_discount(self):
         # 10 % of the grand total takes as much off the lines' net amounts as 10 % of the net.
         for apply_on in ("Net Total", "Grand Total"):
@@ -482,6 +510,33 @@ class TestGather(GatherTestCase):
         )
         mapped = self.assert_written(invoice)["XRechnung"]
         self.assertEqual([skonto.days for skonto in read_skonto(mapped.payment_terms)], [10])
+
+    def test_an_advance(self):
+        # Received from the customer before the invoice, into the company's bank account.
+        bank = frappe.db.get_value("Bank Account", self.bank_account, "account")
+        advance = insert(
+            {
+                "doctype": "Payment Entry",
+                "payment_type": "Receive",
+                "company": COMPANY,
+                "party_type": "Customer",
+                "party": CUSTOMER,
+                "paid_to": bank,
+                "paid_amount": 100,
+                "received_amount": 100,
+                "reference_no": "Example advance",
+                "reference_date": frappe.utils.today(),
+            }
+        )
+        advance.submit()
+        # Inserted as submitted, as through the REST API: ERPNext allocates the advance after it
+        # has summed its "Total Advance", and books what it allocated.
+        invoice = self.sales_invoice(allocate_advances_automatically=1, docstatus=1)
+        invoice.reload()
+        self.assertEqual(invoice.outstanding_amount, 161.8)
+        totals = self.assert_written(invoice)["EN 16931"].totals
+        self.assertIsNotNone(totals)
+        self.assertEqual((str(totals.prepaid_amount), str(totals.amount_due)), ("100.00", "161.80"))
 
     def test_a_pos_invoice(self):
         invoice = self.sales_invoice(

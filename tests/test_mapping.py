@@ -78,7 +78,6 @@ PRECISIONS = {
         "base_total_taxes_and_charges": 2,
         "grand_total": 2,
         "rounding_adjustment": 2,
-        "total_advance": 2,
         "paid_amount": 2,
         "change_amount": 2,
         "conversion_rate": 9,
@@ -89,6 +88,7 @@ PRECISIONS = {
     "taxes": {"rate": 3},
     "payment_schedule": {"discount": 3, "payment_amount": 2},
     "payments": {"amount": 2},
+    "advances": {"allocated_amount": 2},
 }
 # A made-up IBAN with right check digits, and a made-up BIC.
 IBAN = "DE79 0000 0000 1234 5678 90"
@@ -971,7 +971,9 @@ def test_a_rounding_adjustment_is_added_to_the_amount_due() -> None:
 
 
 def test_an_advance_is_paid_already() -> None:
-    totals = to_invoice(records(invoice={"total_advance": 100.0})).totals
+    # As allocated; ERPNext's "Total Advance" lags behind on an invoice submitted in one step.
+    advances = [{"allocated_amount": 60.0}, {"allocated_amount": 40.0}]
+    totals = to_invoice(records(invoice={"advances": advances, "total_advance": 0.0})).totals
     assert totals is not None
     assert str(totals.prepaid_amount) == "100.00"  # BT-113
     assert str(totals.amount_due) == "161.80"  # BT-115
@@ -996,7 +998,7 @@ def test_a_foreign_currency_invoice_states_its_vat_in_the_companys_currency_too(
                 "base_total_taxes_and_charges": 37.62,
                 # The receivable account is in euros, and so is the advance: 90 EUR, 100 USD.
                 "party_account_currency": "EUR",
-                "total_advance": 90.0,
+                "advances": [{"allocated_amount": 90.0}],
             }
         )
     )
@@ -1017,7 +1019,7 @@ def test_an_advance_in_another_currency_without_an_exchange_rate_is_refused() ->
                     "currency": "USD",
                     "conversion_rate": 0.0,
                     "party_account_currency": "EUR",
-                    "total_advance": 90.0,
+                    "advances": [{"allocated_amount": 90.0}],
                 }
             )
         )
