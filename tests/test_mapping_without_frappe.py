@@ -1,17 +1,20 @@
-"""The mapping imports nothing of Frappe or ERPNext (ADR-002), checked where they are importable,
-as in a bench: stand-ins on the import path that leave a mark when imported."""
+"""The mapping imports nothing of Frappe or ERPNext (ADR-002), nor does the reading of received
+files and its child process (ADR-004), checked where they are importable, as in a bench:
+stand-ins on the import path that leave a mark when imported."""
 
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-# Imports every module of the mapping in a fresh interpreter.
+# Imports every module of the mapping, and the reading's, in a fresh interpreter.
 USE = """
 import importlib, pkgutil, sys
 import haflinger_saddle.mapping as mapping
 for module in pkgutil.walk_packages(mapping.__path__, "haflinger_saddle.mapping."):
     importlib.import_module(module.name)
+importlib.import_module("haflinger_saddle.reading")
+importlib.import_module("haflinger_saddle.reading_child")
 print(sorted({name.split(".")[0] for name in sys.modules} & {"frappe", "erpnext"}))
 """
 

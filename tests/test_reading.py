@@ -1,0 +1,142 @@
+"""Received files read through Haflinger in a child process (REQ-003-PRS-F005, REQ-003-PRS-F008,
+ADR-004), and what is an XML file or a PDF (REQ-003, Terms)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from haflinger_saddle import reading
+from haflinger_saddle.tests.received_files import plain_pdf, ubl_invoice
+
+
+@pytest.mark.parametrize(
+    ("content", "kind"),
+    [
+        (b'<?xml version="1.0"?><Invoice/>', "xml"),
+        (b"\xef\xbb\xbf \r\n\t<Invoice/>", "xml"),
+        (b"\xff\xfe" + '<?xml version="1.0" encoding="UTF-16"?><a/>'.encode("utf-16-le"), "xml"),
+        (b"\xfe\xff" + "<a/>".encode("utf-16-be"), "xml"),
+        (b"<rsm:CrossIndustryInvoice/>", "xml"),
+        (b"<html><body/></html>", None),
+        (b"  <HTML>", None),
+        (b"<!DOCTYPE html>", None),
+        (b"< a/>", None),
+        (b"%PDF-1.7\n", "pdf"),
+        (b"\x00" * 1000 + b"%PDF-1.4", "pdf"),
+        (b"\x00" * 1020 + b"%PDF-1.4", None),
+        (b"PK\x03\x04", None),
+        (b"", None),
+    ],
+)
+def test_an_xml_file_or_a_pdf_is_told_by_its_content(content: bytes, kind: str | None) -> None:
+    assert reading.kind(content) == kind
+
+
+def test_an_xml_invoice_is_read_with_its_findings() -> None:
+    read = reading.read_file(ubl_invoice(dropped=True), timeout=60)
+    assert read.values["number"] == "UBL-2026-001"
+    assert read.values["totals"]["amount_due"] == "357.00"
+    listed = [(finding["list"], finding["rule"]) for finding in read.findings]
+    assert ("Reading", "HAFL-DROPPED") in listed
+    assert ("German VAT check", "BR-DE-TMP-32") in listed
+    (dropped,) = [finding for finding in read.findings if finding["list"] == "Reading"]
+    assert (dropped["flag"], dropped["terms"]) == ("warning", ["BT-20"])
+
+
+def test_the_german_check_runs_for_a_seller_in_germany_only() -> None:
+    french = ubl_invoice().replace(
+        b"<cbc:IdentificationCode>DE</cbc:IdentificationCode>",
+        b"<cbc:IdentificationCode>FR</cbc:IdentificationCode>",
+        1,
+    )
+    read = reading.read_file(french, timeout=60)
+    assert {finding["list"] for finding in read.findings} <= {"Reading", "Official rules"}
+
+
+def test_checks_out_of_time_give_no_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reading, "CHECK_TIME_LIMIT", 0.001)
+    read = reading.read_file(ubl_invoice(), timeout=60)
+    verdicts = {finding["list"]: finding["flag"] for finding in read.findings}
+    assert verdicts == {"Official rules": "no verdict", "German VAT check": "no verdict"}
+
+
+def test_a_pdf_is_read_from_the_xml_it_holds() -> None:
+    pdf = plain_pdf(attachment=("factur-x.xml", ubl_invoice(dropped=True)))
+    read = reading.read_file(pdf, timeout=60)
+    assert read.values["number"] == "UBL-2026-001"
+    assert ("Reading", "HAFL-DROPPED") in [(f["list"], f["rule"]) for f in read.findings]
+
+
+def test_a_pdf_whose_invoice_is_refused_says_so() -> None:
+    pdf = plain_pdf(attachment=("factur-x.xml", b"<Rechnung/>"))
+    with pytest.raises(reading.Refused, match=r"^the PDF's embedded invoice: "):
+        reading.read_file(pdf, timeout=60)
+
+
+def test_an_xml_file_haflinger_refuses_gives_its_reason() -> None:
+    with pytest.raises(reading.Refused, match=r"."):
+        reading.read_file(b"<Rechnung/>", timeout=60)
+
+
+def test_a_pdf_without_an_e_invoice_is_none() -> None:
+    with pytest.raises(reading.NotAnEInvoice, match=r"."):
+        reading.read_file(plain_pdf(), timeout=60)
+
+
+def test_a_reading_over_its_time_is_ended() -> None:
+    with pytest.raises(reading.OutOfTime):
+        reading.read_file(ubl_invoice(), timeout=0.001)
+
+
+def test_a_child_that_dies_stops_the_reading_with_its_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(reading, "CHILD", "haflinger_saddle.no_such_module")
+    with pytest.raises(reading.Stopped, match=r"exit code 1: .*no_such_module"):
+        reading.read_file(ubl_invoice(), timeout=60)
+
+
+def test_the_child_ignores_modules_in_the_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "json.py").write_text("raise SystemExit(3)\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert reading.read_file(ubl_invoice(), timeout=60).values["number"] == "UBL-2026-001"
+
+
+def test_what_was_read_is_plain_data_for_the_intake() -> None:
+    data = reading.read_file(ubl_invoice(period=True, prepaid="100.00"), timeout=60).values
+    assert data["number"] == "UBL-2026-001"
+    assert data["issue_date"] == "2026-11-02"
+    assert data["payment_terms"] == "Zahlbar innerhalb von 30 Tagen"
+    assert data["invoicing_period"] == {"start": "2026-10-01", "end": "2026-10-31"}
+    assert data["totals"]["prepaid_amount"] == "100.00"
+    assert data["seller"]["name"] == "Example Lieferant GmbH"
+    assert data["lines"][0]["quantity"] == "3"
+    # Missing terms and empty groups are left out.
+    assert "buyer_reference" in data
+    assert "payee" not in data
+    assert "notes" not in data
+
+
+def test_what_was_read_is_kept_where_the_time_ends_during_a_check() -> None:
+    read_line = {
+        "outcome": "read",
+        "values": {"number": "R-1"},
+        "findings": [],
+        "checks": ["Official rules", "German VAT check"],
+    }
+    rules = {"findings": [{"list": "Official rules", "flag": "warning", "rule": "BR-1"}]}
+    stdout = json.dumps(read_line).encode() + b"\n" + json.dumps(rules).encode() + b'\n{"find'
+    read = reading.outcome(stdout, ended=True, error="")
+    assert read.values == {"number": "R-1"}
+    assert [(f["list"], f["flag"]) for f in read.findings] == [
+        ("Official rules", "warning"),
+        ("German VAT check", "no verdict"),
+    ]
+
+
+def test_a_child_ended_before_it_read_anything_is_out_of_time() -> None:
+    with pytest.raises(reading.OutOfTime):
+        reading.outcome(b'{"outc', ended=True, error="")
