@@ -65,12 +65,12 @@ ignore = ["TRY003"]
 typing-modules = ["frappe.types.DF"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
-"frappe".msg = "The mapping imports nothing of Frappe (ADR-002)."
-"erpnext".msg = "The mapping imports nothing of ERPNext (ADR-002)."
+"frappe".msg = "The mapping and the reading import nothing of Frappe (ADR-002, ADR-004)."
+"erpnext".msg = "The mapping and the reading import nothing of ERPNext (ADR-002, ADR-004)."
 
 [tool.ruff.lint.per-file-ignores]
-# Only the mapping is kept free of Frappe and ERPNext.
-"!haflinger_saddle/mapping/**" = ["TID251"]
+# Only the mapping and the reading of received files are kept free of Frappe and ERPNext.
+"!haflinger_saddle/{mapping/**,reading.py,reading_child.py}" = ["TID251"]
 "tests/**" = ["S101"]
 # The Frappe layer's tests are unittest classes, run by Frappe's runner.
 "haflinger_saddle/**/test_*.py" = ["PT"]

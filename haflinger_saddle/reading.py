@@ -1,0 +1,149 @@
+"""Received files read through Haflinger, each in a child process with a time limit (ADR-004):
+what is an XML file or a PDF (REQ-003, Terms), and the reading within 20 MB and 2 minutes, its
+official rules and German VAT check within 45 seconds each (REQ-003-PRS-F007,
+REQ-003-PRS-F008), which `haflinger_saddle.reading_child` does. Imports nothing of Frappe and
+nothing of Haflinger; the intake's job calls it (`haflinger_saddle.intake`).
+"""
+
+import contextlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+from dataclasses import dataclass
+from typing import Any, Literal
+
+# The largest XML file or PDF passed to Haflinger (REQ-003-PRS-F007): 20 MB, as Frappe counts.
+MAX_SIZE = 20 * 1_048_576
+# The time for reading one file, its rules and check included, and for each of those
+# (REQ-003-PRS-F008), in seconds.
+FILE_TIME_LIMIT = 120.0
+CHECK_TIME_LIMIT = 45.0
+# The module the child runs.
+CHILD = "haflinger_saddle.reading_child"
+
+type Kind = Literal["xml", "pdf"]
+
+_BOMS = (
+    (b"\xef\xbb\xbf", "utf-8"),
+    (b"\xff\xfe", "utf-16-le"),
+    (b"\xfe\xff", "utf-16-be"),
+)
+# The start of an XML document, after white space: a declaration, or a tag that isn't HTML's.
+_XML_START = re.compile(r"[ \t\r\n]*(<\?xml|<[A-Za-z])")
+_HTML = re.compile(r"[ \t\r\n]*<html", re.IGNORECASE)
+# How much of a stopped child's error output is kept.
+_STDERR_KEPT = 4000
+
+
+class Refused(Exception):  # noqa: N818 - Haflinger's verdict on the file
+    """An XML file, or the XML a PDF holds, that Haflinger refuses, with its reason."""
+
+
+class NotAnEInvoice(Exception):  # noqa: N818 - what the PDF is, not an error of the reading
+    """A PDF that holds no e-invoice, with Haflinger's reason."""
+
+
+class OutOfTime(Exception):  # noqa: N818 - the reading's outcome
+    """The reading didn't end within its time."""
+
+
+class Stopped(Exception):  # noqa: N818 - the reading's outcome
+    """The child ended without a result, as when it crashed or the system ended it; with its
+    exit code and the end of its error output."""
+
+
+@dataclass(frozen=True)
+class Read:
+    """An e-invoice read: its terms as `values`, as JSON's data with the model's names, and the
+    findings of reading, of the official rules and of the German VAT check, each with its `list`,
+    `flag`, `rule`, `text`, `terms` and `location`."""
+
+    values: dict[str, Any]
+    findings: tuple[dict[str, Any], ...]
+
+
+def kind(content: bytes) -> Kind | None:
+    """`"xml"` for an XML file, `"pdf"` for a PDF, as REQ-003's Terms tell them by their content;
+    `None` for any other file."""
+    head = content[:1024]
+    text = head.decode("latin-1")
+    for bom, encoding in _BOMS:
+        if head.startswith(bom):
+            text = head[len(bom) :].decode(encoding, errors="replace")
+            break
+    if _XML_START.match(text) and not _HTML.match(text):
+        return "xml"
+    if b"%PDF-" in head:
+        return "pdf"
+    return None
+
+
+def read_file(content: bytes, *, timeout: float) -> Read:
+    """The e-invoice an XML file or a PDF holds, with its findings, read in a child process in a
+    process group of its own, which is ended after `timeout` seconds with all it started. Where
+    that happens during a check, what was read is kept and each check not done gives "no
+    verdict" (REQ-003-PRS-F008). Raises `Refused`, `NotAnEInvoice`, `OutOfTime` and
+    `Stopped`."""
+    if (file_kind := kind(content)) is None:
+        raise NotAnEInvoice("neither an XML file nor a PDF")
+    timeout = max(timeout, 0.0)
+    command = [sys.executable, "-I", "-m", CHILD, file_kind, str(MAX_SIZE)]
+    command += [str(timeout), str(CHECK_TIME_LIMIT)]
+    child = subprocess.Popen(  # noqa: S603 - the app's own module, run by the same Python
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = child.communicate(content, timeout=timeout)
+        ended = False
+    except subprocess.TimeoutExpired:
+        # Before the child is waited for, its process ID, and so its group's, stays its own.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(child.pid, signal.SIGKILL)
+        stdout, stderr = child.communicate()
+        ended = True
+    error = stderr.decode(errors="replace")[-_STDERR_KEPT:]
+    if not ended and child.returncode != 0:
+        raise Stopped(f"exit code {child.returncode}: {error}")
+    return outcome(stdout, ended=ended, error=error)
+
+
+def outcome(stdout: bytes, *, ended: bool, error: str) -> Read:
+    """What the child's lines say; a line it was writing as it was ended is left out."""
+    lines = []
+    for line in stdout.splitlines():
+        try:
+            lines.append(json.loads(line))
+        except ValueError:
+            break
+    if not lines:
+        if ended:
+            raise OutOfTime
+        raise Stopped(f"no result; {error}")
+    try:
+        first, *checks = lines
+        match first["outcome"]:
+            case "read":
+                findings = list(first["findings"])
+                for line in checks:
+                    findings += line["findings"]
+                done = {finding["list"] for line in checks for finding in line["findings"]}
+                findings += [
+                    {"list": listed, "flag": "no verdict", "text": "the time limit ended it"}
+                    for listed in first["checks"]
+                    if listed not in done
+                ]
+                return Read(dict(first["values"]), tuple(findings))
+            case "no e-invoice":
+                raise NotAnEInvoice(str(first["reason"]))
+            case "refused":
+                raise Refused(str(first["reason"]))
+    except (KeyError, TypeError) as wrong:
+        raise Stopped(f"no result: {wrong!r}; {error}") from None
+    raise Stopped(f"no result: {first!r}")
