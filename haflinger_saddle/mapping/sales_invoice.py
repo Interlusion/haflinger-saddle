@@ -101,7 +101,6 @@ _LABELS = {
     "base_total_taxes_and_charges": "Total Taxes and Charges (Company Currency)",
     "grand_total": "Grand Total",
     "rounding_adjustment": "Rounding Adjustment",
-    "total_advance": "Total Advance",
     "is_pos": "Include Payment (POS)",
     "paid_amount": "Paid Amount",
     "change_amount": "Change Amount",
@@ -145,14 +144,17 @@ _PAYMENT_LABELS = {
     "mode_of_payment": "Mode of Payment (Sales Invoice Payment)",
     "amount": "Amount (Sales Invoice Payment)",
 }
+_ADVANCE_LABELS = {"allocated_amount": "Allocated amount (Sales Invoice Advance)"}
 _TABLE_LABELS = {
     "invoice": _LABELS,
     "items": _ITEM_LABELS,
     "taxes": _TAX_LABELS,
     "payment_schedule": _SCHEDULE_LABELS,
     "payments": _PAYMENT_LABELS,
+    "advances": _ADVANCE_LABELS,
 }
 _ITEMS, _TAXES, _PAYMENTS = "Items", "Sales Taxes and Charges", "Sales Invoice Payment"
+_ADVANCES = "Sales Invoice Advance"
 # The app's setting the mode of payment comes from where the invoice names none.
 DEFAULT_MODE_OF_PAYMENT = "Default mode of payment (Haflinger Saddle Settings)"
 # The number fields the mapping reads, by table, whose precisions `Records` holds.
@@ -163,7 +165,6 @@ NUMBER_FIELDS = {
         "base_total_taxes_and_charges",
         "grand_total",
         "rounding_adjustment",
-        "total_advance",
         "paid_amount",
         "change_amount",
         "conversion_rate",
@@ -174,6 +175,7 @@ NUMBER_FIELDS = {
     "taxes": ("rate",),
     "payment_schedule": ("discount", "payment_amount"),
     "payments": ("amount",),
+    "advances": ("allocated_amount",),
 }
 _PROFILE = "E-invoice profile"
 _PAYMENT_SCHEDULE = "Payment Schedule"
@@ -945,13 +947,20 @@ def _unless_zero(value: Decimal) -> Decimal | None:
 
 def _prepaid(records: Records, is_return: bool, currency: str | None) -> Decimal:
     """BT-113: the advances allocated, in the invoice's currency, and with "Include Payment
-    (POS)" the paid amount less the change."""
+    (POS)" the paid amount less the change. The advances as their rows allocate them, which
+    ERPNext books: it sums "Total Advance" before it allocates them as it validates."""
     invoice, precisions = records["invoice"], records["precisions"]
 
     def number(name: str) -> Decimal:
         return _number(invoice, name, precisions, "invoice", term="BT-113")
 
-    advance = number("total_advance")
+    advance = sum(
+        (
+            _number(row, "allocated_amount", precisions, "advances", term="BT-113", row=index)
+            for index, row in enumerate(_rows(invoice, "advances", _ADVANCES), 1)
+        ),
+        Decimal(0),
+    )
     account_currency = _text(invoice, "party_account_currency", term="BT-113")
     if account_currency != currency and not advance.is_zero():
         rate = _number(invoice, "conversion_rate", precisions, "invoice", term="BT-113")
