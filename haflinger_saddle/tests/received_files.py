@@ -58,11 +58,11 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
       <cbc:TaxableAmount currencyID="EUR">300.00</cbc:TaxableAmount>
       <cbc:TaxAmount currencyID="EUR">57.00</cbc:TaxAmount>
       <cac:TaxCategory>
-        <cbc:ID>S</cbc:ID>
-        <cbc:Percent>19</cbc:Percent>
+        <cbc:ID>{category}</cbc:ID>
+        <cbc:Percent>{rate}</cbc:Percent>
         <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
       </cac:TaxCategory>
-    </cac:TaxSubtotal>
+    </cac:TaxSubtotal>{extra_subtotal}
   </cac:TaxTotal>
   <cac:LegalMonetaryTotal>
     <cbc:LineExtensionAmount currencyID="EUR">300.00</cbc:LineExtensionAmount>
@@ -76,16 +76,16 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
     <cbc:InvoicedQuantity unitCode={unit_code}>{quantity}</cbc:InvoicedQuantity>
     <cbc:LineExtensionAmount currencyID="EUR">{line_amount}</cbc:LineExtensionAmount>
     <cac:Item>
-      <cbc:Name>Sattelpflege</cbc:Name>
-      <cac:SellersItemIdentification><cbc:ID>SP-1</cbc:ID></cac:SellersItemIdentification>
+      <cbc:Name>Sattelpflege</cbc:Name>{buyer_item}
+      <cac:SellersItemIdentification><cbc:ID>{part_no}</cbc:ID></cac:SellersItemIdentification>{gtin}
       <cac:ClassifiedTaxCategory>
-        <cbc:ID>S</cbc:ID>
-        <cbc:Percent>19</cbc:Percent>
+        <cbc:ID>{category}</cbc:ID>
+        <cbc:Percent>{rate}</cbc:Percent>
         <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
       </cac:ClassifiedTaxCategory>
     </cac:Item>
     <cac:Price><cbc:PriceAmount currencyID="EUR">{price}</cbc:PriceAmount></cac:Price>
-  </cac:InvoiceLine>
+  </cac:InvoiceLine>{extra_line}
 </Invoice>
 """
 
@@ -124,10 +124,37 @@ _CHARGE = """
     <cbc:Amount currencyID="EUR">{amount}</cbc:Amount>
     <cac:TaxCategory>
       <cbc:ID>S</cbc:ID>
-      <cbc:Percent>19</cbc:Percent>
+      <cbc:Percent>{rate}</cbc:Percent>
       <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
     </cac:TaxCategory>
   </cac:AllowanceCharge>"""
+
+_EXTRA_SUBTOTAL = """
+    <cac:TaxSubtotal>
+      <cbc:TaxableAmount currencyID="EUR">{amount}</cbc:TaxableAmount>
+      <cbc:TaxAmount currencyID="EUR">0.00</cbc:TaxAmount>
+      <cac:TaxCategory>
+        <cbc:ID>{category}</cbc:ID>
+        <cbc:Percent>{rate}</cbc:Percent>
+        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
+      </cac:TaxCategory>
+    </cac:TaxSubtotal>"""
+
+_EXTRA_LINE = """
+  <cac:InvoiceLine>
+    <cbc:ID>2</cbc:ID>
+    <cbc:InvoicedQuantity unitCode="H87">1</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="EUR">{amount}</cbc:LineExtensionAmount>
+    <cac:Item>
+      <cbc:Name>Lederfett</cbc:Name>
+      <cac:ClassifiedTaxCategory>
+        <cbc:ID>{category}</cbc:ID>
+        <cbc:Percent>{rate}</cbc:Percent>
+        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
+      </cac:ClassifiedTaxCategory>
+    </cac:Item>
+    <cac:Price><cbc:PriceAmount currencyID="EUR">{amount}</cbc:PriceAmount></cac:Price>
+  </cac:InvoiceLine>"""
 
 _HELD = """
   <cac:AdditionalDocumentReference>
@@ -164,6 +191,12 @@ def ubl_invoice(
     line_amount: str = "300.00",
     unit_code: str = "H87",
     currency: str = "EUR",
+    part_no: str = "SP-1",
+    buyer_item_id: str | None = None,
+    gtin: str | None = None,
+    vat: tuple[str, str] = ("S", "19"),
+    extra_line: tuple[str, str, str] | None = None,
+    charge_rate: str = "19",
 ) -> bytes:
     """The invoice of `seller`, as XML text, numbered `number`, with a delivery period (BG-14)
     where `period`, `prepaid` paid already (BT-113), a second BT-20 that Haflinger drops where
@@ -173,8 +206,11 @@ def ubl_invoice(
     (BT-44) and VAT identifier (BT-48), the account to pay to (BT-84) and a payee (BG-10) as
     given; its due date (BT-9), type code (BT-3), the invoice it corrects (BT-25), a document
     charge (BG-21) as a reason and an amount, and its line's quantity, net price and net amount,
-    its unit code (BT-130) and the invoice's currency (BT-5), as given, whatever its totals and
-    amounts say."""
+    its unit code (BT-130) and the invoice's currency (BT-5); its line's supplier's part number
+    (BT-155), the buyer's item identifier (BT-156), a GTIN (BT-157), its line's and its VAT
+    group's category and rate (BT-151, BT-152), a second line as a category, rate and amount,
+    with a VAT group of its own, and the charge's rate (BT-103), as given, whatever its totals
+    and amounts say."""
     payable = Decimal("357.00") - Decimal(prepaid)
     seller_tax = "".join(
         _TAX_SCHEME.format(id=value, scheme=scheme)
@@ -194,12 +230,39 @@ def ubl_invoice(
         due_date=due_date,
         type_code=type_code,
         corrects=_CORRECTS.format(number=corrects) if corrects else "",
-        charge=_CHARGE.format(reason=charge[0], amount=charge[1]) if charge else "",
+        charge=_CHARGE.format(reason=charge[0], amount=charge[1], rate=charge_rate)
+        if charge
+        else "",
         quantity=quantity,
         price=price,
         line_amount=line_amount,
         unit_code=quoteattr(unit_code),
         currency=currency,
+        part_no=part_no,
+        buyer_item=(
+            f"\n      <cac:BuyersItemIdentification><cbc:ID>{buyer_item_id}</cbc:ID>"
+            "</cac:BuyersItemIdentification>"
+            if buyer_item_id
+            else ""
+        ),
+        gtin=(
+            f'\n      <cac:StandardItemIdentification><cbc:ID schemeID="0160">{gtin}</cbc:ID>'
+            "</cac:StandardItemIdentification>"
+            if gtin
+            else ""
+        ),
+        category=vat[0],
+        rate=vat[1],
+        extra_subtotal=(
+            _EXTRA_SUBTOTAL.format(category=extra_line[0], rate=extra_line[1], amount=extra_line[2])
+            if extra_line
+            else ""
+        ),
+        extra_line=(
+            _EXTRA_LINE.format(category=extra_line[0], rate=extra_line[1], amount=extra_line[2])
+            if extra_line
+            else ""
+        ),
         period=_PERIOD if period else "",
         held="".join(
             _HELD.format(

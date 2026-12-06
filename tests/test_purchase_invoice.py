@@ -8,7 +8,15 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from haflinger import AllowanceCharge, Invoice, InvoiceLine, PrecedingInvoice, Totals
+from haflinger import (
+    AllowanceCharge,
+    Identifier,
+    Invoice,
+    InvoiceLine,
+    PrecedingInvoice,
+    Totals,
+    VatBreakdown,
+)
 
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.purchase_invoice import Precisions, to_draft
@@ -266,3 +274,44 @@ def test_a_long_supplier_part_number_is_cut() -> None:
     (row,) = to_draft(invoice(lines=(line(seller_item_id="P" * 150),)), PRECISIONS).lines
     assert row.supplier_part_no is not None
     assert len(row.supplier_part_no) == 140
+
+
+def test_the_main_vat_group_has_the_largest_taxable_amount() -> None:
+    groups = (
+        VatBreakdown(category_code="S", rate=Decimal(7), taxable_amount=Decimal("100.00")),
+        VatBreakdown(category_code="S", rate=Decimal(19), taxable_amount=Decimal("300.00")),
+    )
+    draft = to_draft(invoice(vat_breakdown=groups), PRECISIONS)
+    assert (draft.vat_category, draft.vat_rate) == ("S", Decimal(19))
+    equal = (
+        VatBreakdown(category_code="S", rate=Decimal(7), taxable_amount=Decimal("300.00")),
+        VatBreakdown(category_code="AE", rate=Decimal(0), taxable_amount=Decimal("300.00")),
+    )
+    assert to_draft(invoice(vat_breakdown=equal), PRECISIONS).vat_category == "S"
+    assert to_draft(invoice(), PRECISIONS).vat_category is None
+
+
+def test_a_line_and_a_charge_carry_their_vat_and_identifiers() -> None:
+    gtin = Identifier(value="2001234567893", scheme="0160")
+    taxed = line(
+        vat_category_code="S", vat_rate=Decimal(7), buyer_item_id="B-1", standard_item_id=gtin
+    )
+    charge = AllowanceCharge(
+        amount=Decimal("10.00"), reason="Fracht", vat_category_code="S", vat_rate=Decimal(7)
+    )
+    row, freight = to_draft(invoice(lines=(taxed,), charges=(charge,)), PRECISIONS).lines
+    assert (row.buyer_item_id, row.gtin, row.vat_category, row.vat_rate) == (
+        "B-1",
+        "2001234567893",
+        "S",
+        Decimal(7),
+    )
+    assert (freight.vat_category, freight.vat_rate, freight.gtin) == ("S", Decimal(7), None)
+
+
+def test_a_negative_invoices_main_vat_group_is_its_largest() -> None:
+    groups = (
+        VatBreakdown(category_code="S", rate=Decimal(7), taxable_amount=Decimal("-100.00")),
+        VatBreakdown(category_code="S", rate=Decimal(19), taxable_amount=Decimal("-300.00")),
+    )
+    assert to_draft(invoice(vat_breakdown=groups), PRECISIONS).vat_rate == Decimal(19)
