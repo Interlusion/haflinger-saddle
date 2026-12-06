@@ -2,7 +2,7 @@
 // (REQ-003-PRS-F001, REQ-003-PRS-F009); closing an intake and reading it again, unless it has a
 // draft or is being read (REQ-003-PRS-F002); creating the supplier from the e-invoice, and recording
 // its tax ID (REQ-003-PRS-F011, REQ-003-PRS-F012); creating the draft (REQ-003-PRS-F015); the
-// payment warnings (REQ-003-PRS-F019, REQ-003-PRS-F024).
+// payment warnings and the Skonto (REQ-003-PRS-F019, REQ-003-PRS-F024, REQ-003-PRS-F025).
 frappe.ui.form.on("E-Invoice Intake", {
 	refresh(frm) {
 		frm.get_field("read_html").$wrapper.html(frm.doc.__onload?.read_html || "");
@@ -10,11 +10,13 @@ frappe.ui.form.on("E-Invoice Intake", {
 		frm.get_field("earlier_html").$wrapper.html(frm.doc.__onload?.earlier_html || "");
 		frm.get_field("draft_html").$wrapper.html(frm.doc.__onload?.draft_html || "");
 		// The warnings of an account the supplier doesn't hold, and of what is paid already, each
-		// unknown account offered to be added to the supplier (REQ-003-PRS-F019,
-		// REQ-003-PRS-F024).
+		// unknown account offered to be added to the supplier, and the Skonto (REQ-003-PRS-F019,
+		// REQ-003-PRS-F024, REQ-003-PRS-F025).
 		const notes = frm.doc.__onload?.haflinger_notes || [];
-		if (notes.length) {
-			frm.set_intro(notes.map((note) => frappe.utils.escape_html(note)).join("<br>"), "orange");
+		const lines = [...notes, ...(frm.doc.__onload?.haflinger_skonto || [])];
+		if (lines.length) {
+			const shown = lines.map((line) => frappe.utils.escape_html(line)).join("<br>");
+			frm.set_intro(shown, notes.length ? "orange" : "blue");
 		}
 		offer_bank_accounts(frm, frm.doc.__onload?.haflinger_unknown_accounts || []);
 		const being_read = frm.doc.__onload?.being_read;

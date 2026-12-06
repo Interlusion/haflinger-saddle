@@ -46,7 +46,7 @@ import re
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -55,9 +55,17 @@ import frappe
 from erpnext.controllers.accounts_controller import _get_taxes_and_charges
 from erpnext.stock.get_item_details import get_item_tax_map
 from frappe import _
+from frappe.locale import get_number_format
 from frappe.model.document import Document
 from frappe.model.meta import get_field_precision
-from frappe.utils import escape_html, fmt_money, now_datetime, strip_html_tags
+from frappe.utils import (
+    escape_html,
+    fmt_money,
+    formatdate,
+    getdate,
+    now_datetime,
+    strip_html_tags,
+)
 from rq.timeouts import BaseTimeoutException
 
 from haflinger_saddle import codes, intake_permissions, kept, reading, recognition
@@ -1371,8 +1379,9 @@ def draft_deleted(invoice: Document, method: str | None = None) -> None:
 def draft_onload(invoice: Document, method: str | None = None) -> None:
     """Frappe's `onload` of a Purchase Invoice made from an intake, or amended from one: its
     intake, the e-invoice's findings and the warnings of an account the supplier doesn't hold
-    and of what is paid already (REQ-003-PRS-F006, REQ-003-PRS-F019, REQ-003-PRS-F024); and,
-    until it is submitted, each of its totals that differs from the e-invoice's, with both
+    and of what is paid already (REQ-003-PRS-F006, REQ-003-PRS-F019, REQ-003-PRS-F024); the
+    Skonto, and the warning while the schedule doesn't hold it (REQ-003-PRS-F025); and, until
+    it is submitted, each of its totals that differs from the e-invoice's, with both
     values (REQ-003-PRS-F021). A check that can't be made says so, and never keeps the form
     from opening or saving."""
     found = _intake_of(invoice)
@@ -1380,10 +1389,10 @@ def draft_onload(invoice: Document, method: str | None = None) -> None:
         return
     name, read_values = found
     invoice.set_onload("haflinger_intake", name)
-    notes = _findings_note(name)
-    payment, unknown = safe_payment_notes(read_values, invoice.supplier)
-    invoice.set_onload("haflinger_notes", notes + payment)
-    invoice.set_onload("haflinger_unknown_accounts", unknown)
+    notes = read_notes(read_values, invoice.supplier, invoice)
+    invoice.set_onload("haflinger_notes", _findings_note(name) + notes.warnings)
+    invoice.set_onload("haflinger_unknown_accounts", notes.unknown_accounts)
+    invoice.set_onload("haflinger_skonto", notes.skonto)
     if invoice.docstatus != 0:
         return
     try:
@@ -1397,14 +1406,107 @@ def _reason(error: Exception) -> str:
     return error.reason if isinstance(error, MappingError) else str(error)
 
 
-def safe_payment_notes(read_values: str, supplier: str | None) -> tuple[list[str], list[str]]:
-    """`payment_notes`, or a note that they couldn't be worked out, with the reason, so that a
-    form never takes silence for no warning, and always opens."""
+@dataclass
+class ReadNotes:
+    """What a form shows of what the e-invoice states: warnings, the accounts to offer adding
+    to the supplier, and its Skonto."""
+
+    warnings: list[str]
+    unknown_accounts: list[str]
+    skonto: list[str]
+
+
+def read_notes(read_values: str, supplier: str | None, draft: Document | None = None) -> ReadNotes:
+    """The warnings of an account the supplier doesn't hold and of what is paid already
+    (REQ-003-PRS-F019, REQ-003-PRS-F024), the e-invoice's Skonto, and for `draft` the warning
+    while its payment schedule doesn't hold it (REQ-003-PRS-F025); or a note that they couldn't
+    be worked out, with the reason, so that a form never takes silence for no warning, and
+    always opens. As text, which the forms escape."""
     try:
-        return payment_notes(read_values, supplier)
+        read = json.loads(read_values)
+        needed = (
+            "currency_code",
+            "issue_date",
+            "seller",
+            "payee",
+            "payment_instructions",
+            "payment_terms",
+            "totals",
+        )
+        model = purchase_invoice.invoice_of_read({key: read[key] for key in needed if key in read})
+        warnings, unknown = payment_notes(model, supplier)
     except Exception as error:  # noqa: BLE001 - the form opens and saves whatever the check meets
         note = _("The e-invoice's warnings couldn't be worked out: {0}")
-        return [note.format(_reason(error))], []
+        return ReadNotes([note.format(_reason(error))], [], [])
+    # Apart, so that the Skonto leaves the payment warnings as they are.
+    try:
+        skonto = _skonto_lines(model)
+        if draft is not None:
+            warnings += _skonto_warning(model, draft)
+    except Exception as error:  # noqa: BLE001 - the form opens and saves whatever the check meets
+        note = _("The e-invoice's Skonto couldn't be worked out: {0}")
+        return ReadNotes([*warnings, note.format(_reason(error))], unknown, [])
+    return ReadNotes(warnings, unknown, skonto)
+
+
+def _as_written(value: Decimal) -> str:
+    """A number of the e-invoice's payment terms as it states it, with the system's decimal
+    separator: neither rounded nor grouped, as its digits aren't bounded."""
+    return f"{value:f}".replace(".", get_number_format().decimal_separator or ".")
+
+
+def _skonto_lines(model: Any) -> list[str]:
+    """Each discount for early payment the payment terms state: its percentage, base amount,
+    days and last day (REQ-003-PRS-F025)."""
+    lines: list[str] = []
+    for skonto in purchase_invoice.skontos(model):
+        line = _("{0} % Skonto within {1} days (BT-20)").format(
+            _as_written(skonto.percent), skonto.days
+        )
+        if skonto.base_amount is not None:
+            base = f"{_as_written(skonto.base_amount)} {model.currency_code or ''}".rstrip()
+            line += _(", on {0}").format(base)
+        if skonto.last_day is not None:
+            line += _(", until {0}").format(formatdate(skonto.last_day))
+        lines.append(line)
+    return lines
+
+
+def _skonto_warning(model: Any, draft: Document) -> list[str]:
+    """Until the draft is submitted, while it isn't marked as paid and has a payment schedule
+    that holds no Skonto the e-invoice grants on the whole amount, the warning naming the
+    percentage and last day of the one ending first, and where no row is due by then, to move a
+    row's due date there (REQ-003-PRS-F025). The app sets no discount itself."""
+    skonto = purchase_invoice.skonto_for_schedule(model)
+    rows = draft.get("payment_schedule") or []
+    if skonto is None or skonto.last_day is None or draft.docstatus != 0 or draft.is_paid:
+        return []
+    if not rows or any(_holds(row, skonto.percent, skonto.last_day) for row in rows):
+        return []
+    percent, last_day = _as_written(skonto.percent), formatdate(skonto.last_day)
+    if any(row.due_date and getdate(row.due_date) >= skonto.last_day for row in rows):
+        note = _(
+            "{0} % Skonto until {1} (BT-20): enter it in the payment schedule, type Percentage"
+        )
+    else:
+        note = _(
+            "{0} % Skonto until {1} (BT-20): move a schedule row's due date there, then enter it"
+        )
+    return [note.format(percent, last_day)]
+
+
+def _holds(row: Any, percent: Decimal, last_day: date) -> bool:
+    """Whether a row of the payment schedule holds the Skonto."""
+    df = row.meta.get_field("discount")
+    stored = from_stored(
+        row.discount or 0, get_field_precision(df, doc=row), term="BT-20", field=df.label
+    )
+    return (
+        row.discount_type == "Percentage"
+        and stored == percent
+        and bool(row.discount_date)
+        and getdate(row.discount_date) == last_day
+    )
 
 
 def _findings_note(intake: str) -> list[str]:
@@ -1423,18 +1525,11 @@ def _findings_note(intake: str) -> list[str]:
     return [note.format(len(flags), blocking, intake)]
 
 
-def payment_notes(read_values: str, supplier: str | None) -> tuple[list[str], list[str]]:
+def payment_notes(model: Any, supplier: str | None) -> tuple[list[str], list[str]]:
     """The warnings of each account the e-invoice asks to be paid to that none of the supplier's
     bank accounts that aren't disabled holds, naming another payee (REQ-003-PRS-F019), and of
-    what is paid or collected already (REQ-003-PRS-F024); and those accounts, for the intake to
-    offer adding them to the supplier. As text, which the forms escape."""
-    read = json.loads(read_values)
-    needed = {
-        key: read[key]
-        for key in ("currency_code", "seller", "payee", "payment_instructions", "totals")
-        if key in read
-    }
-    model = purchase_invoice.invoice_of_read(needed)
+    what is paid or collected already (REQ-003-PRS-F024); and those accounts, for the forms to
+    offer adding them to the supplier."""
     notes: list[str] = []
     unknown: list[str] = []
     if supplier:

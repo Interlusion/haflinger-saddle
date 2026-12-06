@@ -1,8 +1,9 @@
 // A purchase invoice made from an intake shows its intake, the e-invoice's findings and the
 // warnings of an account the supplier doesn't hold and of what is paid already
-// (REQ-003-PRS-F006, REQ-003-PRS-F019, REQ-003-PRS-F024); and, until it is submitted, each of its
-// totals that differs from the e-invoice's, with both values (REQ-003-PRS-F021). The server
-// worked them out as it loaded.
+// (REQ-003-PRS-F006, REQ-003-PRS-F019, REQ-003-PRS-F024); the e-invoice's Skonto, and the warning
+// while the payment schedule doesn't hold it (REQ-003-PRS-F025); and, until it is submitted, each
+// of its totals that differs from the e-invoice's, with both values (REQ-003-PRS-F021). The
+// server worked them out as it loaded.
 frappe.ui.form.on("Purchase Invoice", {
 	refresh(frm) {
 		const onload = frm.doc.__onload || {};
@@ -12,8 +13,12 @@ frappe.ui.form.on("Purchase Invoice", {
 		}
 		offer_bank_accounts(frm, onload.haflinger_unknown_accounts || []);
 		const lines = (onload.haflinger_notes || []).map((note) => frappe.utils.escape_html(note));
+		let warned = lines.length > 0;
+		// Before the totals that differ, so that it doesn't read as one of them.
+		lines.push(...(onload.haflinger_skonto || []).map((line) => frappe.utils.escape_html(line)));
 		const differences = frm.doc.docstatus === 0 ? onload.haflinger_totals || [] : [];
 		if (differences.length) {
+			warned = true;
 			lines.push(__("The totals differ from the e-invoice's:"));
 			lines.push(...differences.map((line) => frappe.utils.escape_html(line)));
 		}
@@ -23,7 +28,7 @@ frappe.ui.form.on("Purchase Invoice", {
 		const href = `/app/e-invoice-intake/${encodeURIComponent(intake)}`;
 		const link = `<a href="${href}">${frappe.utils.escape_html(intake)}</a>`;
 		lines.push(__("E-invoice intake: {0}", [link]));
-		frm.set_intro(lines.join("<br>"), "orange");
+		frm.set_intro(lines.join("<br>"), warned ? "orange" : "blue");
 	},
 });
 
