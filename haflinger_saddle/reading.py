@@ -70,11 +70,13 @@ class Held:
 class Read:
     """An e-invoice read: its terms as `values`, as JSON's data with the model's names, the
     findings of reading, of the official rules and of the German VAT check, each with its `list`,
-    `flag`, `rule`, `text`, `terms` and `location`, and the files it holds."""
+    `flag`, `rule`, `text`, `terms` and `location`, the files it holds, and the SHA-256 of the
+    XML read, the XML file's or the one the PDF holds."""
 
     values: dict[str, Any]
     findings: tuple[dict[str, Any], ...]
     held: tuple[Held, ...] = ()
+    xml_sha256: str = ""
 
 
 def kind(content: bytes) -> Kind | None:
@@ -169,7 +171,7 @@ def outcome(stdout: bytes, *, ended: bool, error: str) -> Read:
                     )
                     for item in first["held"]
                 )
-                return Read(dict(first["values"]), tuple(findings), held)
+                return Read(dict(first["values"]), tuple(findings), held, str(first["xml_sha256"]))
             case "no e-invoice":
                 raise NotAnEInvoice(str(first["reason"]))
             case "refused":

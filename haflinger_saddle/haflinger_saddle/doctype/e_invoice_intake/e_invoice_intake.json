@@ -12,6 +12,12 @@
   "seller_name",
   "invoice_number",
   "invoice_date",
+  "email_section",
+  "email_sender",
+  "email_subject",
+  "column_break_email",
+  "email_date",
+  "communication",
   "files_section",
   "files_html",
   "files",
@@ -75,6 +81,43 @@
    "read_only": 1
   },
   {
+   "collapsible": 0,
+   "depends_on": "communication",
+   "fieldname": "email_section",
+   "fieldtype": "Section Break",
+   "label": "E-mail"
+  },
+  {
+   "fieldname": "email_sender",
+   "fieldtype": "Data",
+   "label": "Sender",
+   "options": "Email",
+   "read_only": 1
+  },
+  {
+   "fieldname": "email_subject",
+   "fieldtype": "Small Text",
+   "label": "Subject",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_email",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "email_date",
+   "fieldtype": "Datetime",
+   "label": "Received",
+   "read_only": 1
+  },
+  {
+   "fieldname": "communication",
+   "fieldtype": "Link",
+   "label": "E-mail",
+   "options": "Communication",
+   "read_only": 1
+  },
+  {
    "fieldname": "files_section",
    "fieldtype": "Section Break",
    "label": "Files"
@@ -133,7 +176,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 13:00:00.000000",
+ "modified": "2026-12-06 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "E-Invoice Intake",
@@ -169,5 +212,7 @@
  ],
  "sort_field": "creation",
  "sort_order": "DESC",
- "states": []
+ "states": [],
+ "email_append_to": 1,
+ "sender_field": "email_sender"
 }

@@ -19,7 +19,8 @@ after_migrate = "haflinger_saddle.install.after_migrate"
 # kept once it has (REQ-002-PRS-F003); an amendment drops the kept e-invoices Frappe copies from
 # the invoice it amends; the form takes the customer's values and shows the messages of the last
 # attempt to make the e-invoice (REQ-001-PRS-F004); a file e-mailed from a sales invoice with
-# its kept e-invoice's bytes takes its name (REQ-002-PRS-F015).
+# its kept e-invoice's bytes takes its name (REQ-002-PRS-F015). An e-mail an e-mail account
+# received for an intake has its reading queued (REQ-003-PRS-F004).
 doc_events = {
     "Sales Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
@@ -33,6 +34,7 @@ doc_events = {
         "on_update": "haflinger_saddle.kept.drop_copies",
     },
     "File": {"after_insert": "haflinger_saddle.hand_out.name_copy"},
+    "Communication": {"after_insert": "haflinger_saddle.intake.received_email"},
 }
 
 doctype_js = {"Sales Invoice": "public/js/sales_invoice.js"}

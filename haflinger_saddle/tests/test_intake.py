@@ -3,13 +3,18 @@ background job (REQ-003-PRS-F005) within its size and time limits (REQ-003-PRS-F
 REQ-003-PRS-F008), shown with its status, what was read and its findings (REQ-003-PRS-F001,
 REQ-003-PRS-F006), closed or read again, and found where its reading stopped
 (REQ-003-PRS-F002); its files, and those its e-invoice holds, only for download
-(REQ-003-PRS-F009). Until drafts are made, an e-invoice read waits, "no draft made yet"."""
+(REQ-003-PRS-F009); received by e-mail, one intake for each e-invoice (REQ-003-PRS-F004).
+Until drafts are made, an e-invoice read waits, "no draft made yet"."""
 
 import os
 from datetime import timedelta
+from email.message import EmailMessage
+from email.utils import format_datetime
 from unittest.mock import patch
 
 import frappe
+from frappe.email.receive import InboundMail
+from frappe.utils import now_datetime
 from frappe.utils.response import as_raw
 from rq.timeouts import JobTimeoutException
 
@@ -609,3 +614,243 @@ class TestFiles(IntakeTestCase):
         for file, result in held_files.values():
             self.assertIsNone(file)
             self.assertTrue(result.startswith("not kept: "), result)
+
+
+ACCOUNT = "Example Rechnungen"
+MAILBOX = "rechnungen@example.com"
+SUPPLIER = "lieferant@example.com"
+
+
+class TestEmail(IntakeTestCase):
+    def setUp(self):
+        super().setUp()
+        if not frappe.db.exists("Email Account", ACCOUNT):
+            frappe.get_doc(
+                {
+                    "doctype": "Email Account",
+                    "email_account_name": ACCOUNT,
+                    "email_id": MAILBOX,
+                    "append_to": DOCTYPE,
+                }
+            ).insert()
+
+    def message(
+        self, *files: tuple[str, bytes], subject="Ihre Rechnung", reply_to=None, sender=SUPPLIER
+    ):
+        """An e-mail from `sender` with `files` attached, as Frappe received it, before the app
+        took it; and its Message-ID."""
+        message = EmailMessage()
+        message["From"] = f"Example Lieferant <{sender}>"
+        message["To"] = MAILBOX
+        message["Subject"] = subject
+        message["Date"] = format_datetime(now_datetime().astimezone())
+        message_id = f"<{frappe.generate_hash(length=12)}@example.com>"
+        message["Message-ID"] = message_id
+        if reply_to:
+            message["In-Reply-To"] = reply_to
+        message.set_content("Anbei die Rechnung.")
+        for name, content in files:
+            message.add_attachment(
+                content, maintype="application", subtype="octet-stream", filename=name
+            )
+        account = frappe.get_doc("Email Account", ACCOUNT)
+        with patch("frappe.enqueue") as enqueue:
+            communication = InboundMail(message.as_bytes(), account, 1, 0, DOCTYPE).process()
+        enqueue.assert_called_once()
+        self.assertEqual(enqueue.call_args.kwargs["communication"], communication.name)
+        return communication, message_id
+
+    def take(self, communication: str, intake_name: str | None = None):
+        """The intakes of the e-mail once the app took it and read them, in the order made."""
+        with patch("frappe.enqueue") as enqueue, patch.object(frappe.db, "commit"):
+            intake.receive(communication, intake_name)
+        for doc in self.of(communication):
+            if doc.status == "Received":
+                self.assertEqual(enqueue.call_args.kwargs["intake"], doc.name)
+                self.read(doc)
+        return self.of(communication)
+
+    def emailed(self, *files: tuple[str, bytes], **message):
+        """The intakes of an e-mail from the supplier with `files` attached, once Frappe received
+        it and the app took and read it, in the order made; and the e-mail's Message-ID."""
+        communication, message_id = self.message(*files, **message)
+        return self.take(communication.name), message_id
+
+    def of(self, communication: str):
+        names = frappe.get_all(
+            DOCTYPE,
+            filters={"communication": communication},
+            order_by="creation, name",
+            pluck="name",
+        )
+        return [frappe.get_doc(DOCTYPE, name) for name in names]
+
+    def names(self, doc) -> list[str]:
+        return [row.file_name for row in doc.files]
+
+    def test_email(self):
+        (doc,), _ = self.emailed(("rechnung.xml", ubl_invoice()), subject="Rechnung <b>R-1</b>")
+        self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+        self.assertEqual(doc.email_sender, SUPPLIER)
+        self.assertEqual(doc.email_subject, "Rechnung &lt;b&gt;R-1&lt;/b&gt;")
+        self.assertIsNotNone(doc.email_date)
+        file = frappe.get_doc("File", doc.files[0].file)
+        self.assertEqual((file.is_private, file.attached_to_name), (1, doc.name))
+
+    def test_two_invoices_give_two_intakes(self):
+        intakes, _ = self.emailed(
+            ("eins.xml", ubl_invoice(number="R-1")), ("zwei.xml", ubl_invoice(number="R-2"))
+        )
+        self.assertEqual([doc.invoice_number for doc in intakes], ["R-1", "R-2"])
+        self.assertEqual([self.names(doc) for doc in intakes], [["eins.xml"], ["zwei.xml"]])
+        self.assertEqual({doc.status for doc in intakes}, {"Waiting"})
+        second = intakes[1]
+        file = frappe.get_doc("File", second.files[0].file)
+        self.assertEqual(file.attached_to_name, second.name)
+        with patch("frappe.enqueue"):
+            intake.read_again(second.name)
+        self.assertEqual(self.read(second).invoice_number, "R-2")
+
+    def test_a_zugferd_pdf_and_its_xml_give_one_intake(self):
+        xml = ubl_invoice()
+        (doc,), _ = self.emailed(
+            ("rechnung.pdf", plain_pdf(attachment=("factur-x.xml", xml))), ("rechnung.xml", xml)
+        )
+        self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+        self.assertEqual(self.names(doc), ["rechnung.pdf", "rechnung.xml"])
+
+    def test_a_pdf_holding_another_xml_than_the_one_beside_it_waits(self):
+        pdf = plain_pdf(attachment=("factur-x.xml", ubl_invoice(prepaid="100.00")))
+        (doc,), _ = self.emailed(("rechnung.pdf", pdf), ("rechnung.xml", ubl_invoice()))
+        self.assertEqual((doc.status, doc.reason), ("Waiting", "PDF and XML differ"))
+        self.assertEqual(self.names(doc), ["rechnung.pdf", "rechnung.xml"])
+
+    def test_an_email_without_an_e_invoice_gives_one_intake(self):
+        (doc,), _ = self.emailed(("scan.pdf", plain_pdf()))
+        self.assertEqual(doc.status, "Not an e-invoice")
+
+    def test_other_attachments_stay_on_the_first_intake(self):
+        intakes, _ = self.emailed(
+            ("eins.xml", ubl_invoice(number="R-1")),
+            ("agb.pdf", plain_pdf()),
+            ("kaputt.xml", b"<Rechnung/>"),
+            ("ATT00001.htm", b"<html><body>Signatur</body></html>"),
+            ("zwei.xml", ubl_invoice(number="R-2")),
+        )
+        first, second = intakes
+        self.assertEqual(first.status, "Waiting")
+        self.assertEqual(self.names(first), ["eins.xml", "agb.pdf", "kaputt.xml", "ATT00001.htm"])
+        self.assertEqual(self.names(second), ["zwei.xml"])
+        results = self.results(first)
+        self.assertTrue(results["kaputt.xml"].startswith("refused: "), results)
+        self.assertIn("not read", results["ATT00001.htm"])
+
+    def test_a_reply_gives_intakes_of_its_own(self):
+        (first,), message_id = self.emailed(("eins.xml", ubl_invoice(number="R-1")))
+        replies, _ = self.emailed(
+            ("zwei.xml", ubl_invoice(number="R-2")),
+            subject="Re: Ihre Rechnung",
+            reply_to=message_id,
+        )
+        (reply,) = replies
+        self.assertNotEqual(reply.name, first.name)
+        self.assertEqual(reply.invoice_number, "R-2")
+        before = first.modified
+        first.reload()
+        self.assertEqual((first.invoice_number, first.modified), ("R-1", before))
+        self.assertEqual(self.names(first), ["eins.xml"])
+        self.assertEqual(
+            frappe.db.get_value("Communication", reply.communication, "reference_name"), reply.name
+        )
+
+    def test_an_email_whose_subject_names_an_intake_gives_intakes_of_its_own(self):
+        (first,), _ = self.emailed(("eins.xml", ubl_invoice(number="R-1")))
+        (other,), _ = self.emailed(
+            ("zwei.xml", ubl_invoice(number="R-2")), subject=f"Korrektur (#{first.name})"
+        )
+        self.assertNotEqual(other.name, first.name)
+        self.assertEqual(other.invoice_number, "R-2")
+
+    def test_an_empty_attachment_is_left_out(self):
+        (doc,), _ = self.emailed(("rechnung.xml", ubl_invoice()), ("leer.pdf", b""))
+        self.assertEqual(self.names(doc), ["rechnung.xml"])
+
+    def test_an_email_the_app_can_not_take_fails_its_intake(self):
+        with (
+            patch.object(intake, "_add_file", side_effect=RuntimeError("Example")),
+            patch("frappe.log_error") as log_error,
+        ):
+            (doc,), _ = self.emailed(("rechnung.xml", ubl_invoice()))
+        log_error.assert_called_once()
+        self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
+        self.assertEqual(self.names(doc), [])
+        # Read again takes the e-mail's attachments again.
+        with patch("frappe.enqueue") as enqueue:
+            intake.read_again(doc.name)
+        kwargs = enqueue.call_args.kwargs
+        self.assertEqual((kwargs["communication"], kwargs["intake"]), (doc.communication, doc.name))
+        (doc,) = self.take(doc.communication, doc.name)
+        self.assertEqual((doc.status, self.names(doc)), ("Waiting", ["rechnung.xml"]))
+
+    def test_an_email_never_taken_is_taken_by_read_again(self):
+        communication, _ = self.message(("rechnung.xml", ubl_invoice()))
+        made = communication.reference_name
+        self.assertEqual(frappe.db.get_value(DOCTYPE, made, "status"), "Received")
+        with patch("frappe.enqueue") as enqueue:
+            intake.read_again(made)
+        self.assertEqual(enqueue.call_args.kwargs["intake"], made)
+        (doc,) = self.take(communication.name, made)
+        self.assertEqual((doc.name, doc.status), (made, "Waiting"))
+
+    def test_a_reply_the_app_can_not_take_leaves_the_earlier_intake_as_it_was(self):
+        (first,), message_id = self.emailed(("eins.xml", ubl_invoice(number="R-1")))
+        with (
+            patch.object(intake, "_add_file", side_effect=RuntimeError("Example")),
+            patch("frappe.log_error"),
+        ):
+            (reply,), _ = self.emailed(("zwei.xml", ubl_invoice(number="R-2")), reply_to=message_id)
+        self.assertNotEqual(reply.name, first.name)
+        self.assertEqual((reply.status, reply.reason), ("Failed", "reading stopped"))
+        first.reload()
+        self.assertEqual((first.status, first.invoice_number), ("Waiting", "R-1"))
+
+    def test_two_xml_files_with_one_number_give_two_intakes(self):
+        intakes, _ = self.emailed(
+            ("rechnung.xml", ubl_invoice()), ("korrektur.xml", ubl_invoice(prepaid="100.00"))
+        )
+        self.assertEqual(
+            [self.names(doc) for doc in intakes], [["rechnung.xml"], ["korrektur.xml"]]
+        )
+        self.assertEqual({(doc.status, doc.reason) for doc in intakes}, {("Waiting", NO_DRAFT_YET)})
+
+    def test_a_reply_frappe_files_under_another_document_gives_an_intake(self):
+        todo = frappe.get_doc({"doctype": "ToDo", "description": "Bestellung"}).insert()
+        frappe.get_doc(
+            {
+                "doctype": "Communication",
+                "communication_type": "Communication",
+                "sent_or_received": "Sent",
+                "subject": "Bestellung",
+                "reference_doctype": "ToDo",
+                "reference_name": todo.name,
+                "message_id": "bestellung@example.com",
+            }
+        ).insert(ignore_permissions=True)
+        (doc,), _ = self.emailed(
+            ("rechnung.xml", ubl_invoice()), reply_to="<bestellung@example.com>"
+        )
+        self.assertEqual(doc.status, "Waiting")
+        email = frappe.db.get_value(
+            "Communication", doc.communication, ["reference_doctype", "reference_name"]
+        )
+        self.assertEqual(tuple(email), ("ToDo", todo.name))
+
+    def test_an_intake_closed_before_its_email_was_taken_stays_as_it_is(self):
+        communication, _ = self.message(("rechnung.xml", ubl_invoice()))
+        made = communication.reference_name
+        intake.close(made)
+        (doc,) = self.take(communication.name)
+        self.assertNotEqual(doc.name, made)
+        self.assertEqual(doc.status, "Waiting")
+        self.assertEqual(frappe.db.get_value(DOCTYPE, made, "status"), "Closed")
+        self.assertEqual(frappe.get_doc(DOCTYPE, made).files, [])

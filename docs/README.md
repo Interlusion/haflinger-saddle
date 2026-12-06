@@ -8,6 +8,7 @@
 | Understand how the app fits together | [Architecture](arc42/README.md) |
 | Know what the app must do | [Specs](specs/README.md): REQ-001 first, then the spec its map names |
 | Know why it is built this way | [ADRs](arc42/adr/README.md) |
+| Install the app and set up the mailbox for incoming invoices | [Installing and setting up](guides/install.md) |
 | Work on the app: setup, checks, tests, the test site | [Development guide](guides/development.md) |
 | See open work | [Backlog](backlog/backlog.md): quick items, and the `item-NNN` files in the same [folder](backlog/) |
 
@@ -16,7 +17,7 @@
 - **`arc42/`**: the architecture, all sections in one file for now; `arc42/adr/` holds the decisions.
 - **`specs/`**: requirement specifications, the contract: a changed behaviour starts there; the [index](specs/README.md) says which spec holds what.
 - **`backlog/`**: `backlog.md` for quick items, `item-NNN-*.md` for items with detail, `archive/` for done or rejected ones.
-- **`guides/`**: how-tos, kept current: [development](guides/development.md), and installing the app once it does something.
+- **`guides/`**: how-tos, kept current: [installing and setting up](guides/install.md) and [development](guides/development.md).
 
 This one comes with its first document:
 

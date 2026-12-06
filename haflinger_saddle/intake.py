@@ -17,6 +17,14 @@ What a received file says is shown as text: each value from it has its markup es
 cut, before it is stored in a field the desk shows; what was read is shown as escaped HTML. The
 files an e-invoice holds (BT-125) are kept as private files of the intake, with cleaned names;
 the intake's links hand out its files only as downloads (REQ-003-PRS-F009).
+
+An e-mail an e-mail account receives for the intake ("Append To") gives an intake holding its
+attachments, read as an upload is; reading gives each further e-invoice it holds an intake of
+its own, a PDF and an XML file of one e-invoice together, and leaves the other attachments on
+the first (REQ-003-PRS-F004). An e-mail Frappe adds to an intake that has one already, as a
+reply or by its subject, or files under another document, gets intakes of its own. Only an
+intake no one has touched yet takes an e-mail; one whose take failed is read again by taking
+the e-mail again.
 """
 
 import json
@@ -48,6 +56,8 @@ READING_STOPPED = "reading stopped"
 # worker ends a job past its time at the latest; with Frappe's scheduler looking every 4 minutes,
 # an intake whose reading stopped is found within 15 minutes of the start.
 _QUEUE_SPARE = 60
+# The time for the job that takes an e-mail's attachments onto its intake, in seconds.
+_TAKE_TIME_LIMIT = 300
 STOPPED_AFTER = 600
 # The longest seller name, invoice number and file name the intake's own fields show, and the
 # longest other text from a received file or about it, as a reason or a finding's text; what was
@@ -63,6 +73,12 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
 _NAME = 100
 _EXTENSION = 10
 _DOWNLOAD = "/api/method/haflinger_saddle.intake.download"
+# The reason a PDF and an XML file of one e-invoice wait for where the PDF holds another XML.
+DIFFER = "PDF and XML differ"
+# A file read as an e-invoice: its row, what was read, and whether it is an XML file or a PDF.
+type _Found = tuple[Document, reading.Read, reading.Kind]
+# What an intake that came by e-mail keeps of it, on each intake it gives.
+_EMAIL = ("communication", "email_sender", "email_subject", "email_date")
 # What Frappe takes for markup or a folder in a received file's name, which it then can't read
 # again: replaced by `_` in the name the file is stored under; the intake shows the name as sent.
 _MANGLED = re.compile(r"[<>/\\]")
@@ -86,23 +102,135 @@ def create(files: Iterable[tuple[str, bytes]]) -> Document:
     for once the transaction is committed (REQ-003-PRS-F005)."""
     doc = frappe.get_doc({"doctype": DOCTYPE, "status": "Received"}).insert()
     for file_name, content in files:
-        # Frappe takes a File without content for one stored already under its name.
-        if not content:
-            frappe.throw(_("{0} is empty.").format(escape_html(file_name)))
-        file = frappe.get_doc(
-            {
-                "doctype": "File",
-                "file_name": _MANGLED.sub("_", file_name),
-                "attached_to_doctype": DOCTYPE,
-                "attached_to_name": doc.name,
-                "is_private": 1,
-                "content": content,
-            }
-        ).insert(ignore_permissions=True)
-        doc.append("files", {"file": file.name, "file_name": _shown(file_name)})
+        _add_file(doc, file_name, content)
     doc.save()
     _queue(doc.name)
     return doc
+
+
+def _add_file(doc: Document, file_name: str, content: bytes) -> None:
+    """A received file, kept as a private file of the intake, as its row."""
+    # Frappe takes a File without content for one stored already under its name.
+    if not content:
+        frappe.throw(_("{0} is empty.").format(escape_html(file_name)))
+    file = frappe.get_doc(
+        {
+            "doctype": "File",
+            "file_name": _MANGLED.sub("_", file_name),
+            "attached_to_doctype": DOCTYPE,
+            "attached_to_name": doc.name,
+            "is_private": 1,
+            "content": content,
+        }
+    ).insert(ignore_permissions=True)
+    doc.append("files", {"file": file.name, "file_name": _shown(file_name)})
+
+
+def received_email(email: Document, method: str | None = None) -> None:
+    """Frappe's `after_insert` of a Communication: an e-mail received for an intake, or by an
+    e-mail account that appends to the intake, has its attachments taken, once Frappe has stored
+    them and committed (REQ-003-PRS-F004)."""
+    if email.sent_or_received == "Received" and (
+        email.reference_doctype == DOCTYPE or _appends_to_intake(email.email_account)
+    ):
+        _queue_take(email.name)
+
+
+def _appends_to_intake(account: str | None) -> bool:
+    if not account:
+        return False
+    doc = frappe.get_cached_doc("Email Account", account)
+    folders = doc.get("imap_folder") or ()
+    return doc.append_to == DOCTYPE or any(folder.append_to == DOCTYPE for folder in folders)
+
+
+def _queue_take(communication: str, intake: str | None = None) -> None:
+    frappe.enqueue(
+        receive,
+        queue="long",
+        timeout=_TAKE_TIME_LIMIT,
+        enqueue_after_commit=True,
+        communication=communication,
+        intake=intake,
+    )
+
+
+def receive(communication: str, intake: str | None = None) -> None:
+    """The background job for a received e-mail: its non-empty attachments, kept as received
+    files with its sender, subject and date, on `intake`, else on the intake Frappe made for it,
+    where no one has touched it yet, else on one of its own, whose reading is then queued. An
+    e-mail Frappe added to an earlier intake is shown on its own; the earlier intake stays as it
+    was (REQ-003-PRS-F004). An error the job doesn't expect gives the e-mail's intake Failed,
+    "reading stopped", logged, rather than one left Received or none."""
+    email = frappe.get_doc("Communication", communication)
+    frappe.db.savepoint("haflinger_intake_receive")
+    try:
+        name = _take(email, intake)
+    except Exception:  # noqa: BLE001 - no e-mail is left without an intake (REQ-003-URS-F002)
+        _roll_back("haflinger_intake_receive")
+        frappe.log_error(title=_("Receiving the e-mail {0} stopped").format(communication))
+        doc = _intake_for(email, intake)
+        doc.status, doc.reason = "Failed", READING_STOPPED
+        doc.save(ignore_permissions=True)
+        return
+    if name:
+        _queue(name)
+
+
+def _take(email: Document, intake: str | None) -> str | None:
+    """The intake that takes the e-mail, with its attachments; None where one took it already."""
+    if intake is None and frappe.db.exists(DOCTYPE, {"communication": email.name}):
+        return None
+    doc = _intake_for(email, intake)
+    for file in frappe.get_all(
+        "File",
+        filters={"attached_to_doctype": "Communication", "attached_to_name": email.name},
+        fields=["name", "file_name"],
+        order_by="creation, name",
+    ):
+        content = frappe.get_doc("File", file.name).get_content(encodings=())
+        if content:
+            _add_file(doc, file.file_name, content)
+    doc.save(ignore_permissions=True)
+    return doc.name
+
+
+def _intake_for(email: Document, intake: str | None) -> Document:
+    """The intake for the e-mail, with its sender, subject and date: `intake`, else the one
+    Frappe made for it, where no one has touched it yet; else a new one, to which the e-mail is
+    moved where Frappe added it to another intake."""
+    if intake is None and email.reference_doctype == DOCTYPE:
+        intake = email.reference_name
+    doc = _untouched(intake)
+    if doc is None:
+        doc = frappe.get_doc({"doctype": DOCTYPE, "status": "Received"})
+        doc.email_sender = email.sender
+        doc.insert(ignore_permissions=True)
+        if email.reference_doctype == DOCTYPE:
+            email.db_set("reference_name", doc.name, update_modified=False)
+    doc.communication, doc.email_sender = email.name, email.sender
+    doc.email_subject = _text(email.subject or "")
+    doc.email_date = email.communication_date
+    return doc
+
+
+def _untouched(intake: str | None) -> Document | None:
+    """The intake, locked, where it is Received, not being read, and without an e-mail or files;
+    else None."""
+    if not intake:
+        return None
+    found = frappe.db.get_value(
+        DOCTYPE,
+        intake,
+        ["status", "reading_started", "communication"],
+        as_dict=True,
+        for_update=True,
+    )
+    if not found or found.status != "Received" or found.reading_started or found.communication:
+        return None
+    if frappe.db.exists("E-Invoice Intake File", {"parenttype": DOCTYPE, "parent": intake}):
+        return None
+    return frappe.get_doc(DOCTYPE, intake)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -119,15 +247,33 @@ def close(intake: str) -> None:
 @frappe.whitelist(methods=["POST"])
 def read_again(intake: str) -> None:
     """The intake Received again, without what was read and found, and its reading queued, unless
-    it has a draft or is being read (REQ-003-PRS-F002)."""
+    it has a draft or is being read (REQ-003-PRS-F002). An intake of an e-mail without files, as
+    one whose take failed or never ran, takes the e-mail's attachments again (REQ-003-PRS-F004)."""
     doc = _changeable(intake)
+    email = None
+    if not doc.files:
+        email = doc.communication or frappe.db.get_value(
+            "Communication",
+            {
+                "reference_doctype": DOCTYPE,
+                "reference_name": doc.name,
+                "sent_or_received": "Received",
+            },
+            "name",
+            order_by="creation desc",
+        )
     held = _clear(doc)
     doc.status, doc.reason, doc.reading_started = "Received", None, None
     for row in doc.files:
         row.result = None
+    if email:
+        doc.communication = None
     doc.save()
     _delete(held)
-    _queue(doc.name)
+    if email:
+        _queue_take(email, doc.name)
+    else:
+        _queue(doc.name)
 
 
 def _changeable(intake: str) -> Document:
@@ -193,12 +339,16 @@ def read(intake: str) -> None:
         # Rolling back to a savepoint leaves the held files written on disk.
         for file in kept:
             file.on_rollback()
-        try:
-            frappe.db.rollback(save_point="haflinger_intake_read")
-        except Exception:  # noqa: BLE001 - the database ended the transaction, the savepoint too
-            frappe.db.rollback()
+        _roll_back("haflinger_intake_read")
         frappe.log_error(title=_("Reading the e-invoice intake {0} stopped").format(intake))
         _fail_stopped(intake)
+
+
+def _roll_back(save_point: str) -> None:
+    try:
+        frappe.db.rollback(save_point=save_point)
+    except Exception:  # noqa: BLE001 - the database ended the transaction, the savepoint too
+        frappe.db.rollback()
 
 
 def _fail_stopped(intake: str) -> None:
@@ -232,13 +382,13 @@ def _start(intake: str) -> bool:
 
 def _read(doc: Document, kept: list[Document]) -> None:
     job_deadline = time.monotonic() + JOB_TIME_LIMIT
-    found: reading.Read | None = None
+    found: list[_Found] = []
     failure: str | None = None
     no_e_invoice: list[str] = []
     for row in doc.files:
         content = _own_file(doc, row.file).get_content(encodings=())
         now = time.monotonic()
-        if reading.kind(content) is None:
+        if (kind := reading.kind(content)) is None:
             row.result = _("not read: neither an XML file nor a PDF")
             continue
         if len(content) > reading.MAX_SIZE:
@@ -270,11 +420,13 @@ def _read(doc: Document, kept: list[Document]) -> None:
             failure = failure or READING_STOPPED
         else:
             row.result = E_INVOICE
-            found = found or read_file
+            found.append((row, read_file, kind))
     held = _clear(doc)
-    if found is not None:
-        _store(doc, found, kept)
-        doc.status, doc.reason = "Waiting", NO_DRAFT_YET
+    if found:
+        first, *others = _e_invoices(found)
+        _settle(doc, first, kept)
+        for e_invoice in others:
+            _split_off(doc, e_invoice, kept)
     elif failure is not None:
         doc.status, doc.reason = "Failed", _cut(failure, _TEXT)
     else:
@@ -283,6 +435,68 @@ def _read(doc: Document, kept: list[Document]) -> None:
     doc.reading_started = None
     doc.save(ignore_permissions=True)
     _delete(held)
+
+
+def _e_invoices(
+    found: list[_Found],
+) -> list[list[_Found]]:
+    """The files read, as e-invoices in the order of their first file: a PDF and an XML file with
+    the same seller name and invoice number (BT-1) are one e-invoice; any other file is one of
+    its own, as a second XML file with that number (REQ-003-PRS-F004)."""
+    e_invoices: list[list[_Found]] = []
+    open_pair: dict[tuple[str, str], list[_Found]] = {}
+    for item in found:
+        values = item[1].values
+        seller, number = (values.get("seller") or {}).get("name"), values.get("number")
+        key = (str(seller), str(number)) if seller and number else None
+        pair = open_pair.pop(key, None) if key else None
+        if pair is not None and pair[0][2] != item[2]:
+            pair.append(item)
+            continue
+        e_invoices.append([item])
+        if key:
+            open_pair[key] = e_invoices[-1]
+    return e_invoices
+
+
+def _settle(
+    doc: Document,
+    e_invoice: list[_Found],
+    kept: list[Document],
+) -> None:
+    """What was read of one e-invoice stored on its intake, from its XML file where it came
+    with a PDF; Waiting, "PDF and XML differ", where the XML the PDF holds isn't that XML file
+    byte for byte (REQ-003-PRS-F004)."""
+    read_file = next((item for item in e_invoice if item[2] == "xml"), e_invoice[0])[1]
+    _store(doc, read_file, kept)
+    same = len({item[1].xml_sha256 for item in e_invoice}) == 1
+    doc.status, doc.reason = "Waiting", NO_DRAFT_YET if same else DIFFER
+
+
+def _split_off(
+    doc: Document,
+    e_invoice: list[_Found],
+    kept: list[Document],
+) -> None:
+    """A further e-invoice of an e-mail: an intake of its own, with the e-mail's sender, subject
+    and date, its files moved there from `doc` (REQ-003-PRS-F004)."""
+    rows = [item[0] for item in e_invoice]
+    moved = {id(row) for row in rows}
+    new = frappe.get_doc(
+        {
+            "doctype": DOCTYPE,
+            "status": "Received",
+            **{field: doc.get(field) for field in _EMAIL},
+            "files": [
+                {"file": row.file, "file_name": row.file_name, "result": row.result} for row in rows
+            ],
+        }
+    ).insert(ignore_permissions=True)
+    for row in rows:
+        frappe.db.set_value("File", row.file, "attached_to_name", new.name)
+    doc.set("files", [row for row in doc.files if id(row) not in moved])
+    _settle(new, e_invoice, kept)
+    new.save(ignore_permissions=True)
 
 
 def _clear(doc: Document) -> list[str]:

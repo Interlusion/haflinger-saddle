@@ -135,6 +135,18 @@ def test_the_files_an_e_invoice_holds_come_back_whole() -> None:
     assert documents[0]["attachment"]["content"] == "1024 bytes"
 
 
+def test_the_xml_read_is_named_by_its_checksum() -> None:
+    """So that a PDF and an XML file of one e-mail can be told the same e-invoice or not."""
+    xml = ubl_invoice()
+    from_xml = reading.read_file(xml, timeout=60)
+    from_pdf = reading.read_file(plain_pdf(attachment=("factur-x.xml", xml)), timeout=60)
+    other = reading.read_file(
+        plain_pdf(attachment=("factur-x.xml", ubl_invoice(prepaid="1.00"))), timeout=60
+    )
+    assert from_xml.xml_sha256 == from_pdf.xml_sha256 != other.xml_sha256
+    assert len(from_xml.xml_sha256) == 64
+
+
 def test_what_was_read_is_kept_where_the_time_ends_during_a_check() -> None:
     read_line = {
         "outcome": "read",
@@ -142,6 +154,7 @@ def test_what_was_read_is_kept_where_the_time_ends_during_a_check() -> None:
         "findings": [],
         "checks": ["Official rules", "German VAT check"],
         "held": [],
+        "xml_sha256": "0" * 64,
     }
     rules = {"findings": [{"list": "Official rules", "flag": "warning", "rule": "BR-1"}]}
     stdout = json.dumps(read_line).encode() + b"\n" + json.dumps(rules).encode() + b'\n{"find'
