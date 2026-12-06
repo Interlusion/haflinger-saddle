@@ -299,11 +299,11 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F019: The IBAN warning
 
-**Description**: Where an e-invoice asks for payment by credit transfer to an account (BT-84) that none of the supplier's bank accounts that aren't disabled holds, the intake and the draft SHALL show a warning naming the account, and the payee (BG-10) where it isn't the seller. The warning SHALL offer the operator to add the account to the supplier, which ends it for this and later e-invoices.
+**Description**: Where an e-invoice asks for payment by credit transfer to an account (BT-84) that none of the supplier's bank accounts that aren't disabled holds, as IBAN or account number, and its payment means isn't one REQ-003-PRS-F024 names, the intake and the draft SHALL show a warning naming the account, and the payee (BG-10) where it isn't the seller. The warning SHALL offer the operator to add the account to the supplier, which ends it for this and later e-invoices.
 
 **Related URS**: REQ-003-URS-F006
 
-**Definition of Done**: an e-invoice with an IBAN the supplier has shows no warning; one with another IBAN, one whose IBAN is only on a disabled bank account, and one for a supplier without bank accounts show it on intake and draft; one with two accounts, one unknown, names that one; after the operator adds the account from the warning, the next e-invoice with it shows none (`test_iban_warning`, in a bench).
+**Definition of Done**: an e-invoice with an IBAN the supplier has shows no warning; one with another IBAN, one whose IBAN is only on a disabled bank account, and one for a supplier without bank accounts show it on intake and draft; one with two accounts, one unknown, names that one; after the operator adds the account from the warning, on the intake or the draft, the next e-invoice with it shows none (`test_iban_warning`, in a bench; `test_accounts_the_supplier_doesnt_hold_are_named_with_another_payee`).
 
 #### REQ-003-PRS-F020: The taxes
 
@@ -339,9 +339,9 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F024: Paid or collected already
 
-**Description**: Where the amount due (BT-115) is less than the grand total (BT-112), or the payment means (BT-81) is a direct debit (`49`, `59`) or a card (`48`, `54`, `55`), the intake and the draft SHALL show a warning naming the amount paid (BT-113) or the payment means.
+**Description**: Where the e-invoice states an amount paid (BT-113) above 0, or the payment means (BT-81) is a direct debit (`49`, `59`) or a card (`48`, `54`, `55`), the intake and the draft SHALL show a warning naming the amount paid or the payment means.
 
-**Related URS**: REQ-003-URS-F005 | **Rationale**: ERPNext shows the grand total as outstanding; an invoice the supplier collects by direct debit, or that was paid in advance, would otherwise be paid a second time.
+**Related URS**: REQ-003-URS-F005 | **Rationale**: ERPNext shows the grand total as outstanding; an invoice the supplier collects by direct debit, or that was paid in advance, would otherwise be paid a second time. The difference between the grand total and the amount due also holds the rounding amount (BT-114), so it doesn't tell what was paid.
 
 **Definition of Done**: an e-invoice with a prepaid amount, and one with the means `59`, each show the warning on intake and draft; one with the means `58` and nothing prepaid shows none (`test_paid_warning`, in a bench).
 
