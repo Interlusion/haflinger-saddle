@@ -7,14 +7,16 @@ rules and, for a seller in Germany (REQ-001-PRS-F009), the German VAT check run 
 within `check_seconds` and all within `seconds` of the start (REQ-003-PRS-F008). Writes a line
 of JSON to standard output as each is done, so that the parent keeps what was read where it
 ends the child during a check: first `{"outcome": "read", "values": ..., "findings": [...],
-"checks": [...], "held": [...]}`, the files the e-invoice holds (BT-125) with their content as
-Base64, or the outcome `no e-invoice` for a PDF that holds none, or `refused` where
-Haflinger refuses the file, with the `reason`; then `{"findings": [...]}` for each check.
+"checks": [...], "held": [...], "xml_sha256": ...}`, the files the e-invoice holds (BT-125)
+with their content as Base64 and the SHA-256 of the XML read, or the outcome `no e-invoice` for
+a PDF that holds none, or `refused` where Haflinger refuses the file, with the `reason`; then
+`{"findings": [...]}` for each check.
 Imports Haflinger and nothing of Frappe.
 """
 
 import base64
 import dataclasses
+import hashlib
 import json
 import math
 import resource
@@ -138,6 +140,7 @@ def lines(
         "findings": _findings("Reading", result.findings),
         "checks": [listed for listed, _ in checks],
         "held": _held(result.invoice),
+        "xml_sha256": hashlib.sha256(xml).hexdigest(),
     }
     for listed, check in checks:
         seconds_left = min(check_seconds, deadline - time.monotonic())
