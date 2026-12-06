@@ -199,6 +199,23 @@ class TestIntake(IntakeTestCase):
         self.assertIn("scan.pdf", self.results(doc))
         self.assertTrue(self.results(doc)["scan.pdf"])
 
+    def test_a_pdf_haflinger_can_not_read_fails_with_its_reason(self):
+        # A name of its own, as Frappe refuses to store a broken PDF named so.
+        doc = self.read(self.received(("kaputt.bin", b"%PDF-1.7\n broken")))
+        self.assertEqual(doc.status, "Failed")
+        self.assertIn("kaputt.bin", doc.reason)
+        self.assertTrue(self.results(doc)["kaputt.bin"].startswith("refused: "))
+
+    def test_a_pdf_too_large_once_unpacked_fails_too_large(self):
+        xml = ubl_invoice().replace(b"</Invoice>", b" " * 20_000 + b"</Invoice>")
+        pdf = plain_pdf(attachment=("factur-x.xml", xml), compressed=True)
+        with patch.object(reading, "MAX_SIZE", 8000):
+            doc = self.read(self.received(("rechnung.pdf", pdf)))
+        self.assertEqual((doc.status, doc.reason), ("Failed", "too large"))
+        result = self.results(doc)["rechnung.pdf"]
+        self.assertTrue(result.startswith("too large: "), result)
+        self.assertIn("factur-x.xml", result)
+
     def test_a_reading_that_stops_fails_with_the_reason(self):
         with (
             patch.object(reading, "CHILD", "haflinger_saddle.no_such_module"),

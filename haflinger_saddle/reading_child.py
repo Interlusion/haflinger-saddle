@@ -9,8 +9,9 @@ of JSON to standard output as each is done, so that the parent keeps what was re
 ends the child during a check: first `{"outcome": "read", "values": ..., "findings": [...],
 "checks": [...], "held": [...], "xml_sha256": ...}`, the files the e-invoice holds (BT-125)
 with their content as Base64 and the SHA-256 of the XML read, or the outcome `no e-invoice` for
-a PDF that holds none, or `refused` where Haflinger refuses the file, with the `reason`; then
-`{"findings": [...]}` for each check.
+a PDF that holds none, `too large` for a file or embedded invoice larger than `max_size`, or
+`refused` where Haflinger refuses the file otherwise, as a PDF it can't read, with the `reason`;
+then `{"findings": [...]}` for each check.
 Imports Haflinger and nothing of Frappe.
 """
 
@@ -26,7 +27,16 @@ from collections.abc import Callable, Iterable, Iterator
 from datetime import date
 from decimal import Decimal
 
-from haflinger import Finding, Invoice, InvoiceReadError, check_german_vat, read_invoice, validate
+from haflinger import (
+    Finding,
+    InputTooLargeError,
+    Invoice,
+    InvoiceReadError,
+    NoInvoiceError,
+    check_german_vat,
+    read_invoice,
+    validate,
+)
 from haflinger.pdf import extract_xml
 
 # What the parent waits for beyond the checks: the JSON written and the process ended.
@@ -118,14 +128,24 @@ def lines(
     if kind == "pdf":
         try:
             xml = extract_xml(data, max_size=max_size)
-        except InvoiceReadError as error:
+        except NoInvoiceError as error:
             yield {"outcome": "no e-invoice", "reason": str(error)}
+            return
+        except InputTooLargeError as error:
+            yield {"outcome": "too large", "reason": str(error)}
+            return
+        except InvoiceReadError as error:
+            # Haflinger's reason names the PDF.
+            yield {"outcome": "refused", "reason": str(error)}
             return
         if _is_pdf(xml):
             yield {"outcome": "refused", "reason": "the PDF's embedded invoice is a PDF itself"}
             return
     try:
         result = read_invoice(xml, max_size=max_size)
+    except InputTooLargeError as error:
+        yield {"outcome": "too large", "reason": str(error)}
+        return
     except InvoiceReadError as error:
         prefix = "the PDF's embedded invoice: " if kind == "pdf" else ""
         yield {"outcome": "refused", "reason": f"{prefix}{error}"}

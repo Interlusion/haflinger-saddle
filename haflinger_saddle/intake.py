@@ -427,6 +427,9 @@ def _read(doc: Document, kept: list[Document]) -> None:
         except reading.NotAnEInvoice as error:
             row.result = _("no e-invoice: {0}").format(_text(error))
             no_e_invoice.append(f"{row.file_name}: {_text(error)}")
+        except reading.TooLarge as error:
+            row.result = _("too large: {0}").format(_text(error))
+            failure = failure or "too large"
         except reading.OutOfTime:
             row.result = _("not read: time limit")
             failure = failure or "time limit"
