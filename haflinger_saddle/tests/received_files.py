@@ -18,7 +18,7 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
   <cbc:IssueDate>2026-11-02</cbc:IssueDate>
   <cbc:DueDate>{due_date}</cbc:DueDate>
   <cbc:InvoiceTypeCode>{type_code}</cbc:InvoiceTypeCode>
-  <cbc:DocumentCurrencyCode>{currency}</cbc:DocumentCurrencyCode>
+  <cbc:DocumentCurrencyCode>{currency}</cbc:DocumentCurrencyCode>{tax_currency}
   <cbc:BuyerReference>Einkauf</cbc:BuyerReference>{period}{corrects}{held}
   <cac:AccountingSupplierParty>
     <cac:Party>
@@ -63,7 +63,7 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
         <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
       </cac:TaxCategory>
     </cac:TaxSubtotal>{extra_subtotal}
-  </cac:TaxTotal>
+  </cac:TaxTotal>{tax_in_tax_currency}
   <cac:LegalMonetaryTotal>
     <cbc:LineExtensionAmount currencyID="EUR">300.00</cbc:LineExtensionAmount>
     <cbc:TaxExclusiveAmount currencyID="EUR">300.00</cbc:TaxExclusiveAmount>
@@ -197,6 +197,7 @@ def ubl_invoice(
     vat: tuple[str, str] = ("S", "19"),
     extra_line: tuple[str, str, str] | None = None,
     charge_rate: str = "19",
+    tax_currency: tuple[str, str] | None = None,
 ) -> bytes:
     """The invoice of `seller`, as XML text, numbered `number`, with a delivery period (BG-14)
     where `period`, `prepaid` paid already (BT-113), a second BT-20 that Haflinger drops where
@@ -210,14 +211,15 @@ def ubl_invoice(
     (BT-155), the buyer's item identifier (BT-156), a GTIN (BT-157), its line's and its VAT
     group's category and rate (BT-151, BT-152), a second line as a category, rate and amount,
     with a VAT group of its own, and the charge's rate (BT-103), as given, whatever its totals
-    and amounts say."""
+    and amounts say; with `tax_currency`, a currency and the VAT in it, the VAT accounting
+    currency (BT-6) and the VAT total in it (BT-111)."""
     payable = Decimal("357.00") - Decimal(prepaid)
     seller_tax = "".join(
         _TAX_SCHEME.format(id=value, scheme=scheme)
         for value, scheme in ((seller_vat, "VAT"), (seller_tax_number, "FC"))
         if value
     )
-    return _INVOICE.format(
+    text = _INVOICE.format(
         number=number,
         seller=seller,
         seller_tax=seller_tax,
@@ -230,6 +232,17 @@ def ubl_invoice(
         due_date=due_date,
         type_code=type_code,
         corrects=_CORRECTS.format(number=corrects) if corrects else "",
+        tax_currency=(
+            f"\n  <cbc:TaxCurrencyCode>{tax_currency[0]}</cbc:TaxCurrencyCode>"
+            if tax_currency
+            else ""
+        ),
+        tax_in_tax_currency=(
+            f'\n  <cac:TaxTotal><cbc:TaxAmount currencyID="@TAX@">{tax_currency[1]}'
+            "</cbc:TaxAmount></cac:TaxTotal>"
+            if tax_currency
+            else ""
+        ),
         charge=_CHARGE.format(reason=charge[0], amount=charge[1], rate=charge_rate)
         if charge
         else "",
@@ -276,7 +289,12 @@ def ubl_invoice(
         prepaid=prepaid,
         payable=payable,
         dropped=_DROPPED if dropped else "",
-    ).encode()
+    )
+    # Every amount in the invoice's currency, and BT-111 in the VAT accounting currency.
+    text = text.replace('currencyID="EUR"', f'currencyID="{currency}"')
+    if tax_currency:
+        text = text.replace('currencyID="@TAX@"', f'currencyID="{tax_currency[0]}"')
+    return text.encode()
 
 
 def plain_pdf(

@@ -23,9 +23,10 @@ from unittest.mock import patch
 
 import frappe
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import PurchaseInvoice
+from erpnext.stock.get_item_details import get_item_tax_map
 from frappe.email.receive import InboundMail
 from frappe.model.document import Document
-from frappe.utils import now_datetime
+from frappe.utils import fmt_money, now_datetime
 from frappe.utils.response import as_raw
 from rq.timeouts import JobTimeoutException
 
@@ -1959,3 +1960,126 @@ class TestTaxes(DraftTestCase):
             number=self.unique("R"), vat=("<a href='https://example.com'>Z</a>", "0")
         )
         self.assertNotIn("<a", doc.draft_warnings or "")
+
+
+class TestTotals(DraftTestCase):
+    def setUp(self):
+        super().setUp()
+        without_code_lists()
+        make_list(codes.UNITS, "2026-12-01", {"H87": [("UOM", "Nos")]})
+        make_list(
+            codes.VAT_CATEGORIES,
+            "2026-12-01",
+            {"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)]},
+        )
+
+    def differences(self, draft) -> list[str]:
+        """What the draft's form shows of the totals check, as it loads (REQ-003-PRS-F021)."""
+        draft = frappe.get_doc(PURCHASE_INVOICE, draft.name)
+        draft.run_method("onload")
+        return draft.get_onload().get("haflinger_totals") or []
+
+    def line(self, draft, term: str) -> str:
+        """The one line of the check that names the business term."""
+        (line,) = [line for line in self.differences(draft) if f"({term})" in line]
+        return line
+
+    def assert_shown(self, draft, term: str, erpnext: float, stated: float, currency="EUR"):
+        line = self.line(draft, term)
+        self.assertIn(f"ERPNext {fmt_money(erpnext, currency=currency)}", line)
+        self.assertIn(f"({term}) {fmt_money(stated, currency=currency)}", line)
+
+    def test_totals(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        self.assertEqual((draft.net_total, draft.total_taxes_and_charges), (300, 57))
+        self.assertEqual(self.differences(draft), [])
+
+    def test_a_tax_template_changed_by_the_reviewer_shows_the_totals_that_differ(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        row = draft.items[0]
+        row.item_tax_template = VAT_7
+        row.item_tax_rate = get_item_tax_map(doc=draft.as_dict(), tax_template=VAT_7)
+        draft.save()
+        self.assert_shown(draft, "BT-110", 21, 57)
+        self.assert_shown(draft, "BT-112", 321, 357)
+        self.assertNotIn("BT-109", " ".join(self.differences(draft)))
+
+    def test_a_credit_notes_totals_are_compared_in_erpnexts_signs(self):
+        draft = self.draft(self.intake_of(number=self.unique("G"), type_code="381"))
+        self.assertEqual(draft.grand_total, -357)
+        self.assertEqual(self.differences(draft), [])
+
+    def test_the_vat_in_the_companys_currency_is_compared_with_bt_111(self):
+        frappe.db.set_value("Currency", "USD", "enabled", 1)
+        frappe.get_doc(
+            {
+                "doctype": "Currency Exchange",
+                "date": "2026-01-01",
+                "from_currency": "USD",
+                "to_currency": "EUR",
+                "exchange_rate": 0.9,
+                "for_buying": 1,
+                "for_selling": 1,
+            }
+        ).insert()
+        # ERPNext books an invoice in USD to a payable account in USD.
+        payable = frappe.get_doc(
+            {
+                "doctype": "Account",
+                "account_name": self.unique("Kreditoren USD"),
+                "parent_account": frappe.db.get_value(
+                    "Account", "2110 - Creditors - EX", "parent_account"
+                ),
+                "company": COMPANY,
+                "account_type": "Payable",
+                "account_currency": "USD",
+            }
+        ).insert()
+        seller = self.unique("Example Supplies Inc")
+        self.supplier(
+            seller,
+            OTHER_VAT,
+            default_currency="USD",
+            accounts=[{"company": COMPANY, "account": payable.name}],
+        )
+        doc = self.intake_of(
+            number=self.unique("R"),
+            seller=seller,
+            seller_vat=OTHER_VAT,
+            currency="USD",
+            tax_currency=("EUR", "50.00"),
+        )
+        draft = self.draft(doc)
+        self.assertEqual(draft.base_total_taxes_and_charges, 51.3)
+        self.assert_shown(draft, "BT-111", 51.3, 50, currency="EUR")
+        self.assertNotIn("BT-110", " ".join(self.differences(draft)))
+
+    def test_a_credit_notes_difference_shows_the_e_invoices_value_as_written(self):
+        draft = self.draft(self.intake_of(number=self.unique("G"), type_code="381"))
+        draft.items[0].rate = 110
+        draft.save()
+        self.assert_shown(draft, "BT-109", -330, 300)
+
+    def test_a_check_that_fails_says_so_and_leaves_the_form_working(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        with patch.object(purchase_invoice, "checked_totals", side_effect=RuntimeError("Example")):
+            (line,) = self.differences(draft)
+        self.assertIn("couldn't be checked", line)
+        intake_name = frappe.db.get_value(DOCTYPE, {"purchase_invoice": draft.name})
+        values = json.loads(frappe.db.get_value(DOCTYPE, intake_name, "read_values"))
+        values["totals"]["total_without_vat"] = "300,00"
+        frappe.db.set_value(DOCTYPE, intake_name, "read_values", json.dumps(values))
+        (line,) = self.differences(draft)
+        self.assertIn("couldn't be checked", line)
+
+    def test_an_amendment_is_checked_against_its_intake(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        draft.submit()
+        draft.reload()
+        draft.cancel()
+        amended = frappe.copy_doc(draft)
+        amended.docstatus = 0
+        amended.amended_from = draft.name
+        amended.items[0].rate = 110
+        amended.insert()
+        self.assert_shown(amended, "BT-109", 330, 300)
