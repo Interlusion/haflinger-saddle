@@ -65,6 +65,7 @@ from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.addresses import read_address_fields
 from haflinger_saddle.mapping.decimals import from_stored
 from haflinger_saddle.mapping.errors import MappingError
+from haflinger_saddle.mapping.identifiers import compact
 
 DOCTYPE = "E-Invoice Intake"
 # The time for the job that reads an intake's files, in seconds (REQ-003-PRS-F005).
@@ -928,6 +929,8 @@ def _finding(finding: dict[str, Any]) -> dict[str, object]:
 
 
 DRAFT_MADE = "Draft made"
+# The flags of a blocking finding (REQ-001, Terms), and "no verdict" (REQ-003-PRS-F006).
+_BLOCKING = ("fatal", "error", "no verdict")
 PURCHASE_INVOICE = "Purchase Invoice"
 PURCHASE_TAXES = "Purchase Taxes and Charges Template"
 ITEM_TAX = "Item Tax Template"
@@ -1366,32 +1369,116 @@ def draft_deleted(invoice: Document, method: str | None = None) -> None:
 
 
 def draft_onload(invoice: Document, method: str | None = None) -> None:
-    """Frappe's `onload` of a Purchase Invoice: for a draft made from an intake, or amended from
-    one, until it is submitted, each of its totals that differs from the e-invoice's, with both
-    values, for the form to show (REQ-003-PRS-F021). A check that can't be made says so, and
-    never keeps the form from opening or saving."""
-    if invoice.docstatus != 0:
+    """Frappe's `onload` of a Purchase Invoice made from an intake, or amended from one: its
+    intake, the e-invoice's findings and the warnings of an account the supplier doesn't hold
+    and of what is paid already (REQ-003-PRS-F006, REQ-003-PRS-F019, REQ-003-PRS-F024); and,
+    until it is submitted, each of its totals that differs from the e-invoice's, with both
+    values (REQ-003-PRS-F021). A check that can't be made says so, and never keeps the form
+    from opening or saving."""
+    found = _intake_of(invoice)
+    if found is None:
         return
-    read_values = _read_values_of(invoice)
-    if not read_values:
+    name, read_values = found
+    invoice.set_onload("haflinger_intake", name)
+    notes = _findings_note(name)
+    payment, unknown = safe_payment_notes(read_values, invoice.supplier)
+    invoice.set_onload("haflinger_notes", notes + payment)
+    invoice.set_onload("haflinger_unknown_accounts", unknown)
+    if invoice.docstatus != 0:
         return
     try:
         differences = _total_differences(invoice, read_values)
     except Exception as error:  # noqa: BLE001 - the form opens and saves whatever the check meets
-        reason = error.reason if isinstance(error, MappingError) else str(error)
-        differences = [_("The totals couldn't be checked: {0}").format(reason)]
+        differences = [_("The totals couldn't be checked: {0}").format(_reason(error))]
     invoice.set_onload("haflinger_totals", differences)
 
 
-def _read_values_of(invoice: Document) -> str | None:
-    """What the intake of the draft, or of the invoice it was amended from, read."""
+def _reason(error: Exception) -> str:
+    return error.reason if isinstance(error, MappingError) else str(error)
+
+
+def safe_payment_notes(read_values: str, supplier: str | None) -> tuple[list[str], list[str]]:
+    """`payment_notes`, or a note that they couldn't be worked out, with the reason, so that a
+    form never takes silence for no warning, and always opens."""
+    try:
+        return payment_notes(read_values, supplier)
+    except Exception as error:  # noqa: BLE001 - the form opens and saves whatever the check meets
+        note = _("The e-invoice's warnings couldn't be worked out: {0}")
+        return [note.format(_reason(error))], []
+
+
+def _findings_note(intake: str) -> list[str]:
+    """That the e-invoice has findings, and how many block: `fatal`, `error` and "no verdict"
+    (REQ-001, Terms; REQ-003-PRS-F006)."""
+    flags = frappe.get_all(
+        "E-Invoice Intake Finding", filters={"parenttype": DOCTYPE, "parent": intake}, pluck="flag"
+    )
+    if not flags:
+        return []
+    blocking = sum(flag in _BLOCKING for flag in flags)
+    if len(flags) == 1:
+        note = _("The e-invoice has 1 finding ({1} blocking): intake {2}")
+    else:
+        note = _("The e-invoice has {0} findings ({1} blocking): intake {2}")
+    return [note.format(len(flags), blocking, intake)]
+
+
+def payment_notes(read_values: str, supplier: str | None) -> tuple[list[str], list[str]]:
+    """The warnings of each account the e-invoice asks to be paid to that none of the supplier's
+    bank accounts that aren't disabled holds, naming another payee (REQ-003-PRS-F019), and of
+    what is paid or collected already (REQ-003-PRS-F024); and those accounts, for the intake to
+    offer adding them to the supplier. As text, which the forms escape."""
+    read = json.loads(read_values)
+    needed = {
+        key: read[key]
+        for key in ("currency_code", "seller", "payee", "payment_instructions", "totals")
+        if key in read
+    }
+    model = purchase_invoice.invoice_of_read(needed)
+    notes: list[str] = []
+    unknown: list[str] = []
+    if supplier:
+        rows = frappe.get_all(
+            "Bank Account",
+            filters={"party_type": "Supplier", "party": supplier, "disabled": 0},
+            fields=["iban", "bank_account_no"],
+        )
+        known = {
+            account
+            for row in rows
+            for value in (row.iban, row.bank_account_no)
+            if (account := compact(value))
+        }
+        for account, payee in purchase_invoice.unknown_accounts(model, known):
+            unknown.append(account)
+            note = _(
+                "The e-invoice asks for payment to {0}{1}, an account the supplier doesn't have"
+            )
+            paid_to = _(", for {0}").format(payee) if payee else ""
+            notes.append(note.format(account, paid_to))
+    paid, means = purchase_invoice.paid_already(model)
+    if paid is not None:
+        note = _("{0} was paid already (BT-113): ERPNext shows the grand total as outstanding")
+        notes.append(note.format(fmt_money(paid, currency=model.currency_code)))
+    if means:
+        note = _(
+            "The supplier collects it by its payment means {0} (BT-81); don't pay it by transfer"
+        )
+        notes.append(note.format(means))
+    return notes, unknown
+
+
+def _intake_of(invoice: Document) -> tuple[str, str] | None:
+    """The intake, and what it read, of the draft or of the invoice it was amended from."""
     name: str | None = invoice.name
     for _step in range(20):
         if not name:
             return None
-        read_values = frappe.db.get_value(DOCTYPE, {"purchase_invoice": name}, "read_values")
-        if read_values:
-            return read_values
+        found = frappe.db.get_value(
+            DOCTYPE, {"purchase_invoice": name}, ["name", "read_values"], as_dict=True
+        )
+        if found and found.read_values:
+            return found.name, found.read_values
         name = (
             invoice.amended_from
             if name == invoice.name

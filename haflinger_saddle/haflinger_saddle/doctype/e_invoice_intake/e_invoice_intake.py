@@ -20,6 +20,12 @@ class EInvoiceIntake(Document):
         # Whether it is being read, for the form to offer Close and Read again otherwise
         # (REQ-003-PRS-F002).
         self.set_onload("being_read", intake.being_read(self.status, self.reading_started))
+        # The warnings of an account the supplier doesn't hold, and of what is paid already, and
+        # the accounts to offer adding (REQ-003-PRS-F019, REQ-003-PRS-F024).
+        if self.read_values:
+            notes, unknown = intake.safe_payment_notes(self.read_values, self.supplier)
+            self.set_onload("haflinger_notes", notes)
+            self.set_onload("haflinger_unknown_accounts", unknown)
 
     def validate(self) -> None:
         intake.validate(self)

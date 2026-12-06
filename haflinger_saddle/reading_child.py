@@ -12,7 +12,7 @@ with their content as Base64 and the SHA-256 of the XML read, or the outcome `no
 a PDF that holds none, `too large` for a file or embedded invoice larger than `max_size`,
 `time limit` where Haflinger stops looking for the invoice in a PDF for its own time limit, or
 `refused` where Haflinger refuses the file otherwise, as a PDF it can't read, with the `reason`;
-then `{"findings": [...]}` for each check.
+then `{"list": ..., "findings": [...]}` for each check, also one that found nothing.
 The model goes as Haflinger's `invoice_to_data` writes it, without the contents of the files the
 e-invoice holds, which go in `held` (ADR-005). Imports Haflinger and nothing of Frappe.
 """
@@ -151,7 +151,7 @@ def lines(
     }
     for listed, check in checks:
         seconds_left = min(check_seconds, deadline - time.monotonic())
-        yield {"findings": _checked(listed, check, xml, max_size, seconds_left)}
+        yield {"list": listed, "findings": _checked(listed, check, xml, max_size, seconds_left)}
 
 
 def main() -> None:

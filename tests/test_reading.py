@@ -265,3 +265,26 @@ def test_a_pdf_haflinger_stops_looking_in_for_its_time_is_out_of_time(
     stdout = json.dumps(first).encode() + b"\n"
     with pytest.raises(reading.OutOfTime):
         reading.outcome(stdout, ended=False, error="")
+
+
+def test_a_check_that_finds_nothing_has_its_verdict() -> None:
+    """A check done is done, also where it found nothing (REQ-003-PRS-F006)."""
+    read_line = {
+        "outcome": "read",
+        "values": {"number": "R-1"},
+        "findings": [],
+        "checks": ["Official rules", "German VAT check"],
+        "held": [],
+        "xml_sha256": "0" * 64,
+    }
+    checks: list[dict[str, object]] = [
+        {"list": "Official rules", "findings": []},
+        {"list": "German VAT check", "findings": []},
+    ]
+    stdout = b"".join(json.dumps(line).encode() + b"\n" for line in (read_line, *checks))
+    assert reading.outcome(stdout, ended=False, error="").findings == ()
+
+
+def test_the_child_names_each_check_it_did() -> None:
+    lines = list(reading_child.lines(ubl_invoice(), "xml", reading.MAX_SIZE, 60, 45))
+    assert [line.get("list") for line in lines[1:]] == ["Official rules", "German VAT check"]

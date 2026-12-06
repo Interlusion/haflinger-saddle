@@ -2083,3 +2083,110 @@ class TestTotals(DraftTestCase):
         amended.items[0].rate = 110
         amended.insert()
         self.assert_shown(amended, "BT-109", 330, 300)
+
+
+IBAN = "DE79000000001234567890"
+
+
+class TestWarnings(DraftTestCase):
+    def notes(self, doc) -> str:
+        """What the intake's or draft's form shows of its warnings, as it loads."""
+        doc = frappe.get_doc(doc.doctype, doc.name)
+        doc.run_method("onload")
+        return " ".join(doc.get_onload().get("haflinger_notes") or [])
+
+    def seller(self) -> str:
+        return frappe.db.get_value("Supplier", {"supplier_name": SELLER})
+
+    def test_iban_warning(self):
+        doc = self.intake_of(number=self.unique("R"))
+        for shown in (self.notes(doc), self.notes(self.draft(doc))):
+            self.assertIn(IBAN, shown)
+        doc.run_method("onload")
+        self.assertEqual(doc.get_onload().get("haflinger_unknown_accounts"), [IBAN])
+        # Added as the warning offers: the next e-invoice with it shows none.
+        self.supplier_account(self.seller(), "DE79 0000 0000 1234 5678 90")
+        doc = self.intake_of(number=self.unique("R"))
+        for shown in (self.notes(doc), self.notes(self.draft(doc))):
+            self.assertNotIn(IBAN, shown)
+
+    def test_an_iban_only_on_a_disabled_account_or_another_one_warns(self):
+        self.supplier_account(self.seller(), IBAN, disabled=1)
+        self.supplier_account(self.seller(), OTHER_IBAN)
+        doc = self.intake_of(number=self.unique("R"))
+        for shown in (self.notes(doc), self.notes(self.draft(doc))):
+            self.assertIn(IBAN, shown)
+
+    def test_the_warning_names_another_payee(self):
+        doc = self.intake_of(number=self.unique("R"), payee="Example Factor AG")
+        self.assertIn("Example Factor AG", self.notes(doc))
+
+    def test_an_account_number_the_supplier_holds_counts(self):
+        if not frappe.db.exists("Bank", "Example Bank"):
+            frappe.get_doc({"doctype": "Bank", "bank_name": "Example Bank"}).insert()
+        frappe.get_doc(
+            {
+                "doctype": "Bank Account",
+                "account_name": self.unique("Konto"),
+                "bank": "Example Bank",
+                "party_type": "Supplier",
+                "party": self.seller(),
+                "bank_account_no": "12345678",
+            }
+        ).insert()
+        doc = self.intake_of(number=self.unique("R"), iban="12345678")
+        self.assertNotIn("12345678", self.notes(doc))
+
+    def test_the_draft_offers_to_add_the_account(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        draft = frappe.get_doc(PURCHASE_INVOICE, draft.name)
+        draft.run_method("onload")
+        self.assertEqual(draft.get_onload().get("haflinger_unknown_accounts"), [IBAN])
+
+    def test_an_invoice_collected_warns_only_of_that(self):
+        shown = self.notes(self.intake_of(number=self.unique("R"), means="59"))
+        self.assertIn("59", shown)
+        self.assertNotIn(IBAN, shown)
+
+    def test_one_failure_leaves_the_other_note(self):
+        doc = self.intake_of(number=self.unique("R"), dropped=True)
+        draft = self.draft(doc)
+        with patch.object(intake, "payment_notes", side_effect=RuntimeError("Example")):
+            shown = self.notes(draft)
+            self.assertIn(self.counted(doc), shown)
+            self.assertIn("couldn't be worked out", shown)
+            self.assertIn("couldn't be worked out", self.notes(doc))
+
+    def test_a_clean_check_counts_no_blocking_finding(self):
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        verdicts = [row.flag for row in doc.findings if row.flag == "no verdict"]
+        self.assertEqual(verdicts, [])
+
+    def test_paid_warning(self):
+        doc = self.intake_of(number=self.unique("R"), prepaid="100.00")
+        for shown in (self.notes(doc), self.notes(self.draft(doc))):
+            self.assertIn(fmt_money(100, currency="EUR"), shown)
+        doc = self.intake_of(number=self.unique("R"), means="59")
+        for shown in (self.notes(doc), self.notes(self.draft(doc))):
+            self.assertIn("59", shown)
+        doc = self.intake_of(number=self.unique("R"))
+        self.assertNotIn("BT-81", self.notes(doc))
+        self.assertNotIn("BT-113", self.notes(doc))
+
+    def counted(self, doc) -> str:
+        """The intake's findings as the draft counts them: blocking are `fatal`, `error` and "no
+        verdict"."""
+        blocking = sum(row.flag in ("fatal", "error", "no verdict") for row in doc.findings)
+        found = "1 finding" if len(doc.findings) == 1 else f"{len(doc.findings)} findings"
+        return f"{found} ({blocking} blocking): intake {doc.name}"
+
+    def test_findings(self):
+        doc = self.intake_of(number=self.unique("R"), dropped=True)
+        self.assertIn("HAFL-DROPPED", [row.rule for row in doc.findings])
+        self.assertIn(self.counted(doc), self.notes(self.draft(doc)))
+        with patch.object(reading, "CHECK_TIME_LIMIT", 0.001):
+            doc = self.intake_of(number=self.unique("R"))
+        # No verdict doesn't stop the draft; it is for the reviewer to check before submitting.
+        verdicts = [row.flag for row in doc.findings if row.list != "Reading"]
+        self.assertEqual(verdicts, ["no verdict", "no verdict"])
+        self.assertIn(self.counted(doc), self.notes(self.draft(doc)))
