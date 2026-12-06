@@ -49,7 +49,8 @@ class Precisions(NamedTuple):
 class DraftLine:
     """A line of the draft; a document charge has no unit code, and takes ERPNext's Default Stock
     UOM. Its item name is cut to what the field keeps, and its description, HTML as ERPNext keeps
-    it, holds the text whole, each line break kept."""
+    it, holds the text whole, each line break kept. Its identifiers recognize its item, and its
+    VAT category and rate its item tax template (REQ-003-PRS-F017, REQ-003-PRS-F020)."""
 
     item_name: str
     description: str
@@ -57,11 +58,17 @@ class DraftLine:
     qty: Decimal
     unit_code: str | None
     rate: Decimal
+    buyer_item_id: str | None = None
+    gtin: str | None = None
+    vat_category: str | None = None
+    vat_rate: Decimal | None = None
 
 
 @dataclass(frozen=True)
 class Draft:
-    """The values of a purchase invoice draft, and the rates the mapping had to round."""
+    """The values of a purchase invoice draft, and the rates the mapping had to round; the VAT
+    category and rate of its VAT breakdown group with the largest taxable amount, the first
+    among equal ones, which its purchase taxes template follows (REQ-003-PRS-F020)."""
 
     bill_no: str | None
     bill_date: date | None
@@ -72,6 +79,8 @@ class Draft:
     lines: tuple[DraftLine, ...]
     discount_amount: Decimal | None
     reports: tuple[MappingError, ...]
+    vat_category: str | None = None
+    vat_rate: Decimal | None = None
 
 
 def invoice_of_read(data: object) -> Invoice:
@@ -135,6 +144,10 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
         for row, charge in enumerate(invoice.charges, start=len(lines) + 1)
     ]
     corrected = [preceding.number for preceding in invoice.preceding_invoices if preceding.number]
+    # By size, also for a negative invoice; `max` keeps the first of equal ones.
+    main = max(
+        invoice.vat_breakdown, key=lambda group: abs(group.taxable_amount or 0), default=None
+    )
     return Draft(
         bill_no=invoice.number,
         bill_date=invoice.issue_date,
@@ -145,6 +158,8 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
         lines=tuple(lines),
         discount_amount=_discount(invoice, precisions, sign),
         reports=tuple(reports),
+        vat_category=main.category_code if main else None,
+        vat_rate=main.rate if main else None,
     )
 
 
@@ -192,6 +207,10 @@ def _line(
         qty=_signed(qty, sign),
         unit_code=line.unit_code,
         rate=_rate(line, qty, row, precisions.rate, reports),
+        buyer_item_id=line.buyer_item_id,
+        gtin=line.standard_item_id.value if line.standard_item_id else None,
+        vat_category=line.vat_category_code,
+        vat_rate=line.vat_rate,
     )
 
 
@@ -261,6 +280,8 @@ def _charge(charge: AllowanceCharge, row: int, precisions: Precisions, sign: Dec
         qty=_signed(qty, sign),
         unit_code=None,
         rate=rate,
+        vat_category=charge.vat_category_code,
+        vat_rate=charge.vat_rate,
     )
 
 
