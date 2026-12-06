@@ -283,11 +283,11 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F017: The items recognized
 
-**Description**: The app SHALL recognize a line's item by these steps in order, going to the next only where a step finds none: the seller's item identifier (BT-155) against the item's supplier part numbers for that supplier; the buyer's item identifier (BT-156) against the item codes; the standard identifier (BT-157) against the items' barcodes. A line without a recognized item SHALL have none.
+**Description**: The app SHALL recognize a line's item by these steps in order, going to the next only where a step finds none: the seller's item identifier (BT-155) against the item's supplier part numbers for that supplier; the buyer's item identifier (BT-156) against the item codes; the standard identifier (BT-157) against the items' barcodes, each compared exactly. An item that is disabled, isn't a purchase item or has variants doesn't count. A line without a recognized item SHALL have none. A line with one SHALL keep the e-invoice's rate, whatever ERPNext's price lists and pricing rules say.
 
 **Related URS**: REQ-003-URS-F003
 
-**Definition of Done**: each of the three identifiers recognizes its item; an unknown one, a supplier part number two items carry, and the barcode of a disabled item leave the line without an item (`test_items`, in a bench).
+**Definition of Done**: each of the three identifiers recognizes its item; an unknown one, a supplier part number two items carry, the barcode of a disabled item and the code of an item that isn't a purchase item leave the line without an item; a recognized item with a buying price of its own keeps the e-invoice's rate (`test_items`, in a bench).
 
 #### REQ-003-PRS-F018: Supplier part numbers learnt
 
@@ -307,11 +307,11 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F020: The taxes
 
-**Description**: The draft's purchase taxes and charges template SHALL be the company's template linked (REQ-001-PRS-F003) to the VAT category of the VAT breakdown group (BG-23) with the largest taxable amount (BT-116), the first in the e-invoice's order among equal ones, and, for the category `S`, holding its rate (BT-119). Each line and charge whose category (BT-151, BT-102) or, within `S`, rate (BT-152, BT-103) differs from that group SHALL get the company's item tax template linked and holding its rate the same way. Where no template fits, or several, the field SHALL stay empty, and the intake and the draft SHALL say why, naming the category and rate.
+**Description**: The draft's purchase taxes and charges template SHALL be the company's template linked (REQ-001-PRS-F003) to the VAT category of the VAT breakdown group (BG-23) with the largest taxable amount (BT-116), the first in the e-invoice's order among equal ones; where several are linked, for the category `S`, the one holding its rate (BT-119). Each line and charge whose category (BT-151, BT-102) differs from that group, or, within `S`, whose rate (BT-152, BT-103) that template doesn't hold, SHALL get the company's item tax template linked to its category and, within `S`, holding its rate. A line in `AE` or `K`, whose VAT the buyer owes at a rate the e-invoice doesn't state, SHALL get no item tax template where the purchase template holds no rate but 0, and the intake and the draft SHALL say that the reviewer chooses it. Where no template fits, or several, the field SHALL stay empty, and the intake and the draft SHALL say why, naming the category and rate. Disabled templates don't count.
 
-**Related URS**: REQ-003-URS-F004 | **Rationale**: The same links the outgoing direction reads (REQ-001-PRS-F003), read the other way. The rate decides only within `S`: a reverse-charge invoice (`AE`) states 0 %, while the buyer's template holds 19 % and −19 %.
+**Related URS**: REQ-003-URS-F004 | **Rationale**: The same links the outgoing direction reads (REQ-001-PRS-F003), read the other way. The rate decides only within `S`: a reverse-charge invoice (`AE`) states 0 %, while the buyer's templates hold 19 % and −19 %. ERPNext's German setup keeps its rates in item tax templates and its purchase templates at 0 % (read in ERPNext 16 on 2026-12-06); other setups have a purchase template per rate; both fit.
 
-**Definition of Done**: an e-invoice at 19 % `S` gets the template linked to `S` with 19 %; one with lines of 300.00 at 19 % and 100.00 at 7 % gets the 19 % template, and the 7 % lines and a 7 % charge the item tax template linked to `S` with 7 %; one at 0 % `AE` gets the template linked to `AE` that holds 19 % and −19 %; one at `Z` with no linked template gets none and the reason (`test_taxes`, in a bench).
+**Definition of Done**: with ERPNext's German setup, an e-invoice at 19 % `S` gets the purchase template linked to `S` and on its line the item tax template linked to `S` holding 19 %, and ERPNext computes its VAT; with a purchase template holding 19 %, one with lines at 19 % and 7 % gets that template, and only the 7 % line and a 7 % charge the item tax template holding 7 %; one at 0 % `AE` gets the template linked to `AE` and, with ERPNext's German setup, the note that the reviewer chooses the item tax template; one at `Z` with no linked template gets none and the reason, on the intake and the draft (`test_taxes`, in a bench).
 
 #### REQ-003-PRS-F021: The totals check
 
