@@ -46,3 +46,11 @@ persistent_cache_keys = ["haflinger_saddle:last_attempt:*"]
 # An intake whose reading stopped without a trace, as by a worker the system ended, is found at
 # each of the scheduler's looks and gets Failed, "reading stopped" (REQ-003-PRS-F002).
 scheduler_events = {"all": ["haflinger_saddle.intake.find_stopped"]}
+
+# An intake and its files are seen only by who may create purchase invoices for its company, and
+# the intake deleted only by who may delete them (REQ-003-PRS-NF001).
+permission_query_conditions = {
+    "E-Invoice Intake": "haflinger_saddle.intake_permissions.query_conditions",
+    "File": "haflinger_saddle.intake_permissions.file_query_conditions",
+}
+has_permission = {"E-Invoice Intake": "haflinger_saddle.intake_permissions.has_permission"}
