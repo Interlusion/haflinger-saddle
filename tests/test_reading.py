@@ -1,14 +1,18 @@
 """Received files read through Haflinger in a child process (REQ-003-PRS-F005, REQ-003-PRS-F008,
 ADR-004), and what is an XML file or a PDF (REQ-003, Terms)."""
 
+import dataclasses
 import json
 import subprocess
 from pathlib import Path
 from typing import NoReturn
 
 import pytest
+from haflinger import Invoice, TimeLimitError, read_invoice, write_cii
 
-from haflinger_saddle import reading
+from haflinger_saddle import reading, reading_child
+from haflinger_saddle.mapping.errors import MappingError
+from haflinger_saddle.mapping.purchase_invoice import invoice_of_read
 from haflinger_saddle.tests.received_files import plain_pdf, ubl_invoice
 
 
@@ -156,9 +160,9 @@ def test_the_files_an_e_invoice_holds_come_back_whole() -> None:
         reading.Held("../lieferschein.pdf", "application/pdf", content),
         reading.Held("zeiten.csv", "text/csv", b"a;b"),
     )
-    # What was read gives a held file's size, not its content.
+    # What was read leaves a held file's content out: the intake keeps the file.
     documents = read.values["supporting_documents"]
-    assert documents[0]["attachment"]["content"] == "1024 bytes"
+    assert "content" not in documents[0]["attachment"]
 
 
 def test_the_xml_read_is_named_by_its_checksum() -> None:
@@ -209,3 +213,55 @@ def test_an_error_while_waiting_for_the_child_ends_it(monkeypatch: pytest.Monkey
     with pytest.raises(RuntimeError):
         reading.read_file(ubl_invoice(), timeout=60)
     assert children[0].poll() is not None
+
+
+def _without_contents(invoice: Invoice) -> Invoice:
+    documents = tuple(
+        dataclasses.replace(
+            document, attachment=dataclasses.replace(document.attachment, content=None)
+        )
+        if document.attachment is not None
+        else document
+        for document in invoice.supporting_documents
+    )
+    return dataclasses.replace(invoice, supporting_documents=documents)
+
+
+def _received(kind: str) -> tuple[bytes, bytes]:
+    """A received file of the kind, and the XML Haflinger reads of it."""
+    ubl = ubl_invoice(period=True, held=(("a.pdf", "application/pdf", b"%PDF-1.7"),))
+    if kind == "cii":
+        model = read_invoice(ubl_invoice(period=True), max_size=reading.MAX_SIZE).invoice
+        cii = write_cii(model)
+        return cii, cii
+    if kind == "pdf":
+        return plain_pdf(attachment=("factur-x.xml", ubl)), ubl
+    return ubl, ubl
+
+
+@pytest.mark.parametrize("kind", ["ubl", "cii", "pdf"])
+def test_what_was_read_is_rebuilt_as_the_model(kind: str) -> None:
+    """The child writes the model with Haflinger's `invoice_to_data`, without held files'
+    contents, and the draft rebuilds it with `invoice_from_data` (ADR-005)."""
+    received, xml = _received(kind)
+    rebuilt = invoice_of_read(reading.read_file(received, timeout=60).values)
+    assert rebuilt == _without_contents(read_invoice(xml, max_size=reading.MAX_SIZE).invoice)
+
+
+def test_what_was_read_in_an_older_form_is_refused_to_be_read_again() -> None:
+    with pytest.raises(MappingError, match="read the intake again"):
+        invoice_of_read({"supporting_documents": [{"attachment": {"content": "3 bytes"}}]})
+
+
+def test_a_pdf_haflinger_stops_looking_in_for_its_time_is_out_of_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def slow(*_: object, **__: object) -> NoReturn:
+        raise TimeLimitError("the PDF takes more than 3 s to look for the invoice in")
+
+    monkeypatch.setattr(reading_child, "extract_xml", slow)
+    (first,) = reading_child.lines(plain_pdf(), "pdf", reading.MAX_SIZE, 60, 45)
+    assert first["outcome"] == "time limit"
+    stdout = json.dumps(first).encode() + b"\n"
+    with pytest.raises(reading.OutOfTime):
+        reading.outcome(stdout, ended=False, error="")
