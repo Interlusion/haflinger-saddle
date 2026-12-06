@@ -1,6 +1,7 @@
 // What was read and the files with their links for download, as the server escaped them
 // (REQ-003-PRS-F001, REQ-003-PRS-F009); closing an intake and reading it again, unless it has a
-// draft or is being read (REQ-003-PRS-F002).
+// draft or is being read (REQ-003-PRS-F002); creating the supplier from the e-invoice, and recording
+// its tax ID (REQ-003-PRS-F011, REQ-003-PRS-F012).
 frappe.ui.form.on("E-Invoice Intake", {
 	refresh(frm) {
 		frm.get_field("read_html").$wrapper.html(frm.doc.__onload?.read_html || "");
@@ -13,10 +14,25 @@ frappe.ui.form.on("E-Invoice Intake", {
 			frm.add_custom_button(__("Close"), () => call(frm, "close"));
 		}
 		frm.add_custom_button(__("Read again"), () => call(frm, "read_again"));
+		// The supplier created from the e-invoice, or the tax ID it lacks recorded
+		// (REQ-003-PRS-F011, REQ-003-PRS-F012).
+		if (frm.doc.status === "Waiting" && !frm.doc.supplier && !frm.is_dirty()) {
+			frm.add_custom_button(__("Create supplier"), () => call(frm, "create_supplier"));
+		}
+		const tax_id = frm.doc.__onload?.tax_id_offer;
+		if (tax_id && !frm.is_dirty()) {
+			const label = __("Record tax ID {0}", [frappe.utils.escape_html(tax_id)]);
+			frm.add_custom_button(label, () => call(frm, "record_tax_id"));
+		}
 	},
 });
 
 function call(frm, method) {
+	// A company or supplier chosen but not saved would be lost.
+	if (frm.is_dirty()) {
+		frappe.msgprint(__("Save the intake first."));
+		return;
+	}
 	frappe.call({
 		method: `haflinger_saddle.intake.${method}`,
 		args: { intake: frm.doc.name },

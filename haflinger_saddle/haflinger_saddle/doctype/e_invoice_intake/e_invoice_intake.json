@@ -12,6 +12,14 @@
   "seller_name",
   "invoice_number",
   "invoice_date",
+  "parties_section",
+  "company",
+  "supplier",
+  "column_break_parties",
+  "warnings",
+  "company_reason",
+  "supplier_reason",
+  "differ",
   "email_section",
   "email_sender",
   "email_subject",
@@ -78,6 +86,60 @@
    "fieldname": "invoice_date",
    "fieldtype": "Date",
    "label": "Invoice date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "parties_section",
+   "fieldtype": "Section Break",
+   "label": "Company and Supplier"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "read_only_depends_on": "eval:doc.status!='Waiting'"
+  },
+  {
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Supplier",
+   "options": "Supplier",
+   "read_only_depends_on": "eval:doc.status!='Waiting'"
+  },
+  {
+   "fieldname": "column_break_parties",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "warnings",
+   "fieldname": "warnings",
+   "fieldtype": "Small Text",
+   "label": "Warnings",
+   "read_only": 1
+  },
+  {
+   "fieldname": "company_reason",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "label": "Why no company was recognized",
+   "read_only": 1
+  },
+  {
+   "fieldname": "supplier_reason",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "label": "Why no supplier was recognized",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "differ",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "PDF and XML differ",
    "read_only": 1
   },
   {
@@ -176,7 +238,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 15:00:00.000000",
+ "modified": "2026-12-06 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "E-Invoice Intake",

@@ -25,6 +25,11 @@ the first (REQ-003-PRS-F004). An e-mail Frappe adds to an intake that has one al
 reply or by its subject, or files under another document, gets intakes of its own. Only an
 intake no one has touched yet takes an e-mail; one whose take failed is read again by taking
 the e-mail again.
+
+Reading recognizes the company and the supplier, or says why not; while the intake waits, the
+operator can choose either, or create the supplier from the e-invoice, and record the
+e-invoice's tax ID for a supplier without one (REQ-003-PRS-F010 to REQ-003-PRS-F012). The reason
+an e-invoice read waits for is what is still missing.
 """
 
 import json
@@ -42,7 +47,9 @@ from frappe.model.document import Document
 from frappe.utils import escape_html, now_datetime
 from rq.timeouts import BaseTimeoutException
 
-from haflinger_saddle import reading
+from haflinger_saddle import codes, reading, recognition
+from haflinger_saddle.mapping.addresses import read_address_fields
+from haflinger_saddle.mapping.errors import MappingError
 
 DOCTYPE = "E-Invoice Intake"
 # The time for the job that reads an intake's files, in seconds (REQ-003-PRS-F005).
@@ -469,8 +476,139 @@ def _settle(
     byte for byte (REQ-003-PRS-F004)."""
     read_file = next((item for item in e_invoice if item[2] == "xml"), e_invoice[0])[1]
     _store(doc, read_file, kept)
-    same = len({item[1].xml_sha256 for item in e_invoice}) == 1
-    doc.status, doc.reason = "Waiting", NO_DRAFT_YET if same else DIFFER
+    doc.differ = len({item[1].xml_sha256 for item in e_invoice}) > 1
+    # A company or supplier the intake has, as one the operator chose, is kept.
+    if not doc.company:
+        company = recognition.company(read_file.values)
+        doc.company, doc.company_reason = company.name, _text(company.reason or "") or None
+        doc.warnings = _text(company.warning or "") or None
+    if not doc.supplier:
+        supplier = recognition.supplier(read_file.values)
+        doc.supplier, doc.supplier_reason = supplier.name, _text(supplier.reason or "") or None
+    doc.flags.from_reading = True
+    doc.status = "Waiting"
+    doc.reason = waiting_reason(doc)
+
+
+def waiting_reason(doc: Document) -> str:
+    """What an e-invoice read waits for: what is still missing, else its draft."""
+    parts = [DIFFER] if doc.differ else []
+    if not doc.company:
+        parts.append(doc.company_reason or _("company not recognized"))
+    if not doc.supplier:
+        parts.append(doc.supplier_reason or _("supplier not recognized"))
+    return "; ".join(parts) or NO_DRAFT_YET
+
+
+def validate(doc: Document) -> None:
+    """The intake's own check as it is saved: the company and supplier are the operator's to
+    choose only while it waits, and its reason then follows them (REQ-003-PRS-F010,
+    REQ-003-PRS-F011)."""
+    if doc.is_new():
+        # Frappe gives a new record the user's default company, which reading would keep as
+        # chosen; an intake's company is recognized or chosen.
+        doc.company = doc.supplier = None
+    before = doc.get_doc_before_save()
+    if before is not None and not doc.flags.from_reading and before.status != "Waiting":
+        for field in ("company", "supplier"):
+            if doc.has_value_changed(field):
+                frappe.throw(
+                    _("The company and supplier can be chosen only while the intake waits.")
+                )
+    if doc.status == "Waiting":
+        doc.reason = waiting_reason(doc)
+
+
+def _free_name(doctype: str, name: str) -> str | None:
+    """A record name of its own for a new record named after `name`, as ERPNext gives a second
+    customer of one name; None where `name` is free, and the record is named as it would be."""
+    if not frappe.db.exists(doctype, name):
+        return None
+    number = 2
+    while frappe.db.exists(doctype, f"{name} - {number}"):
+        number += 1
+    return f"{name} - {number}"
+
+
+def _seller(doc: Document) -> dict[str, Any]:
+    return (json.loads(doc.read_values) if doc.read_values else {}).get("seller") or {}
+
+
+def tax_id_offer(doc: Document) -> str | None:
+    """The tax ID to record for the intake's supplier where it has none: the e-invoice's VAT
+    identifier (BT-31), else its tax number (BT-32) (REQ-003-PRS-F011)."""
+    if not doc.supplier or frappe.db.get_value("Supplier", doc.supplier, "tax_id"):
+        return None
+    seller = _seller(doc)
+    return seller.get("vat_id") or seller.get("tax_registration_id") or None
+
+
+@frappe.whitelist(methods=["POST"])
+def record_tax_id(intake: str) -> None:
+    """The e-invoice's tax ID recorded for the intake's supplier, which has none
+    (REQ-003-PRS-F011)."""
+    doc = frappe.get_doc(DOCTYPE, intake)
+    doc.check_permission("read")
+    value = tax_id_offer(doc)
+    if value is None:
+        frappe.throw(_("There is no tax ID to record for the intake's supplier."))
+    supplier = frappe.get_doc("Supplier", doc.supplier)
+    supplier.tax_id = value
+    supplier.save()
+
+
+@frappe.whitelist(methods=["POST"])
+def create_supplier(intake: str) -> str:
+    """A supplier created by the operator from the e-invoice, the intake's supplier from then
+    on: its name (BT-27), as tax ID its VAT identifier (BT-31), else its tax number (BT-32), its
+    address (BG-5) where it has the parts ERPNext requires, and no bank account; what the address
+    lacks is said on the intake (REQ-003-PRS-F012)."""
+    doc = frappe.get_doc(DOCTYPE, intake)
+    doc.check_permission("write")
+    seller = _seller(doc)
+    if doc.status != "Waiting" or doc.supplier or not seller.get("name"):
+        frappe.throw(_("The intake isn't waiting for a supplier the e-invoice names."))
+    fields = read_address_fields(seller)
+    missing = [
+        _("no street") if not fields["address_line1"] else None,
+        _("no city") if not fields["city"] else None,
+    ]
+    country = None
+    if code := seller.get("country_code"):
+        try:
+            country = codes.country_for(str(code).upper())
+        except MappingError:
+            missing.append(_("no country for the code {0}").format(_text(code)))
+    else:
+        missing.append(_("no country"))
+    supplier = frappe.get_doc(
+        {
+            "doctype": "Supplier",
+            "supplier_name": seller["name"],
+            "supplier_type": "Company",
+            "tax_id": seller.get("vat_id") or seller.get("tax_registration_id"),
+            "country": country,
+        }
+    )
+    supplier.insert(set_name=_free_name("Supplier", seller["name"]))
+    if missing := [part for part in missing if part]:
+        note = _("The supplier was created without an address: the e-invoice gives {0}.")
+        lines = [doc.warnings, note.format(", ".join(missing))]
+        doc.warnings = "\n".join(line for line in lines if line)
+    else:
+        frappe.get_doc(
+            {
+                "doctype": "Address",
+                "address_title": supplier.supplier_name,
+                "address_type": "Billing",
+                **fields,
+                "country": country,
+                "links": [{"link_doctype": "Supplier", "link_name": supplier.name}],
+            }
+        ).insert()
+    doc.supplier = supplier.name
+    doc.save()
+    return supplier.name
 
 
 def _split_off(
@@ -505,6 +643,9 @@ def _clear(doc: Document) -> list[str]:
     removes a deleted file from disk at the commit, even where a rollback to a savepoint kept it
     (REQ-003-PRS-F009)."""
     doc.seller_name = doc.invoice_number = doc.invoice_date = doc.read_values = None
+    doc.company_reason = doc.supplier_reason = None
+    doc.differ = 0
+    doc.flags.from_reading = True
     doc.set("findings", [])
     names = [row.file for row in doc.held_files if row.file]
     doc.set("held_files", [])
