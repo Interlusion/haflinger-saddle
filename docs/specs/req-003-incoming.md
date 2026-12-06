@@ -117,8 +117,8 @@ The personas are REQ-001's.
 - **Draft made**: a purchase invoice draft was made from it, linked.
 - **Waiting**: read, and waiting for the operator, with the reason: company or supplier not recognized, a known invoice number, a type of document the app doesn't make a draft of, a PDF and an XML file that differ, a unit to pick, a code or value the draft can't take, or the draft deleted.
 - **Duplicate**: its e-invoice file is identical to another intake's (REQ-003-PRS-F013), linked.
-- **Failed**: no e-invoice was read, and an XML file, or the XML a PDF holds, was refused by Haflinger, with Haflinger's reason; or an XML file or PDF was too large or over the time limit, or the reading stopped.
-- **Not an e-invoice**: no XML file, and no PDF that holds an XML, with Haflinger's reason for each PDF.
+- **Failed**: no e-invoice was read, and an XML file, a PDF, or the XML a PDF holds, was refused by Haflinger, as a PDF it can't read or take the invoice out of, with Haflinger's reason; or an XML file or PDF, or the invoice a PDF holds, was too large or over the time limit, or the reading stopped.
+- **Not an e-invoice**: no XML file, and no PDF that holds an invoice under a name the standards give it, with Haflinger's reason for each PDF.
 - **Closed**: closed by the operator.
 
 It SHALL show its received files, the files the e-invoice holds (BT-125), the e-mail's sender, subject and date where it came by e-mail, every business term Haflinger read, in the groups of EN 16931 (among them the parties, the invoice number, dates and type, the delivery date or period, the buyer reference and order, the lines, the totals, the amount due, the payment terms and instructions, the notes and the invoices a credit note corrects), the findings (REQ-003-PRS-F006) and a link to the draft.
@@ -169,11 +169,11 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F007: Size limit
 
-**Description**: The app SHALL pass an XML file or a PDF to Haflinger only up to 20 MB. A larger one SHALL stay unread: on an intake with no other e-invoice it SHALL give Failed, "too large"; beside an e-invoice it stays on that one's intake, named as too large.
+**Description**: The app SHALL pass an XML file or a PDF to Haflinger only up to 20 MB, and Haflinger SHALL read an invoice a PDF holds only up to 20 MB once unpacked. A larger one SHALL stay unread: on an intake with no other e-invoice it SHALL give Failed, "too large"; beside an e-invoice it stays on that one's intake, named as too large, with Haflinger's reason where Haflinger found it so.
 
 **Related URS**: REQ-003-URS-NF001 | **Rationale**: Haflinger's default of 100 MB is for files of any origin; 20 MB is several times a large invoice with attachments, and a crafted XML takes many times its size in memory ([ITEM-001](../backlog/item-001-invoices-in-erpnext.md)).
 
-**Definition of Done**: an XML file of 20 MB and one byte gets Failed, "too large", and Haflinger isn't called; one of 20 MB is passed to it; a PDF of 21 MB beside an XML invoice is named as too large on that intake (`test_size_limit`, in a bench).
+**Definition of Done**: an XML file of 20 MB and one byte gets Failed, "too large", and Haflinger isn't called; one of 20 MB is passed to it; a PDF of 21 MB beside an XML invoice is named as too large on that intake (`test_size_limit`, in a bench); a PDF under the limit whose invoice unpacks beyond it is too large, with Haflinger's reason (`test_a_file_haflinger_finds_too_large_is_too_large`).
 
 #### REQ-003-PRS-F008: Time limit
 
