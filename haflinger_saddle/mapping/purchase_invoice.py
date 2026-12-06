@@ -1,0 +1,266 @@
+"""An incoming e-invoice mapped to the values of its purchase invoice draft (REQ-003-PRS-F015).
+
+`to_draft` takes the model the intake's reading rebuilds (ADR-005) and the precision of each
+number field it fills, and gives the draft's values: the supplier's invoice number and dates, the
+currency, whether it is a return, the lines with each one's unit code, the document charges as
+lines, and the additional discount. What only ERPNext can look up, as the company, supplier,
+units, items, accounts and taxes, the Frappe layer adds. A term the draft can't do without, a
+number its field can't keep, and a type code the app makes no draft of are refused with a
+`MappingError`, for the intake to wait with; a rate that had to be rounded is reported beside the
+draft (REQ-001-PRS-NF001).
+"""
+
+import html
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import NamedTuple
+
+from haflinger import AllowanceCharge, Invoice, InvoiceLine, is_credit_note
+
+from haflinger_saddle.mapping.decimals import to_stored
+from haflinger_saddle.mapping.errors import MappingError
+
+# BT-3: a commercial invoice, and a corrected one, which gives a return where its net total is
+# negative.
+_INVOICE = "380"
+_CORRECTED = "384"
+# The longest text ERPNext's Data fields keep, as the supplier invoice number and a line's item
+# name.
+_DATA = 140
+
+
+class Precisions(NamedTuple):
+    """The decimal places of the purchase invoice's rate, quantity and amount fields."""
+
+    rate: int
+    quantity: int
+    amount: int
+
+
+@dataclass(frozen=True)
+class DraftLine:
+    """A line of the draft; a document charge has no unit code, and takes ERPNext's Default Stock
+    UOM. Its item name is cut to what the field keeps, and its description, HTML as ERPNext keeps
+    it, holds the text whole, each line break kept."""
+
+    item_name: str
+    description: str
+    supplier_part_no: str | None
+    qty: Decimal
+    unit_code: str | None
+    rate: Decimal
+
+
+@dataclass(frozen=True)
+class Draft:
+    """The values of a purchase invoice draft, and the rates the mapping had to round."""
+
+    bill_no: str | None
+    bill_date: date | None
+    due_date: date | None
+    currency: str
+    is_return: bool
+    remarks: str | None
+    lines: tuple[DraftLine, ...]
+    discount_amount: Decimal | None
+    reports: tuple[MappingError, ...]
+
+
+def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False) -> Draft:
+    """The draft's values (REQ-003-PRS-F015). A credit note gives a return with its quantities
+    and discount negative, and waits where its net total (BT-109) is negative already; an invoice
+    `380` or `384`, or one without a type code, with a negative net total gives a return as
+    stated; one without a type code is an invoice otherwise; another type code is refused, unless
+    `any_type`, for the operator who makes the draft all the same, which gives an invoice."""
+    if not invoice.currency_code:
+        raise MappingError("The e-invoice states no currency", term="BT-5", field="Currency")
+    if not invoice.lines:
+        raise MappingError("The e-invoice has no lines", term="BG-25", field="Items")
+    if invoice.number is not None and len(invoice.number) > _DATA:
+        raise MappingError(
+            f"The invoice number is longer than {_DATA} characters",
+            term="BT-1",
+            field="Supplier Invoice No",
+        )
+    totals = invoice.totals
+    net_total = totals.total_without_vat if totals is not None else None
+    negative = net_total is not None and net_total < 0
+    code = invoice.type_code
+    if is_credit_note(code):
+        if negative:
+            raise MappingError(
+                f"The credit note {code} has a negative net total ({net_total})",
+                term="BT-109",
+                field="Is Return",
+            )
+        is_return, sign = True, Decimal(-1)
+    elif code in (_INVOICE, _CORRECTED, None) and negative:
+        is_return, sign = True, Decimal(1)
+    elif code in (_INVOICE, None) or any_type:
+        is_return, sign = False, Decimal(1)
+    else:
+        raise MappingError(
+            f"The app makes no draft of an e-invoice of the type code {invoice.type_code}",
+            term="BT-3",
+            field="Is Return",
+        )
+    reports: list[MappingError] = []
+    lines = [
+        _line(line, row, precisions, sign, reports)
+        for row, line in enumerate(invoice.lines, start=1)
+    ]
+    lines += [
+        _charge(charge, row, precisions, sign)
+        for row, charge in enumerate(invoice.charges, start=len(lines) + 1)
+    ]
+    corrected = [preceding.number for preceding in invoice.preceding_invoices if preceding.number]
+    return Draft(
+        bill_no=invoice.number,
+        bill_date=invoice.issue_date,
+        due_date=invoice.due_date,
+        currency=invoice.currency_code,
+        is_return=is_return,
+        remarks=f"Corrects {', '.join(corrected)}" if is_return and corrected else None,
+        lines=tuple(lines),
+        discount_amount=_discount(invoice, precisions, sign),
+        reports=tuple(reports),
+    )
+
+
+def _stored(value: Decimal, precision: int, *, term: str, field: str, row: int) -> Decimal:
+    try:
+        stored = to_stored(value, precision, term=term, field=field)
+    except MappingError as error:
+        raise MappingError(error.reason, term=term, field=field, row=row) from None
+    assert stored is not None  # noqa: S101 - `to_stored` keeps a number a number
+    return stored
+
+
+def _signed(value: Decimal, sign: Decimal) -> Decimal:
+    """The value times the sign; a zero has no sign on an invoice."""
+    signed = value * sign
+    return signed.copy_abs() if signed.is_zero() else signed
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= _DATA else text[: _DATA - 1] + "…"
+
+
+def _html(text: str) -> str:
+    """Text as ERPNext's description, which is HTML: its markup characters escaped, each line
+    break kept."""
+    return "<br>".join(html.escape(line, quote=False) for line in text.splitlines())
+
+
+def _line(
+    line: InvoiceLine, row: int, precisions: Precisions, sign: Decimal, reports: list[MappingError]
+) -> DraftLine:
+    if not line.item_name:
+        raise MappingError("The line has no item name", term="BT-153", field="Item Name", row=row)
+    if line.quantity is None:
+        raise MappingError("The line has no quantity", term="BT-129", field="Quantity", row=row)
+    if line.quantity == 0:
+        raise MappingError("The line's quantity is 0", term="BT-129", field="Quantity", row=row)
+    if not line.unit_code:
+        raise MappingError("The line has no unit code", term="BT-130", field="UOM", row=row)
+    qty = _stored(line.quantity, precisions.quantity, term="BT-129", field="Quantity", row=row)
+    return DraftLine(
+        item_name=_cut(line.item_name),
+        description=_html(line.item_description or line.item_name),
+        supplier_part_no=line.seller_item_id,
+        qty=_signed(qty, sign),
+        unit_code=line.unit_code,
+        rate=_rate(line, qty, row, precisions.rate, reports),
+    )
+
+
+def _rate(
+    line: InvoiceLine, qty: Decimal, row: int, precision: int, reports: list[MappingError]
+) -> Decimal:
+    """The net price per its base quantity, where that times the quantity gives the line's net
+    amount and the rate field keeps it; else the net amount per the quantity, rounded to the
+    field's precision and reported where it had to be. A rate ERPNext's columns can't hold is
+    refused."""
+    net_amount = line.net_amount
+    base = Decimal(1) if line.base_quantity is None else line.base_quantity
+    if base <= 0:
+        raise MappingError(
+            f"The line's base quantity is {base}", term="BT-149", field="Rate", row=row
+        )
+    if line.net_price is not None:
+        price = line.net_price / base
+        if net_amount is None or price * qty == net_amount:
+            try:
+                return _stored(price, precision, term="BT-146", field="Rate", row=row)
+            except MappingError:
+                if net_amount is None:
+                    raise
+    if net_amount is None:
+        raise MappingError(
+            "The line has no net amount to take its rate from", term="BT-131", field="Rate", row=row
+        )
+    price = net_amount / qty
+    try:
+        rate = price.quantize(Decimal(1).scaleb(-precision), rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        raise MappingError(
+            f"The rate {price} is too large", term="BT-131", field="Rate", row=row
+        ) from None
+    rate = _stored(rate, precision, term="BT-131", field="Rate", row=row)
+    if rate != price:
+        reports.append(
+            MappingError(
+                f"The rate {rate} is the net amount {net_amount} per the quantity {qty}, rounded",
+                term="BT-131",
+                field="Rate",
+                row=row,
+            )
+        )
+    return rate
+
+
+def _charge(charge: AllowanceCharge, row: int, precisions: Precisions, sign: Decimal) -> DraftLine:
+    """A document charge (BG-21) as a line of quantity 1, named after its reason."""
+    name = charge.reason or charge.reason_code
+    if not name:
+        raise MappingError(
+            "The charge has neither reason nor reason code",
+            term="BT-104",
+            field="Item Name",
+            row=row,
+        )
+    if charge.amount is None:
+        raise MappingError("The charge has no amount", term="BT-99", field="Rate", row=row)
+    qty = _stored(Decimal(1), precisions.quantity, term="BT-99", field="Quantity", row=row)
+    rate = _stored(charge.amount, precisions.rate, term="BT-99", field="Rate", row=row)
+    return DraftLine(
+        item_name=_cut(name),
+        description=_html(name),
+        supplier_part_no=None,
+        qty=_signed(qty, sign),
+        unit_code=None,
+        rate=rate,
+    )
+
+
+def _discount(invoice: Invoice, precisions: Precisions, sign: Decimal) -> Decimal | None:
+    """The sum of the document allowances (BT-107), as the additional discount on the net
+    total."""
+    totals = invoice.totals
+    if totals is not None and totals.allowance_total is not None:
+        total = totals.allowance_total
+    elif invoice.allowances:
+        if any(allowance.amount is None for allowance in invoice.allowances):
+            raise MappingError(
+                "A document allowance has no amount",
+                term="BT-92",
+                field="Additional Discount Amount",
+            )
+        total = sum(
+            (allowance.amount or Decimal(0) for allowance in invoice.allowances), Decimal(0)
+        )
+    else:
+        return None
+    stored = to_stored(total, precisions.amount, term="BT-107", field="Additional Discount Amount")
+    return None if stored is None else _signed(stored, sign)
