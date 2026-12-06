@@ -40,11 +40,17 @@ _STDERR_KEPT = 4000
 
 
 class Refused(Exception):  # noqa: N818 - Haflinger's verdict on the file
-    """An XML file, or the XML a PDF holds, that Haflinger refuses, with its reason."""
+    """An XML file, or the XML a PDF holds, that Haflinger refuses, or a PDF it can't read or
+    take the invoice out of, which may hold one, with Haflinger's reason."""
 
 
 class NotAnEInvoice(Exception):  # noqa: N818 - what the PDF is, not an error of the reading
     """A PDF that holds no e-invoice, with Haflinger's reason."""
+
+
+class TooLarge(Exception):  # noqa: N818 - Haflinger's verdict on the file
+    """A file, or the invoice a PDF holds, larger than Haflinger is to read (REQ-003-PRS-F007),
+    with Haflinger's reason."""
 
 
 class OutOfTime(Exception):  # noqa: N818 - the reading's outcome
@@ -99,7 +105,7 @@ def read_file(content: bytes, *, timeout: float) -> Read:
     """The e-invoice an XML file or a PDF holds, with its findings, read in a child process in a
     process group of its own, which is ended after `timeout` seconds with all it started. Where
     that happens during a check, what was read is kept and each check not done gives "no
-    verdict" (REQ-003-PRS-F008). Raises `Refused`, `NotAnEInvoice`, `OutOfTime` and
+    verdict" (REQ-003-PRS-F008). Raises `Refused`, `NotAnEInvoice`, `TooLarge`, `OutOfTime` and
     `Stopped`."""
     if (file_kind := kind(content)) is None:
         raise NotAnEInvoice("neither an XML file nor a PDF")
@@ -176,6 +182,8 @@ def outcome(stdout: bytes, *, ended: bool, error: str) -> Read:
                 raise NotAnEInvoice(str(first["reason"]))
             case "refused":
                 raise Refused(str(first["reason"]))
+            case "too large":
+                raise TooLarge(str(first["reason"]))
     except (KeyError, TypeError, ValueError) as wrong:
         raise Stopped(f"no result: {wrong!r}; {error}") from None
     raise Stopped(f"no result: {first!r}")
