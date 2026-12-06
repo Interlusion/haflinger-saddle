@@ -57,7 +57,7 @@ from erpnext.stock.get_item_details import get_item_tax_map
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.meta import get_field_precision
-from frappe.utils import escape_html, now_datetime, strip_html_tags
+from frappe.utils import escape_html, fmt_money, now_datetime, strip_html_tags
 from rq.timeouts import BaseTimeoutException
 
 from haflinger_saddle import codes, intake_permissions, kept, reading, recognition
@@ -1363,6 +1363,71 @@ def draft_deleted(invoice: Document, method: str | None = None) -> None:
         doc.flags.from_reading = True
         _wait_for_draft(doc, _("draft deleted"))
         doc.save(ignore_permissions=True)
+
+
+def draft_onload(invoice: Document, method: str | None = None) -> None:
+    """Frappe's `onload` of a Purchase Invoice: for a draft made from an intake, or amended from
+    one, until it is submitted, each of its totals that differs from the e-invoice's, with both
+    values, for the form to show (REQ-003-PRS-F021). A check that can't be made says so, and
+    never keeps the form from opening or saving."""
+    if invoice.docstatus != 0:
+        return
+    read_values = _read_values_of(invoice)
+    if not read_values:
+        return
+    try:
+        differences = _total_differences(invoice, read_values)
+    except Exception as error:  # noqa: BLE001 - the form opens and saves whatever the check meets
+        reason = error.reason if isinstance(error, MappingError) else str(error)
+        differences = [_("The totals couldn't be checked: {0}").format(reason)]
+    invoice.set_onload("haflinger_totals", differences)
+
+
+def _read_values_of(invoice: Document) -> str | None:
+    """What the intake of the draft, or of the invoice it was amended from, read."""
+    name: str | None = invoice.name
+    for _step in range(20):
+        if not name:
+            return None
+        read_values = frappe.db.get_value(DOCTYPE, {"purchase_invoice": name}, "read_values")
+        if read_values:
+            return read_values
+        name = (
+            invoice.amended_from
+            if name == invoice.name
+            else frappe.db.get_value(PURCHASE_INVOICE, name, "amended_from")
+        )
+    return None
+
+
+def _total_differences(invoice: Document, read_values: str) -> list[str]:
+    read = json.loads(read_values)
+    # Only what the check needs, rather than the whole e-invoice, on each load and save.
+    needed = {key: read[key] for key in ("type_code", "tax_currency_code", "totals") if key in read}
+    model = purchase_invoice.invoice_of_read(needed)
+    company_currency = frappe.get_cached_value("Company", invoice.company, "default_currency")
+    meta = frappe.get_meta(PURCHASE_INVOICE)
+    differences = []
+    for total in purchase_invoice.checked_totals(model, company_currency):
+        df = meta.get_field(total.field)
+        computed = from_stored(
+            invoice.get(total.field) or 0,
+            get_field_precision(df, doc=invoice),
+            term=total.term,
+            field=df.label,
+        )
+        if computed != total.stated:
+            currency = company_currency if total.field.startswith("base_") else invoice.currency
+            text = _("{0}: ERPNext {1}, the e-invoice ({2}) {3}")
+            differences.append(
+                text.format(
+                    _(df.label),
+                    fmt_money(computed, currency=currency),
+                    total.term,
+                    fmt_money(total.as_written, currency=currency),
+                )
+            )
+    return differences
 
 
 def refuse_deletion(doc: Document) -> None:

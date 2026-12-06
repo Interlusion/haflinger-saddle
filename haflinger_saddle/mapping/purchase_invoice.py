@@ -305,3 +305,38 @@ def _discount(invoice: Invoice, precisions: Precisions, sign: Decimal) -> Decima
         return None
     stored = to_stored(total, precisions.amount, term="BT-107", field="Additional Discount Amount")
     return None if stored is None else _signed(stored, sign)
+
+
+@dataclass(frozen=True)
+class CheckedTotal:
+    """A total of the draft that ERPNext computes, by its field, and the e-invoice's, by its
+    business term, in the signs ERPNext stores, and as the e-invoice writes it
+    (REQ-003-PRS-F021)."""
+
+    term: str
+    field: str
+    stated: Decimal
+    as_written: Decimal
+
+
+def checked_totals(invoice: Invoice, company_currency: str) -> tuple[CheckedTotal, ...]:
+    """The e-invoice's net total (BT-109), VAT total (BT-110) and total with VAT (BT-112), for a
+    credit note negative, as ERPNext stores a return, and its VAT total in the company's
+    currency (BT-111) where its VAT accounting currency (BT-6) is that; each where it states
+    it."""
+    totals = invoice.totals
+    if totals is None:
+        return ()
+    sign = Decimal(-1) if is_credit_note(invoice.type_code) else Decimal(1)
+    stated = [
+        ("BT-109", "net_total", totals.total_without_vat),
+        ("BT-110", "total_taxes_and_charges", totals.vat_total),
+        ("BT-112", "grand_total", totals.total_with_vat),
+    ]
+    if invoice.tax_currency_code == company_currency:
+        stated.append(("BT-111", "base_total_taxes_and_charges", totals.vat_total_in_tax_currency))
+    return tuple(
+        CheckedTotal(term, field, _signed(value, sign), value)
+        for term, field, value in stated
+        if value is not None
+    )

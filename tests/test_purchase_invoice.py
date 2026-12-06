@@ -19,7 +19,7 @@ from haflinger import (
 )
 
 from haflinger_saddle.mapping.errors import MappingError
-from haflinger_saddle.mapping.purchase_invoice import Precisions, to_draft
+from haflinger_saddle.mapping.purchase_invoice import Precisions, checked_totals, to_draft
 
 PRECISIONS = Precisions(rate=2, quantity=3, amount=2)
 
@@ -315,3 +315,25 @@ def test_a_negative_invoices_main_vat_group_is_its_largest() -> None:
         VatBreakdown(category_code="S", rate=Decimal(19), taxable_amount=Decimal("-300.00")),
     )
     assert to_draft(invoice(vat_breakdown=groups), PRECISIONS).vat_rate == Decimal(19)
+
+
+def test_the_totals_to_check_are_in_erpnexts_signs() -> None:
+    totals = Totals(
+        total_without_vat=Decimal("300.00"),
+        vat_total=Decimal("57.00"),
+        total_with_vat=Decimal("357.00"),
+        vat_total_in_tax_currency=Decimal("50.00"),
+    )
+    checked = checked_totals(invoice(type_code="381", totals=totals), "EUR")
+    assert [(total.term, str(total.stated)) for total in checked] == [
+        ("BT-109", "-300.00"),
+        ("BT-110", "-57.00"),
+        ("BT-112", "-357.00"),
+    ]
+
+
+def test_bt_111_is_checked_only_in_the_companys_currency() -> None:
+    totals = Totals(vat_total=Decimal("57.00"), vat_total_in_tax_currency=Decimal("50.00"))
+    usd = invoice(currency_code="USD", tax_currency_code="EUR", totals=totals)
+    assert [total.term for total in checked_totals(usd, "EUR")] == ["BT-110", "BT-111"]
+    assert [total.term for total in checked_totals(usd, "CHF")] == ["BT-110"]
