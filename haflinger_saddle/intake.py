@@ -47,7 +47,7 @@ from frappe.model.document import Document
 from frappe.utils import escape_html, now_datetime
 from rq.timeouts import BaseTimeoutException
 
-from haflinger_saddle import codes, reading, recognition
+from haflinger_saddle import codes, intake_permissions, reading, recognition
 from haflinger_saddle.mapping.addresses import read_address_fields
 from haflinger_saddle.mapping.errors import MappingError
 
@@ -97,6 +97,11 @@ def upload() -> str:
     """The intake of the file uploaded through Frappe's `upload_file` with this method, which
     keeps it as a private file and queues its reading (REQ-003-PRS-F003)."""
     frappe.has_permission(DOCTYPE, "create", throw=True)
+    if intake_permissions.companies(frappe.session.user, "create") == []:
+        frappe.throw(
+            _("Only users who may create purchase invoices can upload e-invoices."),
+            frappe.PermissionError,
+        )
     content = getattr(frappe.local, "uploaded_file", None)
     file_name = getattr(frappe.local, "uploaded_filename", None)
     if content is None or not file_name:
@@ -130,7 +135,14 @@ def _add_file(doc: Document, file_name: str, content: bytes) -> None:
             "content": content,
         }
     ).insert(ignore_permissions=True)
+    _disown(file)
     doc.append("files", {"file": file.name, "file_name": _shown(file_name)})
+
+
+def _disown(file: Document) -> None:
+    """The intake's file belongs to no user who made it: Frappe lets a file's owner download it,
+    whatever the intake allows (REQ-003-PRS-NF001)."""
+    file.db_set("owner", "Administrator", update_modified=False)
 
 
 def received_email(email: Document, method: str | None = None) -> None:
@@ -746,6 +758,7 @@ def _keep(
         frappe.db.rollback(save_point="haflinger_intake_held")
         row["result"] = _("not kept: {0}").format(_text(error))
     else:
+        _disown(file)
         kept.append(file)
         row["file"], row["result"] = file.name, _("kept")
     return row

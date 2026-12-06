@@ -5,8 +5,9 @@ REQ-003-PRS-F006), closed or read again, and found where its reading stopped
 (REQ-003-PRS-F002); its files, and those its e-invoice holds, only for download
 (REQ-003-PRS-F009); received by e-mail, one intake for each e-invoice (REQ-003-PRS-F004);
 its company and supplier recognized or chosen, and a supplier created from it
-(REQ-003-PRS-F010, REQ-003-PRS-F011, REQ-003-PRS-F012). Until drafts are made, an e-invoice
-read waits, "no draft made yet"."""
+(REQ-003-PRS-F010, REQ-003-PRS-F011, REQ-003-PRS-F012); seen and deleted only by those who may
+create and delete purchase invoices of its company (REQ-003-PRS-NF001). Until drafts are made,
+an e-invoice read waits, "no draft made yet"."""
 
 import os
 from datetime import timedelta
@@ -1129,3 +1130,147 @@ class TestSupplierFromIntake(RecognitionTestCase):
         doc = self.intake_of()
         with self.assertRaises(frappe.ValidationError):
             intake.create_supplier(doc.name)
+
+
+SECOND_COMPANY = "Example Zwei GmbH"
+# Users of the site: one who may create purchase invoices for the first company alone, one who
+# may also delete them, and one who may do neither.
+BUYER = "einkauf@example.com"
+MANAGER = "buchhaltung@example.com"
+OUTSIDER = "verwaltung@example.com"
+# One who may create purchase invoices for the second company alone, not the site's default.
+SECOND_BUYER = "einkauf-zwei@example.com"
+
+
+class TestIntakePermissions(RecognitionTestCase):
+    def setUp(self):
+        super().setUp()
+        if not frappe.db.exists("Company", SECOND_COMPANY):
+            frappe.get_doc(
+                {
+                    "doctype": "Company",
+                    "company_name": SECOND_COMPANY,
+                    "abbr": "EZG",
+                    "default_currency": "EUR",
+                    "country": "Germany",
+                }
+            ).insert()
+        for user, role, company in (
+            (BUYER, "Accounts User", COMPANY),
+            (MANAGER, "Accounts Manager", COMPANY),
+            (OUTSIDER, "System Manager", None),
+            (SECOND_BUYER, "Accounts User", SECOND_COMPANY),
+        ):
+            if frappe.db.exists("User", user):
+                continue
+            frappe.get_doc(
+                {
+                    "doctype": "User",
+                    "email": user,
+                    "first_name": "Example",
+                    "send_welcome_email": 0,
+                    "roles": [{"role": role}],
+                }
+            ).insert(ignore_permissions=True)
+            if company:
+                # For purchase invoices alone, which Frappe doesn't apply to the intake itself.
+                frappe.get_doc(
+                    {
+                        "doctype": "User Permission",
+                        "user": user,
+                        "allow": "Company",
+                        "for_value": company,
+                        "apply_to_all_doctypes": 0,
+                        "applicable_for": "Purchase Invoice",
+                    }
+                ).insert(ignore_permissions=True)
+        self.addCleanup(frappe.set_user, "Administrator")
+
+    def intakes(self):
+        """An intake for each company, and one for none."""
+        ours = self.intake_of()
+        theirs = self.intake_of(buyer=SECOND_COMPANY)
+        frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
+        none = self.intake_of(buyer_vat=OTHER_VAT)
+        frappe.db.set_value("Company", COMPANY, "tax_id", None)
+        self.assertEqual(
+            [ours.company, theirs.company, none.company], [COMPANY, SECOND_COMPANY, None]
+        )
+        return ours, theirs, none
+
+    def listed(self) -> set[str]:
+        return set(frappe.get_list(DOCTYPE, pluck="name"))
+
+    def test_intake_permissions(self):
+        ours, theirs, none = self.intakes()
+        frappe.set_user(BUYER)
+        listed = self.listed()
+        self.assertTrue({ours.name, none.name} <= listed)
+        self.assertNotIn(theirs.name, listed)
+        self.assertTrue(frappe.has_permission(DOCTYPE, "read", doc=ours.name))
+        self.assertFalse(frappe.has_permission(DOCTYPE, "read", doc=theirs.name))
+        with self.assertRaises(frappe.PermissionError):
+            frappe.get_doc(DOCTYPE, theirs.name).check_permission("read")
+
+    def test_a_user_who_may_not_create_purchase_invoices_sees_no_intake(self):
+        ours, _, none = self.intakes()
+        frappe.set_user(OUTSIDER)
+        self.assertTrue(frappe.has_permission(DOCTYPE, "read"))
+        self.assertFalse(frappe.has_permission("Purchase Invoice", "create"))
+        self.assertEqual(self.listed() & {ours.name, none.name}, set())
+        self.assertFalse(frappe.has_permission(DOCTYPE, "read", doc=ours.name))
+        self.assertFalse(frappe.has_permission(DOCTYPE, "read", doc=none.name))
+
+    def test_the_files_of_an_intake_not_seen_are_not_handed_out(self):
+        _, theirs, _ = self.intakes()
+        frappe.set_user(BUYER)
+        frappe.local.response = frappe._dict()
+        self.addCleanup(setattr, frappe.local, "response", frappe._dict())
+        with self.assertRaises(frappe.PermissionError):
+            intake.download(theirs.name, theirs.files[0].file)
+        file = frappe.get_doc("File", theirs.files[0].file)
+        self.assertFalse(file.is_downloadable())
+
+    def test_an_intake_is_deleted_only_by_who_may_delete_purchase_invoices_of_its_company(self):
+        ours, theirs, _ = self.intakes()
+        frappe.set_user(MANAGER)
+        self.assertTrue(frappe.has_permission(DOCTYPE, "delete", doc=ours.name))
+        self.assertFalse(frappe.has_permission(DOCTYPE, "delete", doc=theirs.name))
+        frappe.set_user(OUTSIDER)
+        self.assertTrue(frappe.has_permission(DOCTYPE, "delete"))
+        self.assertFalse(frappe.has_permission(DOCTYPE, "delete", doc=ours.name))
+
+    def test_a_user_of_another_than_the_default_company_uploads(self):
+        frappe.set_user(SECOND_BUYER)
+        doc = self.received(("rechnung.xml", ubl_invoice(buyer=SECOND_COMPANY)))
+        self.assertEqual(doc.status, "Received")
+
+    def test_the_files_of_an_intake_not_seen_are_not_listed(self):
+        ours, theirs, _ = self.intakes()
+        frappe.set_user(BUYER)
+        listed = set(
+            frappe.get_list(
+                "File", filters={"attached_to_doctype": DOCTYPE}, pluck="attached_to_name"
+            )
+        )
+        self.assertIn(ours.name, listed)
+        self.assertNotIn(theirs.name, listed)
+
+    def test_the_intakes_files_belong_to_no_user_who_made_them(self):
+        frappe.set_user(BUYER)
+        invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
+        doc = self.read(self.received(("rechnung.xml", invoice)))
+        files = [row.file for row in (*doc.files, *doc.held_files)]
+        self.assertEqual(len(files), 2)
+        owners = {frappe.db.get_value("File", file, "owner") for file in files}
+        self.assertEqual(owners, {"Administrator"})
+
+    def test_a_user_who_may_not_create_purchase_invoices_is_told_so_on_upload(self):
+        frappe.local.uploaded_file = ubl_invoice()
+        frappe.local.uploaded_filename = "rechnung.xml"
+        self.addCleanup(setattr, frappe.local, "uploaded_file", None)
+        self.addCleanup(setattr, frappe.local, "uploaded_filename", None)
+        frappe.set_user(OUTSIDER)
+        with self.assertRaises(frappe.PermissionError) as refused:
+            intake.upload()
+        self.assertIn("purchase invoices", str(refused.exception))

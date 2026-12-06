@@ -14,8 +14,12 @@ frappe.listview_settings["E-Invoice Intake"] = {
 		return [__(doc.status), STATUS_COLOURS[doc.status] || "gray", `status,=,${doc.status}`];
 	},
 	onload(listview) {
-		// Intakes aren't made in the form ("in_create"), so Frappe's can_create is false.
-		if (!frappe.perm.has_perm("E-Invoice Intake", 0, "create")) {
+		// Intakes aren't made in the form ("in_create"), so Frappe's can_create is false; an intake
+		// becomes a purchase invoice, which the user must be able to create (REQ-003-PRS-NF001).
+		if (
+			!frappe.perm.has_perm("E-Invoice Intake", 0, "create") ||
+			!frappe.perm.has_perm("Purchase Invoice", 0, "create")
+		) {
 			return;
 		}
 		listview.page.add_inner_button(__("Upload e-invoice"), () => {
