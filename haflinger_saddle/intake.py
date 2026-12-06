@@ -8,6 +8,11 @@ the job within 6 minutes. The intake then shows its status and reason, what beca
 file, what was read and the findings in three lists (REQ-003-PRS-F001, REQ-003-PRS-F006). An
 e-invoice read waits, "no draft made yet", until drafts are made.
 
+The operator can close an intake, and read it again, unless it has a draft or is being read
+(REQ-003-PRS-F002). The job marks an intake as being read, committed, before it reads; a mark
+left behind, as by a worker the system ended, is found by Frappe's scheduler, and the intake gets
+Failed, "reading stopped".
+
 What a received file says is shown as text: each value from it has its markup escaped, and is
 cut, before it is stored in a field the desk shows; what was read is shown as escaped HTML.
 """
@@ -15,12 +20,13 @@ cut, before it is stored in a field the desk shows; what was read is shown as es
 import json
 import time
 from collections.abc import Iterable
+from datetime import datetime, timedelta
 from typing import Any
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import escape_html
+from frappe.utils import escape_html, now_datetime
 
 from haflinger_saddle import reading
 
@@ -31,6 +37,12 @@ JOB_TIME_LIMIT = 360
 NO_DRAFT_YET = "no draft made yet"
 E_INVOICE = "E-invoice"
 READING_STOPPED = "reading stopped"
+# How long after its mark a reading counts as stopped (REQ-003-PRS-F002): 10 minutes, beyond the
+# job's time, the minute RQ gives it beyond that, and the minute and a half after which RQ's
+# worker ends a job past its time at the latest; with Frappe's scheduler looking every 4 minutes,
+# an intake whose reading stopped is found within 15 minutes of the start.
+_QUEUE_SPARE = 60
+STOPPED_AFTER = 600
 # The longest seller name, invoice number and file name the intake's own fields show, and the
 # longest other text from a received file or about it, as a reason or a finding's text; what was
 # read keeps them whole. Escaped, such a text stays within its column's 64 KB.
@@ -70,20 +82,89 @@ def create(files: Iterable[tuple[str, bytes]]) -> Document:
         ).insert(ignore_permissions=True)
         doc.append("files", {"file": file.name, "file_name": _shown(file.file_name)})
     doc.save()
+    _queue(doc.name)
+    return doc
+
+
+@frappe.whitelist(methods=["POST"])
+def close(intake: str) -> None:
+    """The intake Closed by the operator, unless it has a draft or is being read
+    (REQ-003-PRS-F002)."""
+    doc = _changeable(intake)
+    if doc.status == "Closed":
+        frappe.throw(_("The intake is closed already."))
+    doc.status, doc.reason = "Closed", _("closed by {0}").format(frappe.session.user)
+    doc.save()
+
+
+@frappe.whitelist(methods=["POST"])
+def read_again(intake: str) -> None:
+    """The intake Received again, without what was read and found, and its reading queued, unless
+    it has a draft or is being read (REQ-003-PRS-F002)."""
+    doc = _changeable(intake)
+    _clear(doc)
+    doc.status, doc.reason, doc.reading_started = "Received", None, None
+    for row in doc.files:
+        row.result = None
+    doc.save()
+    _queue(doc.name)
+
+
+def _changeable(intake: str) -> Document:
+    doc = frappe.get_doc(DOCTYPE, intake)
+    doc.check_permission("write")
+    if doc.status == "Draft made":
+        frappe.throw(_("The intake has a draft; it is closed with its purchase invoice."))
+    if being_read(doc.status, doc.reading_started):
+        frappe.throw(_("The intake is being read; wait until the reading ends."))
+    return doc
+
+
+def being_read(status: str, started: datetime | None) -> bool:
+    """Whether an intake is being read: marked, and not as long ago as a reading counts as
+    stopped, whether or not the scheduler found it (REQ-003-PRS-F002)."""
+    return status == "Received" and started is not None and not _stopped(started)
+
+
+def _stopped(started: datetime | None) -> bool:
+    return started is not None and started < now_datetime() - timedelta(seconds=STOPPED_AFTER)
+
+
+def _queue(intake: str) -> None:
     frappe.enqueue(
         read,
         queue="long",
-        timeout=JOB_TIME_LIMIT + 60,
+        timeout=JOB_TIME_LIMIT + _QUEUE_SPARE,
         enqueue_after_commit=True,
-        intake=doc.name,
+        intake=intake,
     )
-    return doc
+
+
+def find_stopped() -> None:
+    """Frappe's scheduler: each intake whose reading was marked more than `STOPPED_AFTER` ago and
+    neither ended nor failed gets Failed, "reading stopped" (REQ-003-PRS-F002)."""
+    since = now_datetime() - timedelta(seconds=STOPPED_AFTER)
+    for name in frappe.get_all(
+        DOCTYPE,
+        filters={"status": "Received", "reading_started": ["<", since]},
+        pluck="name",
+    ):
+        # Again, locked: a job may have ended the reading since.
+        found = frappe.db.get_value(
+            DOCTYPE, name, ["status", "reading_started"], as_dict=True, for_update=True
+        )
+        if found and found.status == "Received" and _stopped(found.reading_started):
+            _fail_stopped(name)
 
 
 def read(intake: str) -> None:
     """The background job: the intake's files read, and what was read and found stored on it,
-    replacing what was there. An error it doesn't expect gives Failed, "reading stopped", logged
-    in Frappe's error log, rather than an intake left Received."""
+    replacing what was there. An intake that isn't Received, or is being read already, is left
+    as it is; else it is marked as being read, committed, until the job ends. An error the job
+    doesn't expect gives Failed, "reading stopped", logged in Frappe's error log, rather than an
+    intake left Received."""
+    if not _start(intake):
+        return
     frappe.db.savepoint("haflinger_intake_read")
     try:
         _read(frappe.get_doc(DOCTYPE, intake))
@@ -93,7 +174,36 @@ def read(intake: str) -> None:
         except Exception:  # noqa: BLE001 - the database ended the transaction, the savepoint too
             frappe.db.rollback()
         frappe.log_error(title=_("Reading the e-invoice intake {0} stopped").format(intake))
-        frappe.db.set_value(DOCTYPE, intake, {"status": "Failed", "reason": READING_STOPPED})
+        _fail_stopped(intake)
+
+
+def _fail_stopped(intake: str) -> None:
+    """The intake Failed, "reading stopped", and so each file it has no result for."""
+    frappe.db.set_value(
+        DOCTYPE,
+        intake,
+        {"status": "Failed", "reason": READING_STOPPED, "reading_started": None},
+    )
+    frappe.db.set_value(
+        "E-Invoice Intake File",
+        {"parenttype": DOCTYPE, "parent": intake, "result": ["is", "not set"]},
+        "result",
+        _("not read: {0}").format(READING_STOPPED),
+    )
+
+
+def _start(intake: str) -> bool:
+    """Whether the intake is Received and not being read; if so, it is marked as being read,
+    committed, so that a reading that stops leaves its mark (REQ-003-PRS-F002)."""
+    found = frappe.db.get_value(
+        DOCTYPE, intake, ["status", "reading_started"], as_dict=True, for_update=True
+    )
+    if not found or found.status != "Received" or found.reading_started:
+        return False
+    frappe.db.set_value(DOCTYPE, intake, "reading_started", now_datetime())
+    # The mark has to outlast a job the system ends.
+    frappe.db.commit()  # nosemgrep
+    return True
 
 
 def _read(doc: Document) -> None:
@@ -146,6 +256,7 @@ def _read(doc: Document) -> None:
     else:
         doc.status = "Not an e-invoice"
         doc.reason = _cut("; ".join(no_e_invoice), _TEXT) or _("no XML file and no PDF")
+    doc.reading_started = None
     doc.save(ignore_permissions=True)
 
 
