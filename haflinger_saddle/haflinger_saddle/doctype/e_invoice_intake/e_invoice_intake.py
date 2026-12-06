@@ -11,6 +11,11 @@ class EInvoiceIntake(Document):
         self.set_onload("read_html", intake.read_values_html(self))
         # Its files, each with its link for download (REQ-003-PRS-F009).
         self.set_onload("files_html", intake.files_html(self))
+        # The tax ID to offer for a supplier without one (REQ-003-PRS-F011).
+        self.set_onload("tax_id_offer", intake.tax_id_offer(self))
         # Whether it is being read, for the form to offer Close and Read again otherwise
         # (REQ-003-PRS-F002).
         self.set_onload("being_read", intake.being_read(self.status, self.reading_started))
+
+    def validate(self) -> None:
+        intake.validate(self)

@@ -3,7 +3,7 @@
 import pytest
 from haflinger import Delivery, Party
 
-from haflinger_saddle.mapping.addresses import address_fields, address_terms
+from haflinger_saddle.mapping.addresses import address_fields, address_terms, read_address_fields
 from haflinger_saddle.mapping.errors import MappingError
 
 # An Address as `as_dict()` gives it, with the fields the mapping reads.
@@ -94,3 +94,25 @@ def test_the_third_line_goes_into_the_second_after_a_comma() -> None:
     assert address_fields(party)["address_line2"] == "Hinterhaus, 3. OG"
     assert address_fields(Delivery(address_line_3="3. OG"))["address_line2"] == "3. OG"
     assert address_fields(Delivery(address_line_2=" ", address_line_3=""))["address_line2"] is None
+
+
+def test_an_address_read_by_the_intake_gives_its_fields() -> None:
+    """What the intake read of a party, as the child gives it (ADR-004), back to an Address's
+    fields, as the model's would (REQ-003-PRS-F012)."""
+    read = {
+        "name": "Example Lieferant GmbH",
+        "vat_id": "DE123456789",
+        "address_line_1": "Lieferweg 1",
+        "address_line_3": "3. OG",
+        "city": "Berlin",
+        "post_code": "10115",
+        "country_code": "DE",
+    }
+    assert read_address_fields(read) == {
+        "address_line1": "Lieferweg 1",
+        "address_line2": "3. OG",
+        "city": "Berlin",
+        "pincode": "10115",
+        "state": None,
+    }
+    assert read_address_fields({})["city"] is None

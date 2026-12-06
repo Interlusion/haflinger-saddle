@@ -95,3 +95,24 @@ def address_fields(source: Party | Delivery) -> AddressFields:
         pincode=source.post_code,
         state=source.country_subdivision,
     )
+
+
+def read_address_fields(read: Mapping[str, object]) -> AddressFields:
+    """The fields of an Address from a party as the intake read it, its terms by the model's
+    names (ADR-004), as `address_fields` gives them from the model (REQ-003-PRS-F012)."""
+
+    def term(name: str) -> str | None:
+        value = read.get(name)
+        return None if value is None else str(value)
+
+    return address_fields(
+        Party(
+            address_line_1=term("address_line_1"),
+            address_line_2=term("address_line_2"),
+            address_line_3=term("address_line_3"),
+            city=term("city"),
+            post_code=term("post_code"),
+            country_subdivision=term("country_subdivision"),
+            country_code=term("country_code"),
+        )
+    )

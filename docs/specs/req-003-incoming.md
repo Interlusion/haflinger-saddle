@@ -129,7 +129,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F002: No intake stuck
 
-**Description**: The operator SHALL be able to close an intake in any status but Draft made, and a closed intake stays listed. The operator SHALL be able to read again an intake that has no draft, which replaces what was read and found. While an intake is being read, within the time its job may take, it can be neither closed nor read again. Deleting an intake's draft SHALL return the intake to Waiting, "draft deleted". An intake whose reading started and neither ended nor failed, as when the worker is stopped for lack of memory, SHALL get Failed, "reading stopped", within 15 minutes of the start, unless an e-invoice was read, which then goes on as REQ-003-PRS-F015 says.
+**Description**: The operator SHALL be able to close an intake in any status but Draft made, and a closed intake stays listed. The operator SHALL be able to read again an intake that has no draft, which replaces what was read and found, but keeps the company and supplier the intake has. While an intake is being read, within the time its job may take, it can be neither closed nor read again. Deleting an intake's draft SHALL return the intake to Waiting, "draft deleted". An intake whose reading started and neither ended nor failed, as when the worker is stopped for lack of memory, SHALL get Failed, "reading stopped", within 15 minutes of the start, unless an e-invoice was read, which then goes on as REQ-003-PRS-F015 says.
 
 **Related URS**: REQ-003-URS-F002 | **Rationale**: Every status has a way out: a reading can fail for a passing cause, and a Haflinger update can read what an older version couldn't. A reading may take its job's 6 minutes (REQ-003-PRS-F005), and Frappe's scheduler looks every 4 minutes by default, so 15 minutes leave room for both.
 
@@ -209,11 +209,11 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F012: A supplier created by the operator
 
-**Description**: The app SHALL NOT create a supplier itself. An intake waiting for its supplier SHALL offer the operator to create one from the e-invoice, with its name (BT-27), its address (BG-5) and as tax ID its VAT identifier (BT-31), else its tax number (BT-32), and no bank account; a country code REQ-001-PRS-F002 reports leaves the address's country for the operator to set.
+**Description**: The app SHALL NOT create a supplier itself. An intake waiting for its supplier SHALL offer the operator to create one from the e-invoice, with its name (BT-27), its address (BG-5) and as tax ID its VAT identifier (BT-31), else its tax number (BT-32), and no bank account. Where the address lacks a part ERPNext requires of one, its first line (BT-35), city (BT-37) or country (BT-40), or has a country code REQ-001-PRS-F002 reports, the supplier SHALL be created without it, and the intake SHALL say what is missing, for the operator to add the address.
 
 **Related URS**: REQ-003-URS-F003 | **Rationale**: A bank account taken from an invoice would silence REQ-003-PRS-F019 for the supplier's next forged one.
 
-**Definition of Done**: no intake ends with a supplier the operator didn't save; the supplier created from an intake has its name, address and tax ID and no bank account, and the intake's "Create draft" then makes the draft (`test_supplier_from_intake`, in a bench).
+**Definition of Done**: no intake ends with a supplier the operator didn't save; the supplier created from an intake has its name, address and tax ID and no bank account, and is the intake's supplier; one whose e-invoice has no seller city (BT-37) is created without an address, and the intake names the city as missing; the intake's "Create draft" then makes the draft (`test_supplier_from_intake`, in a bench).
 
 #### REQ-003-PRS-F013: The same file again
 

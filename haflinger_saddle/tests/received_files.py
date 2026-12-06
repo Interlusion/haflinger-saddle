@@ -23,15 +23,11 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
   <cac:AccountingSupplierParty>
     <cac:Party>
       <cac:PostalAddress>
-        <cbc:StreetName>Lieferweg 1</cbc:StreetName>
-        <cbc:CityName>Berlin</cbc:CityName>
+        <cbc:StreetName>Lieferweg 1</cbc:StreetName>{city}
         <cbc:PostalZone>10115</cbc:PostalZone>
-        <cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country>
+        <cac:Country><cbc:IdentificationCode>{country}</cbc:IdentificationCode></cac:Country>
       </cac:PostalAddress>
-      <cac:PartyTaxScheme>
-        <cbc:CompanyID>DE123456789</cbc:CompanyID>
-        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
-      </cac:PartyTaxScheme>
+{seller_tax}
       <cac:PartyLegalEntity>
         <cbc:RegistrationName>{seller}</cbc:RegistrationName>
       </cac:PartyLegalEntity>
@@ -44,15 +40,15 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
         <cbc:CityName>Hamburg</cbc:CityName>
         <cbc:PostalZone>20095</cbc:PostalZone>
         <cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country>
-      </cac:PostalAddress>
+      </cac:PostalAddress>{buyer_tax}
       <cac:PartyLegalEntity>
-        <cbc:RegistrationName>Example GmbH</cbc:RegistrationName>
+        <cbc:RegistrationName>{buyer}</cbc:RegistrationName>
       </cac:PartyLegalEntity>
     </cac:Party>
-  </cac:AccountingCustomerParty>
+  </cac:AccountingCustomerParty>{payee}
   <cac:PaymentMeans>
     <cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>
-    <cac:PayeeFinancialAccount><cbc:ID>DE79000000001234567890</cbc:ID></cac:PayeeFinancialAccount>
+    <cac:PayeeFinancialAccount><cbc:ID>{iban}</cbc:ID></cac:PayeeFinancialAccount>
   </cac:PaymentMeans>
   <cac:PaymentTerms><cbc:Note>Zahlbar innerhalb von 30 Tagen</cbc:Note></cac:PaymentTerms>{dropped}
   <cac:TaxTotal>
@@ -102,6 +98,17 @@ _DROPPED = """
   <cac:PaymentTerms><cbc:Note>Zweite Bedingung</cbc:Note></cac:PaymentTerms>"""
 
 
+_TAX_SCHEME = """
+      <cac:PartyTaxScheme>
+        <cbc:CompanyID>{id}</cbc:CompanyID>
+        <cac:TaxScheme><cbc:ID>{scheme}</cbc:ID></cac:TaxScheme>
+      </cac:PartyTaxScheme>"""
+
+_PAYEE = """
+  <cac:PayeeParty>
+    <cac:PartyName><cbc:Name>{name}</cbc:Name></cac:PartyName>
+  </cac:PayeeParty>"""
+
 _HELD = """
   <cac:AdditionalDocumentReference>
     <cbc:ID>{reference}</cbc:ID>
@@ -120,14 +127,38 @@ def ubl_invoice(
     prepaid: str = "0.00",
     dropped: bool = False,
     held: tuple[tuple[str, str, bytes], ...] = (),
+    seller_vat: str | None = "DE123456789",
+    seller_tax_number: str | None = None,
+    seller_city: str | None = "Berlin",
+    seller_country: str = "DE",
+    buyer: str = "Example GmbH",
+    buyer_vat: str | None = None,
+    iban: str = "DE79000000001234567890",
+    payee: str | None = None,
 ) -> bytes:
     """The invoice of `seller`, as XML text, numbered `number`, with a delivery period (BG-14)
     where `period`, `prepaid` paid already (BT-113), a second BT-20 that Haflinger drops where
-    `dropped`, and the files it holds (BT-125), each a name, a media type and a content."""
+    `dropped`, and the files it holds (BT-125), each a name, a media type and a content; the
+    seller's VAT identifier (BT-31), tax number (BT-32), city (BT-37) and country (BT-40), the
+    buyer's name
+    (BT-44) and VAT identifier (BT-48), the account to pay to (BT-84) and a payee (BG-10) as
+    given."""
     payable = Decimal("357.00") - Decimal(prepaid)
+    seller_tax = "".join(
+        _TAX_SCHEME.format(id=value, scheme=scheme)
+        for value, scheme in ((seller_vat, "VAT"), (seller_tax_number, "FC"))
+        if value
+    )
     return _INVOICE.format(
         number=number,
         seller=seller,
+        seller_tax=seller_tax,
+        city=f"\n        <cbc:CityName>{seller_city}</cbc:CityName>" if seller_city else "",
+        country=seller_country,
+        buyer=buyer,
+        buyer_tax=_TAX_SCHEME.format(id=buyer_vat, scheme="VAT") if buyer_vat else "",
+        iban=iban,
+        payee=_PAYEE.format(name=payee) if payee else "",
         period=_PERIOD if period else "",
         held="".join(
             _HELD.format(
