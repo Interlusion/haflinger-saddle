@@ -90,7 +90,13 @@ def keep(doc: Document, content: bytes, file_name: str) -> Document:
     file.flags.new_file = True  # nothing on disk yet to read first
     file.save_file(content=content, ignore_existing_file_check=True)
     file.flags.copy_from_existing_file = True
-    file.insert()
+    try:
+        file.insert()
+    except BaseException:
+        # The bytes written above, a file of their own, go where the record isn't made; Frappe's
+        # own rollback keeps them, as another file has their MD5 until the SHA-256 replaces it.
+        file.delete_file_data_content()
+        raise
     checksum = sha256(content)
     # Read through the document's permissions alone, not also by whoever kept it.
     file.db_set({"content_hash": checksum, "owner": "Administrator"}, update_modified=False)

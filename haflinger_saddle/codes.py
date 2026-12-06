@@ -137,10 +137,8 @@ def _enabled(doctype: str, names: list[str]) -> list[str]:
     )
 
 
-def _record(
-    uri: str, doctype: str, code: str, *, term: str | None, field: str | None, row: int | None
-) -> str:
-    """The one enabled record whose code `code` is, compared exactly."""
+def _records(uri: str, doctype: str, code: str) -> list[str]:
+    """The enabled records whose code `code` is, compared exactly."""
     common_code = frappe.qb.DocType("Common Code")
     link = frappe.qb.DocType("Dynamic Link")
     code_list = frappe.qb.DocType("Code List")
@@ -161,11 +159,18 @@ def _record(
     )
     # The database compares without regard to case; a record counts where its own code, by the
     # latest version linking it, is this one.
-    names = [
+    return [
         name
         for name in _enabled(doctype, sorted(set(candidates)))
         if {linked for linked, _ in _record_links(uri, doctype, name)} == {code}
     ]
+
+
+def _record(
+    uri: str, doctype: str, code: str, *, term: str | None, field: str | None, row: int | None
+) -> str:
+    """The one enabled record whose code `code` is, compared exactly."""
+    names = _records(uri, doctype, code)
     if len(names) != 1:
         found = f": {', '.join(names)}" if names else ""
         raise MappingError(
@@ -230,6 +235,12 @@ def unit_code(
 ) -> str:
     """BT-130: the code linked to the unit of measure in the code list of units."""
     return _required_code(UNITS, "UOM", uom, term=term, field=field, row=row)
+
+
+def uoms_for(code: str) -> list[str]:
+    """BT-130: the enabled units of measure that carry the code in the code list of units, in
+    their names' order (REQ-003-PRS-F015)."""
+    return _records(UNITS, "UOM", code)
 
 
 def uom_for(

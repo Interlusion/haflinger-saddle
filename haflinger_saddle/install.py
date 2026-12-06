@@ -38,13 +38,25 @@ CUSTOM_FIELDS = {
             "print_hide": 1,
             "module": MODULE,
         },
-    ]
+    ],
+    # REQ-003-PRS-F015: ERPNext's purchase invoice line has no field for the supplier's part
+    # number (BT-155).
+    "Purchase Invoice Item": [
+        {
+            "fieldname": "haflinger_supplier_part_no",
+            "fieldtype": "Data",
+            "label": "Supplier Part No",
+            "insert_after": "item_name",
+            "module": MODULE,
+        }
+    ],
 }
 
 
 def custom_fields() -> dict:
-    """The app's custom fields, each with its module: the kept e-invoices and the fields of
-    REQ-002 (`haflinger_saddle.invoice_fields`)."""
+    """The app's custom fields, each with its module: the kept e-invoices, the supplier's part
+    number on a purchase invoice line (REQ-003-PRS-F015) and the fields of REQ-002
+    (`haflinger_saddle.invoice_fields`)."""
     return {
         **CUSTOM_FIELDS,
         **{

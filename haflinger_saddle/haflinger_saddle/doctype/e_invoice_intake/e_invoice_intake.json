@@ -8,6 +8,9 @@
   "status",
   "reason",
   "reading_started",
+  "purchase_invoice",
+  "draft_html",
+  "draft_reason",
   "earlier_doctype",
   "earlier",
   "earlier_html",
@@ -15,11 +18,14 @@
   "seller_name",
   "invoice_number",
   "invoice_date",
+  "units_section",
+  "units",
   "parties_section",
   "company",
   "supplier",
   "column_break_parties",
   "warnings",
+  "draft_warnings",
   "company_reason",
   "supplier_reason",
   "differ",
@@ -64,6 +70,27 @@
    "fieldtype": "Datetime",
    "label": "Being read since",
    "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "purchase_invoice",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Purchase invoice",
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "draft_html",
+   "fieldtype": "HTML",
+   "label": "Draft"
+  },
+  {
+   "fieldname": "draft_reason",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "label": "Why no draft was made",
    "read_only": 1
   },
   {
@@ -112,6 +139,19 @@
    "read_only": 1
   },
   {
+   "depends_on": "eval:(doc.units || []).length",
+   "fieldname": "units_section",
+   "fieldtype": "Section Break",
+   "label": "Units to Pick"
+  },
+  {
+   "fieldname": "units",
+   "fieldtype": "Table",
+   "label": "Units",
+   "options": "E-Invoice Intake Unit",
+   "read_only_depends_on": "eval:doc.status!='Waiting'"
+  },
+  {
    "fieldname": "parties_section",
    "fieldtype": "Section Break",
    "label": "Company and Supplier"
@@ -142,6 +182,13 @@
    "fieldname": "warnings",
    "fieldtype": "Small Text",
    "label": "Warnings",
+   "read_only": 1
+  },
+  {
+   "depends_on": "draft_warnings",
+   "fieldname": "draft_warnings",
+   "fieldtype": "Small Text",
+   "label": "Warnings on the draft",
    "read_only": 1
   },
   {
@@ -270,7 +317,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 19:00:00.000000",
+ "modified": "2026-12-06 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "E-Invoice Intake",

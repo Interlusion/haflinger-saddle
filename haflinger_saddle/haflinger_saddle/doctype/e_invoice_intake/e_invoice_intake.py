@@ -13,6 +13,8 @@ class EInvoiceIntake(Document):
         self.set_onload("files_html", intake.files_html(self))
         # The earlier record it names, as a link (REQ-003-PRS-F013, REQ-003-PRS-F014).
         self.set_onload("earlier_html", intake.earlier_html(self))
+        # Its purchase invoice draft, as a link (REQ-003-PRS-F001).
+        self.set_onload("draft_html", intake.draft_html(self))
         # The tax ID to offer for a supplier without one (REQ-003-PRS-F011).
         self.set_onload("tax_id_offer", intake.tax_id_offer(self))
         # Whether it is being read, for the form to offer Close and Read again otherwise
@@ -21,3 +23,7 @@ class EInvoiceIntake(Document):
 
     def validate(self) -> None:
         intake.validate(self)
+
+    def on_trash(self) -> None:
+        # Not while its purchase invoice exists, for the Administrator too (REQ-003-PRS-NF001).
+        intake.refuse_deletion(self)

@@ -1,12 +1,13 @@
 // What was read and the files with their links for download, as the server escaped them
 // (REQ-003-PRS-F001, REQ-003-PRS-F009); closing an intake and reading it again, unless it has a
 // draft or is being read (REQ-003-PRS-F002); creating the supplier from the e-invoice, and recording
-// its tax ID (REQ-003-PRS-F011, REQ-003-PRS-F012).
+// its tax ID (REQ-003-PRS-F011, REQ-003-PRS-F012); creating the draft (REQ-003-PRS-F015).
 frappe.ui.form.on("E-Invoice Intake", {
 	refresh(frm) {
 		frm.get_field("read_html").$wrapper.html(frm.doc.__onload?.read_html || "");
 		frm.get_field("files_html").$wrapper.html(frm.doc.__onload?.files_html || "");
 		frm.get_field("earlier_html").$wrapper.html(frm.doc.__onload?.earlier_html || "");
+		frm.get_field("draft_html").$wrapper.html(frm.doc.__onload?.draft_html || "");
 		const being_read = frm.doc.__onload?.being_read;
 		if (frm.is_new() || !frm.has_perm("write") || frm.doc.status === "Draft made" || being_read) {
 			return;
@@ -15,6 +16,10 @@ frappe.ui.form.on("E-Invoice Intake", {
 			frm.add_custom_button(__("Close"), () => call(frm, "close"));
 		}
 		frm.add_custom_button(__("Read again"), () => call(frm, "read_again"));
+		// The draft made by the operator, with what was chosen or picked (REQ-003-PRS-F015).
+		if (frm.doc.status === "Waiting" && frm.doc.company && frm.doc.supplier) {
+			frm.add_custom_button(__("Create draft"), () => call(frm, "create_draft"));
+		}
 		// The supplier created from the e-invoice, or the tax ID it lacks recorded
 		// (REQ-003-PRS-F011, REQ-003-PRS-F012).
 		if (frm.doc.status === "Waiting" && !frm.doc.supplier && !frm.is_dirty()) {
