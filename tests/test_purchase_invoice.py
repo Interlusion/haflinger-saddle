@@ -1,0 +1,262 @@
+"""An incoming e-invoice mapped to the values of its purchase invoice draft (REQ-003-PRS-F015).
+
+Codes, items, accounts and tax templates are looked up by the Frappe layer; the mapping gives
+each line's unit code and leaves a charge's unit to it.
+"""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from haflinger import AllowanceCharge, Invoice, InvoiceLine, PrecedingInvoice, Totals
+
+from haflinger_saddle.mapping.errors import MappingError
+from haflinger_saddle.mapping.purchase_invoice import Precisions, to_draft
+
+PRECISIONS = Precisions(rate=2, quantity=3, amount=2)
+
+
+def line(**changes: object) -> InvoiceLine:
+    values: dict[str, object] = {
+        "id": "1",
+        "quantity": Decimal("3"),
+        "unit_code": "H87",
+        "net_amount": Decimal("300.00"),
+        "net_price": Decimal("100.00"),
+        "item_name": "Sattelpflege",
+        "seller_item_id": "SP-1",
+    }
+    return InvoiceLine(**{**values, **changes})  # pyright: ignore[reportArgumentType]
+
+
+def invoice(**changes: object) -> Invoice:
+    values: dict[str, object] = {
+        "number": "R-1",
+        "issue_date": date(2026, 11, 2),
+        "due_date": date(2026, 12, 2),
+        "type_code": "380",
+        "currency_code": "EUR",
+        "lines": (line(),),
+        "totals": Totals(total_without_vat=Decimal("300.00")),
+    }
+    return Invoice(**{**values, **changes})  # pyright: ignore[reportArgumentType]
+
+
+def test_the_draft_has_the_invoices_number_dates_and_currency() -> None:
+    draft = to_draft(invoice(), PRECISIONS)
+    assert (draft.bill_no, draft.bill_date, draft.due_date, draft.currency) == (
+        "R-1",
+        date(2026, 11, 2),
+        date(2026, 12, 2),
+        "EUR",
+    )
+    assert (draft.is_return, draft.remarks, draft.discount_amount, draft.reports) == (
+        False,
+        None,
+        None,
+        (),
+    )
+
+
+def test_absent_terms_give_what_the_spec_says() -> None:
+    draft = to_draft(invoice(number=None, issue_date=None, due_date=None), PRECISIONS)
+    assert (draft.bill_no, draft.bill_date, draft.due_date) == (None, None, None)
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(currency_code=None), PRECISIONS)
+    assert refused.value.term == "BT-5"
+
+
+def test_a_line_gives_its_name_description_part_number_quantity_unit_and_rate() -> None:
+    (row,) = to_draft(invoice(), PRECISIONS).lines
+    assert (row.item_name, row.description, row.supplier_part_no) == (
+        "Sattelpflege",
+        "Sattelpflege",
+        "SP-1",
+    )
+    assert (str(row.qty), row.unit_code, str(row.rate)) == ("3.000", "H87", "100.00")
+    described = to_draft(invoice(lines=(line(item_description="Für Leder"),)), PRECISIONS)
+    assert described.lines[0].description == "Für Leder"
+    assert (
+        to_draft(invoice(lines=(line(seller_item_id=None),)), PRECISIONS).lines[0].supplier_part_no
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "term"),
+    [
+        ({"item_name": None}, "BT-153"),
+        ({"quantity": None}, "BT-129"),
+        ({"unit_code": None}, "BT-130"),
+    ],
+)
+def test_a_line_without_a_required_term_waits(changes: dict[str, object], term: str) -> None:
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(lines=(line(**changes),)), PRECISIONS)
+    assert (refused.value.term, refused.value.row) == (term, 1)
+
+
+def test_the_rate_is_the_net_price_per_its_base_quantity() -> None:
+    priced = line(
+        quantity=Decimal("3"),
+        net_price=Decimal("250.00"),
+        base_quantity=Decimal("100"),
+        net_amount=Decimal("7.50"),
+    )
+    draft = to_draft(invoice(lines=(priced,)), PRECISIONS)
+    assert (str(draft.lines[0].rate), draft.reports) == ("2.50", ())
+
+
+def test_a_rate_that_had_to_be_rounded_is_reported() -> None:
+    rounded = line(quantity=Decimal("3"), net_price=Decimal("3.33"), net_amount=Decimal("10.00"))
+    draft = to_draft(invoice(lines=(rounded,)), PRECISIONS)
+    assert str(draft.lines[0].rate) == "3.33"
+    (report,) = draft.reports
+    assert (report.term, report.field, report.row) == ("BT-131", "Rate", 1)
+
+
+def test_a_quantity_with_more_places_than_its_field_waits() -> None:
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(lines=(line(quantity=Decimal("1.2345")),)), PRECISIONS)
+    assert refused.value.term == "BT-129"
+
+
+def test_a_credit_note_gives_a_return_with_negative_quantities_naming_what_it_corrects() -> None:
+    credit_note = invoice(
+        type_code="381",
+        preceding_invoices=(PrecedingInvoice(number="RE-1001"),),
+        totals=Totals(total_without_vat=Decimal("280.00"), allowance_total=Decimal("20.00")),
+        allowances=(AllowanceCharge(amount=Decimal("20.00"), reason="Rabatt"),),
+    )
+    draft = to_draft(credit_note, PRECISIONS)
+    assert draft.is_return
+    assert str(draft.lines[0].qty) == "-3.000"
+    assert str(draft.lines[0].rate) == "100.00"
+    assert draft.remarks is not None
+    assert "RE-1001" in draft.remarks
+    assert str(draft.discount_amount) == "-20.00"
+
+
+def test_an_invoice_with_a_negative_net_total_gives_a_return_as_stated() -> None:
+    negative = invoice(
+        type_code="384",
+        lines=(line(quantity=Decimal("-3"), net_amount=Decimal("-300.00")),),
+        totals=Totals(total_without_vat=Decimal("-300.00")),
+    )
+    draft = to_draft(negative, PRECISIONS)
+    assert draft.is_return
+    assert (str(draft.lines[0].qty), str(draft.lines[0].rate)) == ("-3.000", "100.00")
+
+
+@pytest.mark.parametrize("code", ["384", "389"])
+def test_another_type_code_waits_naming_it_unless_the_operator_makes_the_draft(code: str) -> None:
+    other = invoice(type_code=code)
+    with pytest.raises(MappingError) as refused:
+        to_draft(other, PRECISIONS)
+    assert refused.value.term == "BT-3"
+    assert code in refused.value.reason
+    assert not to_draft(other, PRECISIONS, any_type=True).is_return
+
+
+def test_a_charge_gives_a_line_named_after_its_reason() -> None:
+    charged = invoice(
+        charges=(
+            AllowanceCharge(amount=Decimal("12.50"), reason="Fracht", reason_code="FC"),
+            AllowanceCharge(amount=Decimal("2.00"), reason_code="ABL"),
+        )
+    )
+    _, freight, other = to_draft(charged, PRECISIONS).lines
+    assert (freight.item_name, str(freight.qty), str(freight.rate), freight.unit_code) == (
+        "Fracht",
+        "1.000",
+        "12.50",
+        None,
+    )
+    assert other.item_name == "ABL"
+
+
+def test_the_document_allowances_give_the_additional_discount() -> None:
+    discounted = invoice(
+        allowances=(
+            AllowanceCharge(amount=Decimal("15.00"), reason="Rabatt"),
+            AllowanceCharge(amount=Decimal("5.00"), reason="Treue"),
+        ),
+        totals=Totals(total_without_vat=Decimal("280.00"), allowance_total=Decimal("20.00")),
+    )
+    assert str(to_draft(discounted, PRECISIONS).discount_amount) == "20.00"
+
+
+def test_a_credit_note_with_a_negative_net_total_waits() -> None:
+    negative = invoice(
+        type_code="381",
+        lines=(line(quantity=Decimal("-3"), net_amount=Decimal("-300.00")),),
+        totals=Totals(total_without_vat=Decimal("-300.00")),
+    )
+    with pytest.raises(MappingError) as refused:
+        to_draft(negative, PRECISIONS)
+    assert refused.value.term == "BT-109"
+
+
+def test_an_e_invoice_without_a_type_code_gives_an_invoice() -> None:
+    assert not to_draft(invoice(type_code=None), PRECISIONS).is_return
+
+
+def test_a_number_beyond_erpnexts_columns_waits_naming_it() -> None:
+    huge = line(net_price=Decimal("1" * 27), net_amount=None)
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(lines=(huge,)), PRECISIONS)
+    assert (refused.value.field, refused.value.row) == ("Rate", 1)
+    large = line(quantity=Decimal("0.001"), net_price=None, net_amount=Decimal("11111111111"))
+    with pytest.raises(MappingError):
+        to_draft(invoice(lines=(large,)), PRECISIONS)
+
+
+def test_an_allowance_without_an_amount_waits() -> None:
+    unpriced = invoice(allowances=(AllowanceCharge(reason="Rabatt", percentage=Decimal(5)),))
+    with pytest.raises(MappingError) as refused:
+        to_draft(unpriced, PRECISIONS)
+    assert refused.value.term == "BT-92"
+
+
+def test_an_e_invoice_without_lines_waits() -> None:
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(lines=()), PRECISIONS)
+    assert refused.value.term == "BG-25"
+
+
+def test_a_line_of_quantity_zero_waits_naming_it() -> None:
+    for zero in (line(quantity=Decimal(0), net_price=None), line(quantity=Decimal(0))):
+        with pytest.raises(MappingError) as refused:
+            to_draft(invoice(lines=(zero,)), PRECISIONS)
+        assert (refused.value.term, refused.value.row) == ("BT-129", 1)
+
+
+def test_a_long_item_name_is_cut_and_kept_whole_in_the_description() -> None:
+    name = " ".join(["Schraube"] * 20)
+    (row,) = to_draft(invoice(lines=(line(item_name=name),)), PRECISIONS).lines
+    assert len(row.item_name) == 140
+    assert row.item_name.endswith("…")
+    assert row.description == name
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(number="R" * 141), PRECISIONS)
+    assert refused.value.term == "BT-1"
+
+
+def test_a_description_is_html_with_its_text_and_line_breaks() -> None:
+    text = "Kabel <3m> & schwarz\nRolle à 50 m"
+    (row,) = to_draft(invoice(lines=(line(item_description=text),)), PRECISIONS).lines
+    assert row.description == "Kabel &lt;3m&gt; &amp; schwarz<br>Rolle à 50 m"
+
+
+def test_a_zero_on_a_credit_note_has_no_sign() -> None:
+    credit_note = invoice(
+        type_code="381",
+        totals=Totals(total_without_vat=Decimal("300.00"), allowance_total=Decimal(0)),
+    )
+    assert str(to_draft(credit_note, PRECISIONS).discount_amount) == "0.00"
+
+
+def test_a_base_quantity_of_zero_waits() -> None:
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(lines=(line(base_quantity=Decimal(0)),)), PRECISIONS)
+    assert (refused.value.term, refused.value.row) == ("BT-149", 1)
