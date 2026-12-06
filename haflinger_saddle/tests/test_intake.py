@@ -3,8 +3,10 @@ background job (REQ-003-PRS-F005) within its size and time limits (REQ-003-PRS-F
 REQ-003-PRS-F008), shown with its status, what was read and its findings (REQ-003-PRS-F001,
 REQ-003-PRS-F006), closed or read again, and found where its reading stopped
 (REQ-003-PRS-F002); its files, and those its e-invoice holds, only for download
-(REQ-003-PRS-F009); received by e-mail, one intake for each e-invoice (REQ-003-PRS-F004).
-Until drafts are made, an e-invoice read waits, "no draft made yet"."""
+(REQ-003-PRS-F009); received by e-mail, one intake for each e-invoice (REQ-003-PRS-F004);
+its company and supplier recognized or chosen, and a supplier created from it
+(REQ-003-PRS-F010, REQ-003-PRS-F011, REQ-003-PRS-F012). Until drafts are made, an e-invoice
+read waits, "no draft made yet"."""
 
 import os
 from datetime import timedelta
@@ -20,6 +22,7 @@ from rq.timeouts import JobTimeoutException
 
 from haflinger_saddle import intake, reading
 from haflinger_saddle.tests.received_files import plain_pdf, ubl_invoice
+from haflinger_saddle.tests.test_gather import COMPANY
 from haflinger_saddle.tests.test_submit import LEITWEG_ID, SubmitTestCase
 
 DOCTYPE = "E-Invoice Intake"
@@ -33,7 +36,19 @@ def padded(content: bytes, size: int) -> bytes:
     return head + b" " * (size - len(content)) + b"</" + tail
 
 
+# The seller of `ubl_invoice`, a supplier of the site unless a test says otherwise.
+SELLER = "Example Lieferant GmbH"
+SELLER_VAT = "DE123456789"
+
+
 class IntakeTestCase(SubmitTestCase):
+    def setUp(self):
+        super().setUp()
+        if not frappe.db.exists("Supplier", {"supplier_name": SELLER}):
+            frappe.get_doc(
+                {"doctype": "Supplier", "supplier_name": SELLER, "tax_id": SELLER_VAT}
+            ).insert()
+
     def received(self, *files: tuple[str, bytes]):
         """A new intake of the files, not read yet."""
         return intake.create(list(files))
@@ -88,7 +103,8 @@ class TestUpload(IntakeTestCase):
                 doc = self.received((name, content))
                 self.assertEqual(doc.status, "Received")
                 doc = self.read(doc)
-                self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+                # The app's own invoices are for a customer, not for a company of the site.
+                self.assertEqual(doc.status, "Waiting")
                 self.assertEqual(self.results(doc), {name: "E-invoice"})
         doc = self.read(self.received(("scan.pdf", plain_pdf())))
         self.assertEqual(doc.status, "Not an e-invoice")
@@ -357,6 +373,12 @@ class TestIntakeLifecycle(IntakeTestCase):
             intake.read_again(doc.name)
         intake.close(doc.name)
         self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Closed")
+
+    def test_the_form_knows_an_intake_is_being_read(self):
+        doc = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=1)
+        doc = frappe.get_doc(DOCTYPE, doc.name)
+        doc.run_method("onload")
+        self.assertTrue(doc.get_onload().get("being_read"))
 
     def test_an_intake_whose_reading_stopped_can_be_closed_without_the_scheduler(self):
         doc = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=16)
@@ -854,3 +876,256 @@ class TestEmail(IntakeTestCase):
         self.assertEqual(doc.status, "Waiting")
         self.assertEqual(frappe.db.get_value(DOCTYPE, made, "status"), "Closed")
         self.assertEqual(frappe.get_doc(DOCTYPE, made).files, [])
+
+
+# VAT identifiers of the form DE's, whose check digit is wrong, so that none is a company's.
+OUR_VAT = "DE111222330"
+OTHER_VAT = "DE987654329"
+THIRD_VAT = "DE555666772"
+OTHER_IBAN = "DE16000000002345678901"
+
+
+class RecognitionTestCase(IntakeTestCase):
+    def unique(self, name: str) -> str:
+        """A name of its own for this test: the class's records outlive it."""
+        return f"{name} {frappe.generate_hash(length=6)}"
+
+    def supplier(self, name: str, tax_id: str | None = None, **fields) -> str:
+        """A supplier of the name, under a record name of its own, as ERPNext would give a second
+        supplier of one name."""
+        doc = frappe.get_doc(
+            {"doctype": "Supplier", "supplier_name": name, "tax_id": tax_id, **fields}
+        )
+        return doc.insert(set_name=self.unique(name)).name
+
+    def supplier_account(self, supplier: str, iban: str, disabled: int = 0) -> None:
+        if not frappe.db.exists("Bank", "Example Bank"):
+            frappe.get_doc({"doctype": "Bank", "bank_name": "Example Bank"}).insert()
+        frappe.get_doc(
+            {
+                "doctype": "Bank Account",
+                "account_name": self.unique("Konto"),
+                "bank": "Example Bank",
+                "party_type": "Supplier",
+                "party": supplier,
+                "iban": iban,
+                "disabled": disabled,
+            }
+        ).insert()
+
+    def intake_of(self, **invoice):
+        return self.read(self.received(("rechnung.xml", ubl_invoice(**invoice))))
+
+
+class TestCompany(RecognitionTestCase):
+    def test_company(self):
+        doc = self.intake_of()
+        self.assertEqual((doc.company, doc.status, doc.reason), (COMPANY, "Waiting", NO_DRAFT_YET))
+        self.assertFalse(doc.warnings)
+
+    def test_the_only_company_takes_an_e_invoice_without_a_buyer_vat_identifier(self):
+        doc = self.intake_of(buyer="Example Kunde AG")
+        self.assertEqual((doc.company, doc.reason), (COMPANY, NO_DRAFT_YET))
+        self.assertIn("Example Kunde AG", doc.warnings)
+
+    def test_a_buyer_vat_identifier_recognizes_its_company(self):
+        frappe.db.set_value("Company", COMPANY, "tax_id", "DE 111 222 330")
+        doc = self.intake_of(buyer="Example Kunde AG", buyer_vat=OUR_VAT)
+        self.assertEqual((doc.company, doc.reason), (COMPANY, NO_DRAFT_YET))
+        self.assertFalse(doc.warnings)
+
+    def test_a_buyer_vat_identifier_of_no_company_waits_even_where_the_name_matches(self):
+        frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
+        doc = self.intake_of(buyer_vat=OTHER_VAT)
+        self.assertIsNone(doc.company)
+        self.assertEqual(doc.status, "Waiting")
+        self.assertIn("company not recognized", doc.reason)
+        self.assertIn(OTHER_VAT, doc.reason)
+
+    def test_two_companies_are_told_apart_by_name(self):
+        frappe.get_doc(
+            {
+                "doctype": "Company",
+                "company_name": "Example Zwei GmbH",
+                "abbr": "EZG",
+                "default_currency": "EUR",
+                "country": "Germany",
+            }
+        ).insert()
+        self.assertEqual(self.intake_of().company, COMPANY)
+        self.assertEqual(self.intake_of(buyer="Example Zwei GmbH").company, "Example Zwei GmbH")
+        doc = self.intake_of(buyer="Example Kunde AG")
+        self.assertIsNone(doc.company)
+        self.assertIn("company not recognized", doc.reason)
+
+    def test_the_operator_chooses_the_company(self):
+        frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
+        doc = self.intake_of(buyer_vat=OTHER_VAT)
+        doc.company = COMPANY
+        doc.save()
+        self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+
+
+class TestSupplier(RecognitionTestCase):
+    def test_supplier(self):
+        name = self.supplier(self.unique("Example Werkstatt"), "DE 987 654 329")
+        doc = self.intake_of(seller=self.unique("Anders"), seller_vat=OTHER_VAT)
+        self.assertEqual((doc.supplier, doc.reason), (name, NO_DRAFT_YET))
+
+    def test_a_tax_number_recognizes_its_supplier(self):
+        number = f"12/345/{frappe.generate_hash(length=5)}"
+        name = self.supplier(self.unique("Example Werkstatt"), number)
+        doc = self.intake_of(
+            seller=self.unique("Anders"), seller_vat=None, seller_tax_number=number
+        )
+        self.assertEqual(doc.supplier, name)
+
+    def test_a_name_recognizes_its_supplier_and_its_vat_identifier_is_offered(self):
+        seller = self.unique("Example Werkstatt")
+        name = self.supplier(seller)
+        doc = self.intake_of(seller=seller, seller_vat=THIRD_VAT)
+        self.assertEqual((doc.supplier, doc.reason), (name, NO_DRAFT_YET))
+        self.assertEqual(intake.tax_id_offer(doc), THIRD_VAT)
+        intake.record_tax_id(doc.name)
+        self.assertEqual(frappe.db.get_value("Supplier", name, "tax_id"), THIRD_VAT)
+        self.assertIsNone(intake.tax_id_offer(doc))
+
+    def test_an_iban_recognizes_its_supplier(self):
+        name = self.supplier(self.unique("Example Werkstatt"))
+        self.supplier_account(name, OTHER_IBAN)
+        seller = self.unique("Anders")
+        doc = self.intake_of(seller=seller, seller_vat=None, iban=OTHER_IBAN)
+        self.assertEqual(doc.supplier, name)
+
+    def test_a_disabled_account_or_another_payee_recognizes_none(self):
+        name = self.supplier(self.unique("Example Werkstatt"))
+        self.supplier_account(name, OTHER_IBAN, disabled=1)
+        doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None, iban=OTHER_IBAN)
+        self.assertIsNone(doc.supplier)
+        other = self.supplier(self.unique("Example Werkstatt"))
+        self.supplier_account(other, "DE79000000001234567890")
+        doc = self.intake_of(
+            seller=self.unique("Anders"), seller_vat=None, payee="Example Factor AG"
+        )
+        self.assertIsNone(doc.supplier)
+        self.assertIn("supplier not recognized", doc.reason)
+
+    def test_two_suppliers_of_one_name_wait(self):
+        seller = self.unique("Example Werkstatt")
+        self.supplier(seller)
+        self.supplier(seller)
+        doc = self.intake_of(seller=seller, seller_vat=None)
+        self.assertIsNone(doc.supplier)
+        self.assertIn("supplier not recognized", doc.reason)
+
+    def test_a_supplier_found_by_name_with_another_tax_id_waits(self):
+        seller = self.unique("Example Werkstatt")
+        self.supplier(seller, OTHER_VAT)
+        doc = self.intake_of(seller=seller, seller_vat=THIRD_VAT)
+        self.assertIsNone(doc.supplier)
+        self.assertIn(OTHER_VAT, doc.reason)
+        self.assertIn(THIRD_VAT, doc.reason)
+
+    def test_a_disabled_supplier_is_not_recognized(self):
+        seller = self.unique("Example Werkstatt")
+        self.supplier(seller, disabled=1)
+        doc = self.intake_of(seller=seller, seller_vat=None)
+        self.assertIsNone(doc.supplier)
+
+    def test_the_operator_chooses_the_supplier(self):
+        doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None)
+        self.assertIn("supplier not recognized", doc.reason)
+        name = self.supplier(self.unique("Example Werkstatt"))
+        doc.supplier = name
+        doc.save()
+        self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+
+    def test_the_supplier_is_chosen_only_while_the_intake_waits(self):
+        doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None)
+        intake.close(doc.name)
+        doc.reload()
+        doc.supplier = self.supplier(self.unique("Example Werkstatt"))
+        with self.assertRaises(frappe.ValidationError):
+            doc.save()
+
+    def test_the_supplier_is_not_chosen_by_setting_the_intake_waiting_again(self):
+        doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None)
+        intake.close(doc.name)
+        doc.reload()
+        doc.status = "Waiting"
+        doc.supplier = self.supplier(self.unique("Example Werkstatt"))
+        with self.assertRaises(frappe.ValidationError):
+            doc.save()
+
+    def test_reading_again_keeps_the_supplier_chosen(self):
+        doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None)
+        name = self.supplier(self.unique("Example Werkstatt"))
+        doc.supplier = name
+        doc.save()
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        doc = self.read(doc)
+        self.assertEqual((doc.supplier, doc.reason), (name, NO_DRAFT_YET))
+
+    def test_the_e_mails_sender_does_not_count(self):
+        doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None)
+        doc.db_set("email_sender", "lieferant@example.com")
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        self.assertIsNone(self.read(doc).supplier)
+
+
+class TestSupplierFromIntake(RecognitionTestCase):
+    def test_supplier_from_intake(self):
+        seller = self.unique("Example Werkstatt")
+        doc = self.intake_of(seller=seller, seller_vat=OTHER_VAT)
+        self.assertIsNone(doc.supplier)
+        name = intake.create_supplier(doc.name)
+        doc.reload()
+        self.assertEqual((doc.supplier, doc.reason), (name, NO_DRAFT_YET))
+        supplier = frappe.get_doc("Supplier", name)
+        self.assertEqual((supplier.supplier_name, supplier.tax_id), (seller, OTHER_VAT))
+        self.assertFalse(frappe.db.exists("Bank Account", {"party": name}))
+        (address,) = frappe.get_all(
+            "Address",
+            filters=[["Dynamic Link", "link_name", "=", name]],
+            fields=["address_line1", "city", "pincode", "country"],
+        )
+        self.assertEqual(tuple(address.values()), ("Lieferweg 1", "Berlin", "10115", "Germany"))
+
+    def test_a_supplier_without_a_city_is_created_without_an_address(self):
+        doc = self.intake_of(
+            seller=self.unique("Example Werkstatt"), seller_vat=None, seller_city=None
+        )
+        name = intake.create_supplier(doc.name)
+        doc.reload()
+        self.assertEqual(doc.supplier, name)
+        self.assertFalse(
+            frappe.get_all("Address", filters=[["Dynamic Link", "link_name", "=", name]])
+        )
+        self.assertIn("city", doc.warnings)
+
+    def test_a_supplier_of_a_name_taken_is_created_under_a_record_name_of_its_own(self):
+        seller = self.unique("Example Werkstatt")
+        frappe.get_doc(
+            {"doctype": "Supplier", "supplier_name": seller, "tax_id": OTHER_VAT}
+        ).insert()
+        doc = self.intake_of(seller=seller, seller_vat=THIRD_VAT)
+        self.assertIsNone(doc.supplier)
+        name = intake.create_supplier(doc.name)
+        self.assertNotEqual(name, seller)
+        supplier = frappe.get_doc("Supplier", name)
+        self.assertEqual((supplier.supplier_name, supplier.tax_id), (seller, THIRD_VAT))
+
+    def test_a_country_code_without_a_country_is_named(self):
+        doc = self.intake_of(
+            seller=self.unique("Example Werkstatt"), seller_vat=None, seller_country="QZ"
+        )
+        intake.create_supplier(doc.name)
+        doc.reload()
+        self.assertIn("QZ", doc.warnings)
+
+    def test_a_supplier_is_created_only_for_an_intake_waiting_for_one(self):
+        doc = self.intake_of()
+        with self.assertRaises(frappe.ValidationError):
+            intake.create_supplier(doc.name)
