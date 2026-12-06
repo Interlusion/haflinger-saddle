@@ -62,7 +62,7 @@ flowchart LR
 
 ## 4. Solution strategy
 
-A Frappe app in the bench, with nothing else to host; XML everywhere, the ZUGFeRD PDF where Ghostscript is installed ([ADR-001](adr/ADR-001-a-frappe-app.md)). The mapping between ERPNext's documents and Haflinger's model in plain Python, tested without a bench; a thin Frappe layer around it, tested in one ([ADR-002](adr/ADR-002-toolchain.md)). For the draft of an incoming invoice, the mapping rebuilds the model from what the child read ([ADR-005](adr/ADR-005-what-was-read-as-the-model.md)).
+A Frappe app in the bench, with nothing else to host; XML everywhere, the ZUGFeRD PDF where Ghostscript is installed ([ADR-001](adr/ADR-001-a-frappe-app.md)). The mapping between ERPNext's documents and Haflinger's model in plain Python, tested without a bench; a thin Frappe layer around it, tested in one ([ADR-002](adr/ADR-002-toolchain.md)). For the draft of an incoming invoice, Haflinger rebuilds the model from what the child read, and the mapping maps it ([ADR-005](adr/ADR-005-what-was-read-as-the-model.md)).
 
 ## 9. Architecture decisions
 

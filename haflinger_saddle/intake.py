@@ -57,7 +57,7 @@ from frappe.utils import escape_html, now_datetime, strip_html_tags
 from rq.timeouts import BaseTimeoutException
 
 from haflinger_saddle import codes, intake_permissions, kept, reading, recognition
-from haflinger_saddle.mapping import model_json, purchase_invoice
+from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.addresses import read_address_fields
 from haflinger_saddle.mapping.errors import MappingError
 
@@ -445,8 +445,10 @@ def _read(doc: Document, kept: list[Document]) -> None:
         except reading.TooLarge as error:
             row.result = _("too large: {0}").format(_text(error))
             failure = failure or "too large"
-        except reading.OutOfTime:
-            row.result = _("not read: time limit")
+        except reading.OutOfTime as error:
+            # With Haflinger's reason, where Haflinger stopped for its own time limit.
+            reason = _text(error)
+            row.result = _("not read: time limit") + (f": {reason}" if reason else "")
             failure = failure or "time limit"
         except reading.Stopped as error:
             frappe.log_error(
@@ -974,8 +976,8 @@ def make_draft(
     ERPNext's message (REQ-003-PRS-F015, REQ-003-PRS-F016). The notes on the draft replace
     those of a draft made before, and go on the draft with the intake's warnings."""
     doc.draft_reason = doc.draft_warnings = None
-    invoice = model_json.invoice_from_data(json.loads(doc.read_values))
     try:
+        invoice = purchase_invoice.invoice_of_read(json.loads(doc.read_values))
         if invoice.currency_code:
             codes.currency_for(invoice.currency_code, term="BT-5", field="Currency")
         draft = purchase_invoice.to_draft(

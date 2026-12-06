@@ -14,6 +14,7 @@ REQ-003-PRS-F016). The tests of reading make no draft, and an e-invoice read wai
 made yet"; those of the draft do."""
 
 import dataclasses
+import json
 import os
 from datetime import timedelta
 from email.message import EmailMessage
@@ -352,6 +353,13 @@ class TestTimeLimit(IntakeTestCase):
         self.assertFalse(doc.read_values)
         self.assertFalse(doc.seller_name)
         self.assertEqual(list(doc.findings), [])
+
+    def test_a_pdf_haflinger_stops_looking_in_for_its_time_names_its_reason(self):
+        reason = "the PDF takes more than 3 s to look for the invoice in"
+        with patch.object(reading, "read_file", side_effect=reading.OutOfTime(reason)):
+            doc = self.read(self.received(("rechnung.pdf", plain_pdf())))
+        self.assertEqual((doc.status, doc.reason), ("Failed", "time limit"))
+        self.assertEqual(self.results(doc), {"rechnung.pdf": f"not read: time limit: {reason}"})
 
 
 class TestIntakeLifecycle(IntakeTestCase):
@@ -1718,3 +1726,14 @@ class TestERPNextRefuses(DraftTestCase):
         self.assertEqual(doc.status, "Waiting")
         self.assertIn("error log", doc.reason)
         self.assertNotIn("BT-9", doc.draft_warnings or "")
+
+    def test_what_was_read_in_an_older_form_waits_to_be_read_again(self):
+        doc = self.intake_of(number=self.unique("R"), seller=self.unique("Anders"), seller_vat=None)
+        doc.supplier = self.supplier(self.unique("Example Werkstatt"))
+        doc.save()
+        values = json.loads(doc.read_values)
+        values["supporting_documents"] = [{"attachment": {"content": "3 bytes"}}]
+        doc.db_set("read_values", json.dumps(values))
+        doc = self.create_draft(doc)
+        self.assertEqual(doc.status, "Waiting")
+        self.assertIn("read the intake again", doc.reason)

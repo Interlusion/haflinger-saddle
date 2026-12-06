@@ -9,10 +9,12 @@ of JSON to standard output as each is done, so that the parent keeps what was re
 ends the child during a check: first `{"outcome": "read", "values": ..., "findings": [...],
 "checks": [...], "held": [...], "xml_sha256": ...}`, the files the e-invoice holds (BT-125)
 with their content as Base64 and the SHA-256 of the XML read, or the outcome `no e-invoice` for
-a PDF that holds none, `too large` for a file or embedded invoice larger than `max_size`, or
+a PDF that holds none, `too large` for a file or embedded invoice larger than `max_size`,
+`time limit` where Haflinger stops looking for the invoice in a PDF for its own time limit, or
 `refused` where Haflinger refuses the file otherwise, as a PDF it can't read, with the `reason`;
 then `{"findings": [...]}` for each check.
-Imports Haflinger, the model's JSON from the mapping, and nothing of Frappe.
+The model goes as Haflinger's `invoice_to_data` writes it, without the contents of the files the
+e-invoice holds, which go in `held` (ADR-005). Imports Haflinger and nothing of Frappe.
 """
 
 import base64
@@ -30,13 +32,13 @@ from haflinger import (
     Invoice,
     InvoiceReadError,
     NoInvoiceError,
+    TimeLimitError,
     check_german_vat,
+    invoice_to_data,
     read_invoice,
     validate,
 )
 from haflinger.pdf import extract_xml
-
-from haflinger_saddle.mapping.model_json import to_data
 
 # What the parent waits for beyond the checks: the JSON written and the process ended.
 _MARGIN = 2.0
@@ -113,6 +115,9 @@ def lines(
         except InputTooLargeError as error:
             yield {"outcome": "too large", "reason": str(error)}
             return
+        except TimeLimitError as error:
+            yield {"outcome": "time limit", "reason": str(error)}
+            return
         except InvoiceReadError as error:
             # Haflinger's reason names the PDF.
             yield {"outcome": "refused", "reason": str(error)}
@@ -125,6 +130,9 @@ def lines(
     except InputTooLargeError as error:
         yield {"outcome": "too large", "reason": str(error)}
         return
+    except TimeLimitError as error:
+        yield {"outcome": "time limit", "reason": str(error)}
+        return
     except InvoiceReadError as error:
         prefix = "the PDF's embedded invoice: " if kind == "pdf" else ""
         yield {"outcome": "refused", "reason": f"{prefix}{error}"}
@@ -135,7 +143,7 @@ def lines(
         checks.append(("German VAT check", check_german_vat))
     yield {
         "outcome": "read",
-        "values": to_data(result.invoice),
+        "values": invoice_to_data(result.invoice, contents="omit"),
         "findings": _findings("Reading", result.findings),
         "checks": [listed for listed, _ in checks],
         "held": _held(result.invoice),

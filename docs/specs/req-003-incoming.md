@@ -117,7 +117,7 @@ The personas are REQ-001's.
 - **Draft made**: a purchase invoice draft was made from it, linked.
 - **Waiting**: read, and waiting for the operator, with the reason: company or supplier not recognized, a known invoice number, a type of document the app doesn't make a draft of, a PDF and an XML file that differ, a unit to pick, a code or value the draft can't take, or the draft deleted.
 - **Duplicate**: its e-invoice file is identical to another intake's (REQ-003-PRS-F013), linked.
-- **Failed**: no e-invoice was read, and an XML file, a PDF, or the XML a PDF holds, was refused by Haflinger, as a PDF it can't read or take the invoice out of, with Haflinger's reason; or an XML file or PDF, or the invoice a PDF holds, was too large or over the time limit, or the reading stopped.
+- **Failed**: no e-invoice was read, and an XML file, a PDF, or the XML a PDF holds, was refused by Haflinger, as a PDF it can't read or take the invoice out of, with Haflinger's reason; or an XML file or PDF, or the invoice a PDF holds, was too large or over the time limit, its own or Haflinger's, or the reading stopped.
 - **Not an e-invoice**: no XML file, and no PDF that holds an invoice under a name the standards give it, with Haflinger's reason for each PDF.
 - **Closed**: closed by the operator.
 
@@ -177,11 +177,11 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F008: Time limit
 
-**Description**: Reading a file SHALL end within 2 minutes, its official rules and German check included, each of which SHALL end within 45 seconds. Where reading as a whole doesn't end in time, the intake SHALL get Failed, "time limit", and keep no partial result; where only the rules or the check don't, REQ-003-PRS-F006's "no verdict" applies.
+**Description**: Reading a file SHALL end within 2 minutes, its official rules and German check included, each of which SHALL end within 45 seconds. Where reading as a whole doesn't end in time, or Haflinger stops looking for the invoice in a PDF for its own time limit, the intake SHALL get Failed, "time limit", with Haflinger's reason where it gave one, and keep no partial result; where only the rules or the check don't, REQ-003-PRS-F006's "no verdict" applies.
 
 **Related URS**: REQ-003-URS-NF001 | **Rationale**: Haflinger's rules end within their own limit (HAFL-REQ-002-PRS-NF004), its reading doesn't; 2 minutes is many times a normal reading and keeps a worker free for the rest.
 
-**Definition of Done**: with the reading's limit lowered to a fraction of a second in a test, the intake gets Failed, "time limit", without read values (`test_reading_time_limit`, in a bench).
+**Definition of Done**: with the reading's limit lowered to a fraction of a second in a test, the intake gets Failed, "time limit", without read values (`test_reading_time_limit`, in a bench); a PDF Haflinger stops looking in for its time gives "time limit", with Haflinger's reason on its file (`test_a_pdf_haflinger_stops_looking_in_for_its_time_is_out_of_time`; `TestTimeLimit`, in a bench).
 
 #### REQ-003-PRS-F009: Files only for download
 
