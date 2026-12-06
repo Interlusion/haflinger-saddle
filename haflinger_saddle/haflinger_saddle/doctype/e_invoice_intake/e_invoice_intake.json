@@ -13,7 +13,9 @@
   "invoice_number",
   "invoice_date",
   "files_section",
+  "files_html",
   "files",
+  "held_files",
   "read_section",
   "read_html",
   "read_values",
@@ -75,13 +77,27 @@
   {
    "fieldname": "files_section",
    "fieldtype": "Section Break",
-   "label": "Received Files"
+   "label": "Files"
+  },
+  {
+   "fieldname": "files_html",
+   "fieldtype": "HTML",
+   "label": "Files"
   },
   {
    "fieldname": "files",
    "fieldtype": "Table",
    "label": "Files",
    "options": "E-Invoice Intake File",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "held_files",
+   "fieldtype": "Table",
+   "hidden": 1,
+   "label": "Files the e-invoice holds",
+   "options": "E-Invoice Intake Held File",
    "read_only": 1
   },
   {
@@ -117,7 +133,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 12:00:00.000000",
+ "modified": "2026-12-06 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "E-Invoice Intake",
