@@ -121,7 +121,7 @@ The personas are REQ-001's.
 - **Not an e-invoice**: no XML file, and no PDF that holds an XML, with Haflinger's reason for each PDF.
 - **Closed**: closed by the operator.
 
-It SHALL show its received files, the e-mail's sender, subject and date where it came by e-mail, every business term Haflinger read, in the groups of EN 16931 (among them the parties, the invoice number, dates and type, the delivery date or period, the buyer reference and order, the lines, the totals, the amount due, the payment terms and instructions, the notes and the invoices a credit note corrects), the findings (REQ-003-PRS-F006) and a link to the draft.
+It SHALL show its received files, the files the e-invoice holds (BT-125), the e-mail's sender, subject and date where it came by e-mail, every business term Haflinger read, in the groups of EN 16931 (among them the parties, the invoice number, dates and type, the delivery date or period, the buyer reference and order, the lines, the totals, the amount due, the payment terms and instructions, the notes and the invoices a credit note corrects), the findings (REQ-003-PRS-F006) and a link to the draft.
 
 **Related URS**: REQ-003-URS-F002 | **Rationale**: For an e-invoice sent as XML alone, the intake is the only readable form of it until rendering comes (HAFL-ITEM-005).
 
@@ -185,11 +185,11 @@ It SHALL show its received files, the e-mail's sender, subject and date where it
 
 #### REQ-003-PRS-F009: Files only for download
 
-**Description**: The links the intake and the draft offer to received files, and to the files an e-invoice holds (BT-125), SHALL send them as attachments with the content type `application/octet-stream`. The app SHALL store the files an e-invoice holds as private files of the intake, with names of ASCII letters, digits, `.`, `-` and `_` only, and SHALL show no received or held file in a page of its own.
+**Description**: The links the intake and the draft offer to received files, and to the files an e-invoice holds (BT-125), SHALL send them as attachments with the content type `application/octet-stream`. The app SHALL store the files an e-invoice holds as private files of the intake, with names of ASCII letters, digits, `.`, `-` and `_` only, and SHALL show no received or held file in a page of its own. A held file Frappe refuses to store SHALL be listed on the intake as not kept, with Frappe's reason; the intake is read all the same.
 
 **Related URS**: REQ-003-URS-NF002
 
-**Definition of Done**: fetching a received PDF and a held HTML file through the intake's links gives `Content-Disposition: attachment` and `application/octet-stream`; a held file named `../../evil<script>.html` is stored as `evil_script_.html`, private (`test_files`, in a bench).
+**Definition of Done**: fetching a received PDF and a held HTML file through the intake's links gives `Content-Disposition: attachment` and `application/octet-stream`; a held file named `../../evil<script>.html` is stored as `evil_script_.html`, private; a held PDF with JavaScript is listed as not kept, and the intake is Waiting (`test_files`, in a bench).
 
 #### REQ-003-PRS-F010: Our company recognized
 
@@ -388,7 +388,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 - An ERPNext e-mail account can create a record of the app's doctype per incoming e-mail ("Append To"); Frappe attaches the e-mail's attachments to the e-mail, from where the app takes them (read in Frappe 16).
 - The mailbox is read only by ERPNext, or its e-mail account fetches all e-mails; Frappe's default fetches only unread ones, so that an e-mail read in a mail client first is never fetched. The install guide requires one of the two.
 - Frappe drops an e-mail attachment larger than the e-mail account's attachment limit or the site's "Max File Size", 25 MB unless set, without a trace, and refuses such an upload; such an e-mail shows as Not an e-invoice. The install guide sets both limits to at least 20 MB, so that REQ-003-PRS-F007 decides.
-- Frappe reads every PDF it saves, at upload and when it fetches an e-mail, without a size or time limit of its own, and refuses one holding JavaScript; from an e-mail, such an attachment is dropped with only an entry in the error log, so that the e-mail shows as Not an e-invoice. REQ-003-URS-F002 doesn't hold for it.
+- Frappe reads every PDF it saves, at upload, when it fetches an e-mail and as the app stores a file an e-invoice holds, without a size or time limit of its own, and refuses one holding JavaScript; from an e-mail, such an attachment is dropped with only an entry in the error log, so that the e-mail shows as Not an e-invoice. REQ-003-URS-F002 doesn't hold for it.
 - Frappe's own links to a file, in a form's sidebar or the file's own form, can show a PDF in the browser's PDF viewer; they send HTML, SVG and XML files as downloads. The app doesn't change them; received files are private, so only users with access reach them.
 - ERPNext spreads the additional discount over the lines in proportion to their amounts, and replaces an item tax template with the item's own where the item or its group has taxes; where the supplier's e-invoice differs, the totals check shows it (REQ-003-PRS-F021).
 - The mail server or the infrastructure scans incoming e-mails for viruses; the install guide recommends it.
