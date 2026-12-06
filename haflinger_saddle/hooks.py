@@ -20,7 +20,8 @@ after_migrate = "haflinger_saddle.install.after_migrate"
 # the invoice it amends; the form takes the customer's values and shows the messages of the last
 # attempt to make the e-invoice (REQ-001-PRS-F004); a file e-mailed from a sales invoice with
 # its kept e-invoice's bytes takes its name (REQ-002-PRS-F015). An e-mail an e-mail account
-# received for an intake has its reading queued (REQ-003-PRS-F004).
+# received for an intake has its reading queued (REQ-003-PRS-F004); a purchase invoice draft
+# deleted returns its intake to Waiting (REQ-003-PRS-F002).
 doc_events = {
     "Sales Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
@@ -32,6 +33,7 @@ doc_events = {
     "Purchase Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
         "on_update": "haflinger_saddle.kept.drop_copies",
+        "after_delete": "haflinger_saddle.intake.draft_deleted",
     },
     "File": {"after_insert": "haflinger_saddle.hand_out.name_copy"},
     "Communication": {"after_insert": "haflinger_saddle.intake.received_email"},

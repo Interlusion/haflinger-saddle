@@ -133,7 +133,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 **Related URS**: REQ-003-URS-F002 | **Rationale**: Every status has a way out: a reading can fail for a passing cause, and a Haflinger update can read what an older version couldn't. A reading may take its job's 6 minutes (REQ-003-PRS-F005), and Frappe's scheduler looks every 4 minutes by default, so 15 minutes leave room for both.
 
-**Definition of Done**: an intake in Waiting, Failed and Not an e-invoice can each be closed, one in Draft made can't; reading a Failed intake again with the cause removed reaches Draft made; deleting a draft gives Waiting, "draft deleted", and "Create draft" makes a new one; an intake in Received can be closed and read again, but not while it is being read; an intake marked as reading 16 minutes ago with no job running gets Failed, "reading stopped", and one marked a minute ago stays as it is (`test_intake_lifecycle`, in a bench).
+**Definition of Done**: an intake in Waiting, Failed and Not an e-invoice can each be closed, one in Draft made can't; reading a Failed intake again with the cause removed reaches Draft made; deleting a draft gives Waiting, "draft deleted", and "Create draft" makes a new one; an intake in Received can be closed and read again, but not while it is being read; an intake marked as reading 16 minutes ago with no job running gets Failed, "reading stopped", and one marked a minute ago stays as it is (`test_intake_lifecycle`, `TestDraft`, in a bench).
 
 #### REQ-003-PRS-F003: Upload
 
@@ -229,7 +229,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 **Related URS**: REQ-003-URS-F005 | **Rationale**: A second file with a known number may be a correction; only the operator can tell. ERPNext's own check of supplier invoice numbers is off by default; switched on, it refuses such a draft too, and REQ-003-PRS-F016 applies.
 
-**Definition of Done**: a second file with the same number and supplier gives Waiting with the link, and the operator's "Create draft" makes the draft; with ERPNext's check switched on, it gives Waiting with ERPNext's message (`test_known_number`, in a bench).
+**Definition of Done**: a second file with the same number and supplier gives Waiting with the link, and the operator's "Create draft" makes the draft; with ERPNext's check switched on, it gives Waiting with ERPNext's message (`test_known_number`, `TestERPNextRefuses`, in a bench).
 
 #### REQ-003-PRS-F015: The draft
 
@@ -245,7 +245,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 | Remarks | For a return: the numbers of the invoices it corrects (BT-25) | Empty |
 | Line: item | REQ-003-PRS-F017 | No item |
 | Line: item name, description | BT-153, BT-154 | The intake waits; for the description, the item name |
-| Line: supplier's item number | BT-155 | Empty |
+| Line: supplier's part number, a field the app adds to the line | BT-155 | Empty |
 | Line: quantity | BT-129 | The intake waits |
 | Line: unit of measure | BT-130 (REQ-001-PRS-F002), as below | The intake waits |
 | Line: rate | As below | — |
@@ -277,9 +277,9 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 **Description**: Where ERPNext refuses to save a draft the app makes, the intake SHALL wait with ERPNext's message, and no draft SHALL remain.
 
-**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext checks more than this spec lists, such as a quantity of 0, a line with a negative quantity on an invoice, a missing expense account and its own check of invoice numbers. Where the cause is in ERPNext, the operator fixes it and creates the draft again; where it is in the e-invoice, the operator enters the invoice by hand and closes the intake.
+**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext checks more than this spec lists, such as a missing expense account and its own check of invoice numbers; it saves a draft with a negative line among positive ones, which the totals check and the reviewer see (read in ERPNext 16 on 2026-12-06). Where the cause is in ERPNext, the operator fixes it and creates the draft again; where it is in the e-invoice, the operator enters the invoice by hand and closes the intake.
 
-**Definition of Done**: an invoice with a negative line among positive ones, and a company without a Default Cost of Goods Sold Account for a line without an item, each give Waiting with ERPNext's message and no draft (`test_erpnext_refuses`, in a bench).
+**Definition of Done**: a company without a Default Cost of Goods Sold Account for a line without an item, and with ERPNext's check of supplier invoice numbers switched on, a known invoice number the operator makes the draft of, each give Waiting with ERPNext's message and no draft (`test_erpnext_refuses`, in a bench).
 
 #### REQ-003-PRS-F017: The items recognized
 
@@ -368,7 +368,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 **Related URS**: REQ-001-URS-NF002 | **Rationale**: An intake holds a supplier's invoice before it is a purchase invoice; its readers are those of the purchase invoice it becomes, and it is kept as long as one.
 
-**Definition of Done**: a user without that permission can neither list nor open an intake nor download its files; deleting an intake whose purchase invoice exists is refused, for the Administrator too (`test_intake_permissions`, in a bench).
+**Definition of Done**: a user without that permission can neither list nor open an intake nor download its files; deleting an intake whose purchase invoice exists is refused, for the Administrator too (`test_intake_permissions`, `TestDraft`, in a bench).
 
 ## Acceptance Criteria
 
@@ -392,6 +392,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 - Frappe refuses an e-mail whose sender's address its check doesn't take, as one with a domain of other than ASCII letters, and keeps it as an Unhandled Email, with an entry in the error log; REQ-003-URS-F002 doesn't hold for it.
 - A mail program may send an XML file with other line endings than the ones it had; a ZUGFeRD PDF and such an XML file then wait, "PDF and XML differ", and the operator compares them.
 - Two workers reading the same e-invoice file, or two with one supplier and invoice number, at the same moment may each pass REQ-003-PRS-F013 and REQ-003-PRS-F014, as neither sees the other's reading before it ends; the same invoice would have to arrive by two ways within seconds.
+- ERPNext's purchase invoice line has no field for the supplier's part number (read in ERPNext 16 on 2026-12-06); the app adds one.
 - Frappe's own links to a file, in a form's sidebar or the file's own form, can show a PDF in the browser's PDF viewer; they send HTML, SVG and XML files as downloads. The app doesn't change them; received files are private, so only users with access reach them.
 - ERPNext spreads the additional discount over the lines in proportion to their amounts, and replaces an item tax template with the item's own where the item or its group has taxes; where the supplier's e-invoice differs, the totals check shows it (REQ-003-PRS-F021).
 - The mail server or the infrastructure scans incoming e-mails for viruses; the install guide recommends it.

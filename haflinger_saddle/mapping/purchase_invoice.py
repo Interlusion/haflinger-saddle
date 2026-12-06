@@ -25,8 +25,8 @@ from haflinger_saddle.mapping.errors import MappingError
 # negative.
 _INVOICE = "380"
 _CORRECTED = "384"
-# The longest text ERPNext's Data fields keep, as the supplier invoice number and a line's item
-# name.
+# The longest text ERPNext's Data fields keep, as the supplier invoice number, a line's item name
+# and the supplier's part number.
 _DATA = 140
 
 
@@ -168,7 +168,7 @@ def _line(
     return DraftLine(
         item_name=_cut(line.item_name),
         description=_html(line.item_description or line.item_name),
-        supplier_part_no=line.seller_item_id,
+        supplier_part_no=_cut(line.seller_item_id) if line.seller_item_id else None,
         qty=_signed(qty, sign),
         unit_code=line.unit_code,
         rate=_rate(line, qty, row, precisions.rate, reports),

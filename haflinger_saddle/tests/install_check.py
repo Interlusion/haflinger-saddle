@@ -48,13 +48,18 @@ def _protected(doctype: str) -> bool:
 
 
 def _as_stored(doctype: str, name: str) -> str:
-    """The invoice's values and rows, without the app's fields where they are empty, as the
-    install adds them: a value it writes into one still counts."""
-    values = {
-        key: value
-        for key, value in frappe.get_doc(doctype, name).as_dict().items()
-        if not (key.startswith("haflinger_") and value in (None, "", []))
-    }
+    """The invoice's values and rows, without the app's fields where they are empty, on the
+    invoice and on its rows, as the install adds them: a value it writes into one still
+    counts."""
+
+    def without_empty(values: dict) -> dict:
+        return {
+            key: [without_empty(row) for row in value] if isinstance(value, list) else value
+            for key, value in values.items()
+            if not (key.startswith("haflinger_") and value in (None, "", []))
+        }
+
+    values = without_empty(frappe.get_doc(doctype, name).as_dict())
     return json.dumps(values, default=str, sort_keys=True)
 
 

@@ -5,8 +5,7 @@ An uploaded file becomes an intake (REQ-003-PRS-F003), whose files a background 
 in a child process, within 2 minutes, its official rules and, for a seller in Germany
 (REQ-001-PRS-F009), the German VAT check within 45 seconds each (REQ-003-PRS-F008, ADR-004),
 the job within 6 minutes. The intake then shows its status and reason, what became of each
-file, what was read and the findings in three lists (REQ-003-PRS-F001, REQ-003-PRS-F006). An
-e-invoice read waits, "no draft made yet", until drafts are made.
+file, what was read and the findings in three lists (REQ-003-PRS-F001, REQ-003-PRS-F006).
 
 The operator can close an intake, and read it again, unless it has a draft or is being read
 (REQ-003-PRS-F002). The job marks an intake as being read, committed, before it reads; a mark
@@ -30,6 +29,14 @@ Reading recognizes the company and the supplier, or says why not; while the inta
 operator can choose either, or create the supplier from the e-invoice, and record the
 e-invoice's tax ID for a supplier without one (REQ-003-PRS-F010 to REQ-003-PRS-F012). The reason
 an e-invoice read waits for is what is still missing.
+
+Where nothing is missing, reading makes the purchase invoice draft at once; else the operator
+makes it, once the reason is resolved, also for a known invoice number or another type code. The
+draft holds the mapping's values (`haflinger_saddle.mapping.purchase_invoice`, ADR-005), with
+the units, account and kept e-invoice files only ERPNext and the intake know; where ERPNext
+refuses it, the intake waits with ERPNext's message and no draft remains (REQ-003-PRS-F015,
+REQ-003-PRS-F016). A draft deleted returns its intake to Waiting, and an intake isn't deleted
+while its purchase invoice exists (REQ-003-PRS-F002, REQ-003-PRS-NF001).
 """
 
 import hashlib
@@ -45,17 +52,19 @@ from urllib.parse import quote, urlencode
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import escape_html, now_datetime
+from frappe.model.meta import get_field_precision
+from frappe.utils import escape_html, now_datetime, strip_html_tags
 from rq.timeouts import BaseTimeoutException
 
-from haflinger_saddle import codes, intake_permissions, reading, recognition
+from haflinger_saddle import codes, intake_permissions, kept, reading, recognition
+from haflinger_saddle.mapping import model_json, purchase_invoice
 from haflinger_saddle.mapping.addresses import read_address_fields
 from haflinger_saddle.mapping.errors import MappingError
 
 DOCTYPE = "E-Invoice Intake"
 # The time for the job that reads an intake's files, in seconds (REQ-003-PRS-F005).
 JOB_TIME_LIMIT = 360
-# The reason an e-invoice read waits for, until drafts are made.
+# The reason an e-invoice read waits for where nothing is missing, until its draft is made.
 NO_DRAFT_YET = "no draft made yet"
 E_INVOICE = "E-invoice"
 READING_STOPPED = "reading stopped"
@@ -407,6 +416,7 @@ def _start(intake: str) -> bool:
 def _read(doc: Document, kept: list[Document]) -> None:
     job_deadline = time.monotonic() + JOB_TIME_LIMIT
     found: list[_Found] = []
+    split_off: list[Document] = []
     failure: str | None = None
     no_e_invoice: list[str] = []
     for row in doc.files:
@@ -456,8 +466,7 @@ def _read(doc: Document, kept: list[Document]) -> None:
             # Saved first, so that the e-mail's further intakes are checked against it
             # (REQ-003-PRS-F013, REQ-003-PRS-F014).
             doc.save(ignore_permissions=True)
-        for e_invoice in others:
-            _split_off(doc, e_invoice, kept)
+        split_off = [_split_off(doc, e_invoice, kept) for e_invoice in others]
     elif failure is not None:
         doc.status, doc.reason = "Failed", _cut(failure, _TEXT)
     else:
@@ -466,6 +475,9 @@ def _read(doc: Document, kept: list[Document]) -> None:
     doc.reading_started = None
     doc.save(ignore_permissions=True)
     _delete(held)
+    # Once all is read and saved, so that an error in a draft costs no more than that draft.
+    for each in (doc, *split_off):
+        _draft_at_once(each)
 
 
 def _e_invoices(
@@ -540,6 +552,8 @@ def waiting_reason(doc: Document) -> str:
     if doc.earlier:
         known = _("a known invoice number: {0} {1}")
         parts.append(known.format(_(doc.earlier_doctype), _text(doc.earlier)))
+    if doc.draft_reason:
+        parts.append(doc.draft_reason)
     return "; ".join(parts) or NO_DRAFT_YET
 
 
@@ -688,7 +702,7 @@ def _split_off(
     doc: Document,
     e_invoice: list[_Found],
     kept: list[Document],
-) -> None:
+) -> Document:
     """A further e-invoice of an e-mail: an intake of its own, with the e-mail's sender, subject
     and date, its files moved there from `doc` (REQ-003-PRS-F004)."""
     rows = [item[0] for item in e_invoice]
@@ -708,6 +722,7 @@ def _split_off(
     doc.set("files", [row for row in doc.files if id(row) not in moved])
     _settle(new, e_invoice, kept)
     new.save(ignore_permissions=True)
+    return new
 
 
 def _clear(doc: Document) -> list[str]:
@@ -716,7 +731,7 @@ def _clear(doc: Document) -> list[str]:
     removes a deleted file from disk at the commit, even where a rollback to a savepoint kept it
     (REQ-003-PRS-F009)."""
     doc.seller_name = doc.invoice_number = doc.invoice_date = doc.read_values = None
-    doc.company_reason = doc.supplier_reason = None
+    doc.company_reason = doc.supplier_reason = doc.draft_reason = doc.draft_warnings = None
     doc.earlier_doctype = doc.earlier = doc.e_invoice_sha256 = None
     doc.differ = 0
     doc.flags.from_reading = True
@@ -903,6 +918,269 @@ def _finding(finding: dict[str, Any]) -> dict[str, object]:
         "terms": _text(", ".join(finding.get("terms") or ())),
         "location": _text(finding.get("location") or ""),
     }
+
+
+DRAFT_MADE = "Draft made"
+PURCHASE_INVOICE = "Purchase Invoice"
+
+
+def _draft_at_once(doc: Document) -> None:
+    """The draft made by reading, where nothing makes the intake wait (REQ-003-PRS-F015). An
+    error it doesn't expect costs the draft alone: it is logged, and the intake waits with what
+    was read."""
+    if doc.status != "Waiting" or doc.reason != NO_DRAFT_YET:
+        return
+    frappe.db.savepoint("haflinger_intake_draft_step")
+    kept_files: list[Document] = []
+    try:
+        make_draft(doc, kept_files=kept_files)
+        doc.save(ignore_permissions=True)
+    except BaseTimeoutException:
+        raise
+    except Exception:  # noqa: BLE001 - the e-invoice read is kept (REQ-003-PRS-F002)
+        # Rolling back to a savepoint leaves the kept files written on disk.
+        for file in kept_files:
+            file.on_rollback()
+        _roll_back("haflinger_intake_draft_step")
+        frappe.log_error(title=_("Making the draft of {0} stopped").format(doc.name))
+        fresh = frappe.get_doc(DOCTYPE, doc.name)
+        fresh.flags.from_reading = True
+        _wait_for_draft(fresh, _("the draft couldn't be made; the error log says why"))
+        fresh.save(ignore_permissions=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def create_draft(intake: str) -> None:
+    """The draft made by the operator, of an intake waiting with its company and supplier, also
+    for a known invoice number, PDF and XML that differ, or another type code, which then gives
+    an invoice (REQ-003-PRS-F014, REQ-003-PRS-F015)."""
+    doc = frappe.get_doc(DOCTYPE, intake)
+    doc.check_permission("write")
+    if doc.status != "Waiting" or not doc.company or not doc.supplier or not doc.read_values:
+        frappe.throw(_("A draft is made only of an intake waiting with its company and supplier."))
+    make_draft(doc, by_operator=True)
+    doc.save()
+
+
+# More rates rounded than this are said in one line.
+_ROUNDED_LISTED = 5
+
+
+def make_draft(
+    doc: Document, *, by_operator: bool = False, kept_files: list[Document] | None = None
+) -> None:
+    """The purchase invoice draft of the intake, with its kept e-invoice files, each added to
+    `kept_files`: Draft made; or Waiting, with what the draft can't take, a unit to pick, or
+    ERPNext's message (REQ-003-PRS-F015, REQ-003-PRS-F016). The notes on the draft replace
+    those of a draft made before, and go on the draft with the intake's warnings."""
+    doc.draft_reason = doc.draft_warnings = None
+    invoice = model_json.invoice_from_data(json.loads(doc.read_values))
+    try:
+        if invoice.currency_code:
+            codes.currency_for(invoice.currency_code, term="BT-5", field="Currency")
+        draft = purchase_invoice.to_draft(
+            invoice, _precisions(invoice.currency_code), any_type=by_operator
+        )
+    except MappingError as error:
+        _wait_for_draft(doc, _("the draft can't take: {0}").format(_described(error)))
+        return
+    uoms = _units(doc, draft)
+    if uoms is None:
+        return
+    values = _draft_values(doc, draft, uoms)
+    made = _insert_draft(doc, values)
+    if made is None:
+        return
+    invoice_doc, notes = made
+    for row in doc.files:
+        if row.result == E_INVOICE and row.file:
+            stored = _own_file(doc, row.file)
+            file = kept.keep(invoice_doc, stored.get_content(encodings=()), stored.file_name)
+            if kept_files is not None:
+                kept_files.append(file)
+    notes = _rounded(draft.reports) + notes
+    doc.draft_warnings = _cut("\n".join(notes), _TEXT) or None
+    shown = [line for line in (doc.warnings, doc.draft_warnings) if line]
+    if shown:
+        # The intake's fields hold their text escaped already.
+        invoice_doc.add_comment("Comment", "<br>".join(shown).replace("\n", "<br>"))
+    doc.purchase_invoice = invoice_doc.name
+    doc.status, doc.reason = DRAFT_MADE, _text(invoice_doc.name)
+
+
+def _rounded(reports: tuple[MappingError, ...]) -> list[str]:
+    if len(reports) <= _ROUNDED_LISTED:
+        return [_text(_described(report)) for report in reports]
+    note = _("{0} rates rounded (BT-131, Rate), the first in row {1}")
+    return [note.format(len(reports), reports[0].row)]
+
+
+def _precisions(currency: str | None) -> purchase_invoice.Precisions:
+    """The precisions of the draft's number fields, its amounts' in the invoice's currency."""
+    item = frappe.get_meta("Purchase Invoice Item")
+    header = frappe.get_meta(PURCHASE_INVOICE)
+    return purchase_invoice.Precisions(
+        rate=get_field_precision(item.get_field("rate"), currency=currency),
+        quantity=get_field_precision(item.get_field("qty")),
+        amount=get_field_precision(header.get_field("discount_amount"), currency=currency),
+    )
+
+
+def _described(error: MappingError) -> str:
+    where = ", ".join(
+        part
+        for part in (error.term, error.field, _("row {0}").format(error.row) if error.row else None)
+        if part
+    )
+    return f"{error.reason} ({where})" if where else error.reason
+
+
+def _wait_for_draft(doc: Document, reason: str) -> None:
+    doc.draft_reason = _text(reason)
+    doc.status = "Waiting"
+    doc.reason = waiting_reason(doc)
+
+
+def _units(doc: Document, draft: purchase_invoice.Draft) -> dict[str, str] | None:
+    """The unit of measure of each unit code: the one the operator picked, else the one unit
+    that carries the code; None where a code has none or several, for which the intake waits
+    with a row to pick it in (REQ-003-PRS-F015)."""
+    # The codes as the intake shows them, escaped and cut, as they come from the file.
+    picked = {row.unit_code: row.uom for row in doc.units if row.uom}
+    uoms: dict[str, str] = {}
+    unresolved: dict[str, list[str]] = {}
+    for line in draft.lines:
+        code = line.unit_code
+        if code is None or code in uoms or code in unresolved:
+            continue
+        shown = _shown(code)
+        candidates = [picked[shown]] if shown in picked else codes.uoms_for(code)
+        if len(candidates) == 1:
+            uoms[code] = candidates[0]
+        else:
+            unresolved[code] = candidates
+    if not unresolved:
+        return uoms
+    listed = {row.unit_code for row in doc.units}
+    for code in unresolved:
+        if _shown(code) not in listed:
+            doc.append("units", {"unit_code": _shown(code)})
+    named = "; ".join(
+        f"{code}: {', '.join(candidates) if candidates else _('no unit carries it')}"
+        for code, candidates in unresolved.items()
+    )
+    _wait_for_draft(doc, _("a unit to pick for {0}").format(named))
+    return None
+
+
+def _draft_values(
+    doc: Document, draft: purchase_invoice.Draft, uoms: dict[str, str]
+) -> dict[str, Any]:
+    account = frappe.get_cached_value("Company", doc.company, "default_expense_account")
+    stock_uom = frappe.db.get_single_value("Stock Settings", "stock_uom")
+    values: dict[str, Any] = {
+        "doctype": PURCHASE_INVOICE,
+        "company": doc.company,
+        "supplier": doc.supplier,
+        "bill_no": draft.bill_no,
+        "bill_date": draft.bill_date,
+        "due_date": draft.due_date,
+        "currency": draft.currency,
+        "is_return": int(draft.is_return),
+        "remarks": draft.remarks,
+        "items": [
+            {
+                "item_name": line.item_name,
+                "description": line.description,
+                "haflinger_supplier_part_no": line.supplier_part_no,
+                "qty": float(line.qty),
+                "uom": uoms[line.unit_code] if line.unit_code else stock_uom,
+                "rate": float(line.rate),
+                # A line without an item takes the company's Default Cost of Goods Sold Account.
+                "expense_account": account,
+            }
+            for line in draft.lines
+        ],
+    }
+    if draft.discount_amount is not None:
+        values["apply_discount_on"] = "Net Total"
+        values["discount_amount"] = float(draft.discount_amount)
+    return values
+
+
+def _insert_draft(doc: Document, values: dict[str, Any]) -> tuple[Document, list[str]] | None:
+    """The draft inserted, with notes; where ERPNext refuses the e-invoice's due date (BT-9), it
+    is inserted with ERPNext's own, and a note says so; where ERPNext refuses the draft, the
+    intake waits with its message, and none remains (REQ-003-PRS-F015, REQ-003-PRS-F016)."""
+    due_date = values["due_date"]
+    try:
+        made = _try_insert(values)
+    except _Refused as refused:
+        if due_date is None:
+            _wait_for_draft(doc, _("ERPNext refuses the draft: {0}").format(refused.message))
+            return None
+        try:
+            made = _try_insert({**values, "due_date": None})
+        except _Refused as again:
+            _wait_for_draft(doc, _("ERPNext refuses the draft: {0}").format(again.message))
+            return None
+        note = _("ERPNext doesn't take the due date {0} (BT-9): {1}; the draft has its {2}")
+        return made, [note.format(due_date, refused.message, made.due_date)]
+    if due_date is not None and str(made.due_date) != str(due_date):
+        note = _("ERPNext set the due date {0} for the due date {1} (BT-9)")
+        return made, [note.format(made.due_date, due_date)]
+    return made, []
+
+
+class _Refused(Exception):  # noqa: N818 - ERPNext's verdict on the draft
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def _try_insert(values: dict[str, Any]) -> Document:
+    """The purchase invoice inserted with the user's permissions; `_Refused`, with ERPNext's
+    message as text, where it refuses, rolled back."""
+    frappe.db.savepoint("haflinger_intake_draft")
+    try:
+        return frappe.get_doc(values).insert()
+    except (frappe.ValidationError, frappe.PermissionError) as error:
+        # ERPNext's refusal; anything else, as a database error, isn't one, and goes on.
+        _roll_back("haflinger_intake_draft")
+        frappe.clear_messages()
+        message = " ".join(strip_html_tags(str(error)).split()) or type(error).__name__
+        raise _Refused(message) from None
+
+
+def draft_deleted(invoice: Document, method: str | None = None) -> None:
+    """Frappe's `after_delete` of a Purchase Invoice, once it is gone, so that it isn't a known
+    invoice number: its intake waits again, "draft deleted" (REQ-003-PRS-F002)."""
+    for name in frappe.get_all(DOCTYPE, filters={"purchase_invoice": invoice.name}, pluck="name"):
+        doc = frappe.get_doc(DOCTYPE, name)
+        doc.purchase_invoice = doc.draft_warnings = None
+        doc.flags.from_reading = True
+        _wait_for_draft(doc, _("draft deleted"))
+        doc.save(ignore_permissions=True)
+
+
+def refuse_deletion(doc: Document) -> None:
+    """No intake is deleted while its purchase invoice exists (REQ-003-PRS-NF001)."""
+    if doc.purchase_invoice and frappe.db.exists(PURCHASE_INVOICE, doc.purchase_invoice):
+        frappe.throw(
+            _("The intake can't be deleted while its purchase invoice {0} exists.").format(
+                escape_html(doc.purchase_invoice)
+            )
+        )
+
+
+def draft_html(doc: Document) -> str:
+    """The intake's purchase invoice draft, as a link; kept as text, so that it doesn't stop
+    the draft's deletion (REQ-003-PRS-F001)."""
+    if not doc.purchase_invoice:
+        return ""
+    href = f"/app/purchase-invoice/{quote(doc.purchase_invoice)}"
+    label = escape_html(doc.purchase_invoice)
+    return f'<p>{escape_html(_("Purchase invoice"))}: <a href="{escape_html(href)}">{label}</a></p>'
 
 
 def earlier_html(doc: Document) -> str:
