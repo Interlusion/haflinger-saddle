@@ -122,12 +122,26 @@ def test_what_was_read_is_plain_data_for_the_intake() -> None:
     assert "notes" not in data
 
 
+def test_the_files_an_e_invoice_holds_come_back_whole() -> None:
+    content = bytes(range(256)) * 4
+    held = (("../lieferschein.pdf", "application/pdf", content), ("zeiten.csv", "text/csv", b"a;b"))
+    read = reading.read_file(ubl_invoice(held=held), timeout=60)
+    assert read.held == (
+        reading.Held("../lieferschein.pdf", "application/pdf", content),
+        reading.Held("zeiten.csv", "text/csv", b"a;b"),
+    )
+    # What was read gives a held file's size, not its content.
+    documents = read.values["supporting_documents"]
+    assert documents[0]["attachment"]["content"] == "1024 bytes"
+
+
 def test_what_was_read_is_kept_where_the_time_ends_during_a_check() -> None:
     read_line = {
         "outcome": "read",
         "values": {"number": "R-1"},
         "findings": [],
         "checks": ["Official rules", "German VAT check"],
+        "held": [],
     }
     rules = {"findings": [{"list": "Official rules", "flag": "warning", "rule": "BR-1"}]}
     stdout = json.dumps(read_line).encode() + b"\n" + json.dumps(rules).encode() + b'\n{"find'
