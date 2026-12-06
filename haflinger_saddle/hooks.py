@@ -40,3 +40,7 @@ doctype_js = {"Sales Invoice": "public/js/sales_invoice.js"}
 # The messages of the last attempt to make a sales invoice's e-invoice outlast Frappe's clearing
 # of its cache, as on every migrate (REQ-001-PRS-F004).
 persistent_cache_keys = ["haflinger_saddle:last_attempt:*"]
+
+# An intake whose reading stopped without a trace, as by a worker the system ended, is found at
+# each of the scheduler's looks and gets Failed, "reading stopped" (REQ-003-PRS-F002).
+scheduler_events = {"all": ["haflinger_saddle.intake.find_stopped"]}

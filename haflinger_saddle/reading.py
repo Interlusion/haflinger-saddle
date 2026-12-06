@@ -103,15 +103,25 @@ def read_file(content: bytes, *, timeout: float) -> Read:
         stdout, stderr = child.communicate(content, timeout=timeout)
         ended = False
     except subprocess.TimeoutExpired:
-        # Before the child is waited for, its process ID, and so its group's, stays its own.
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(child.pid, signal.SIGKILL)
+        _end(child)
         stdout, stderr = child.communicate()
         ended = True
+    except BaseException:
+        # As when RQ's own timeout ends the job: the child doesn't outlive the wait.
+        _end(child)
+        child.wait()
+        raise
     error = stderr.decode(errors="replace")[-_STDERR_KEPT:]
     if not ended and child.returncode != 0:
         raise Stopped(f"exit code {child.returncode}: {error}")
     return outcome(stdout, ended=ended, error=error)
+
+
+def _end(child: subprocess.Popen[bytes]) -> None:
+    """The child ended with its process group, Saxon's worker included. Before the child is
+    waited for, its process ID, and so its group's, stays its own."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(child.pid, signal.SIGKILL)
 
 
 def outcome(stdout: bytes, *, ended: bool, error: str) -> Read:

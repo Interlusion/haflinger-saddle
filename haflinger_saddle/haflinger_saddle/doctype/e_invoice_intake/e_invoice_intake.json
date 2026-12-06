@@ -7,6 +7,7 @@
  "field_order": [
   "status",
   "reason",
+  "reading_started",
   "column_break_status",
   "seller_name",
   "invoice_number",
@@ -35,6 +36,14 @@
    "fieldtype": "Small Text",
    "in_list_view": 1,
    "label": "Reason",
+   "read_only": 1
+  },
+  {
+   "depends_on": "reading_started",
+   "fieldname": "reading_started",
+   "fieldtype": "Datetime",
+   "label": "Being read since",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -108,7 +117,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-05 12:00:00.000000",
+ "modified": "2026-12-06 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "E-Invoice Intake",

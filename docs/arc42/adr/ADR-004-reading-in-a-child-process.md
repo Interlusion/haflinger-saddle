@@ -2,15 +2,15 @@
 
 | Meta | Value |
 | :- | :- |
-| **Status** | Proposed |
-| **Date** | 2026-12-05 |
+| **Status** | Accepted |
+| **Date** | 2026-12-06 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context
 
 An intake's received files come from anyone (REQ-003-URS-NF001). REQ-003-PRS-F008 bounds the reading of one file to 2 minutes, and its official rules and German VAT check to 45 seconds each. Haflinger's `read_invoice` and `haflinger.pdf.extract_xml` take a size limit, but no time limit, and run in the caller's process (HAFL-REQ-003, Assumptions). `validate` and `check_german_vat` take a time limit, but it bounds only Saxon, which runs in a worker process of its own (HAFL-ADR-010): they parse the XML, check it against the XML Schema and read it again in the caller's process first.
 
-The app reads in Frappe's background job (REQ-003-PRS-F005). The job's own timeout, which RQ enforces, ends the whole job: the files after the one that took too long stay unread, and the intake keeps its "reading" mark until REQ-003-PRS-F002's check finds it after 10 minutes. A crafted file that crashes the reading, or takes so much memory that the system ends the process, takes the job down the same way.
+The app reads in Frappe's background job (REQ-003-PRS-F005). The job's own timeout, which RQ enforces, ends the whole job: the files after the one that took too long stay unread, and the intake keeps its "reading" mark until REQ-003-PRS-F002's check finds it within 15 minutes. A crafted file that crashes the reading, or takes so much memory that the system ends the process, takes the job down the same way.
 
 ## Decision
 
@@ -24,7 +24,7 @@ The app reads in Frappe's background job (REQ-003-PRS-F005). The job's own timeo
 ### Alternative 1: Only the job's timeout
 
 - **Pros**: no code of the app's own around Haflinger.
-- **Cons**: one file ends the whole job; the intake waits 10 minutes for "reading stopped", and REQ-003-PRS-F008's "time limit" can't be told apart.
+- **Cons**: one file ends the whole job; the intake waits up to 15 minutes for "reading stopped", and REQ-003-PRS-F008's "time limit" can't be told apart.
 - **Why rejected**: it doesn't meet REQ-003-PRS-F008.
 
 ### Alternative 2: A signal in the job's process
