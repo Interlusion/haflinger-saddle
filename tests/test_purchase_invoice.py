@@ -260,3 +260,9 @@ def test_a_base_quantity_of_zero_waits() -> None:
     with pytest.raises(MappingError) as refused:
         to_draft(invoice(lines=(line(base_quantity=Decimal(0)),)), PRECISIONS)
     assert (refused.value.term, refused.value.row) == ("BT-149", 1)
+
+
+def test_a_long_supplier_part_number_is_cut() -> None:
+    (row,) = to_draft(invoice(lines=(line(seller_item_id="P" * 150),)), PRECISIONS).lines
+    assert row.supplier_part_no is not None
+    assert len(row.supplier_part_no) == 140

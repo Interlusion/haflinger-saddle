@@ -8,8 +8,12 @@ its company and supplier recognized or chosen, and a supplier created from it
 (REQ-003-PRS-F010, REQ-003-PRS-F011, REQ-003-PRS-F012); the same file again a Duplicate, and a
 known invoice number waiting (REQ-003-PRS-F013, REQ-003-PRS-F014); seen and deleted only by
 those who may create and delete purchase invoices of its company (REQ-003-PRS-NF001). Until
-drafts are made, an e-invoice read waits, "no draft made yet"."""
+the draft is made, a purchase invoice, at once where nothing makes the intake wait, else by the
+operator; where ERPNext refuses it, the intake waits with ERPNext's message (REQ-003-PRS-F015,
+REQ-003-PRS-F016). The tests of reading make no draft, and an e-invoice read waits, "no draft
+made yet"; those of the draft do."""
 
+import dataclasses
 import os
 from datetime import timedelta
 from email.message import EmailMessage
@@ -17,13 +21,18 @@ from email.utils import format_datetime
 from unittest.mock import patch
 
 import frappe
+from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import PurchaseInvoice
 from frappe.email.receive import InboundMail
+from frappe.model.document import Document
 from frappe.utils import now_datetime
 from frappe.utils.response import as_raw
 from rq.timeouts import JobTimeoutException
 
-from haflinger_saddle import intake, reading
+from haflinger_saddle import codes, intake, reading
+from haflinger_saddle.mapping import purchase_invoice
+from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.tests.received_files import plain_pdf, ubl_invoice
+from haflinger_saddle.tests.test_codes import make_list
 from haflinger_saddle.tests.test_gather import COMPANY, item
 from haflinger_saddle.tests.test_submit import LEITWEG_ID, SubmitTestCase
 
@@ -44,8 +53,15 @@ SELLER_VAT = "DE123456789"
 
 
 class IntakeTestCase(SubmitTestCase):
+    # Whether reading makes the draft at once, as it does; the tests of reading leave it out.
+    DRAFTS = False
+
     def setUp(self):
         super().setUp()
+        if not self.DRAFTS:
+            leave_out = patch.object(intake, "_draft_at_once")
+            leave_out.start()
+            self.addCleanup(leave_out.stop)
         if not frappe.db.exists("Supplier", {"supplier_name": SELLER}):
             frappe.get_doc(
                 {"doctype": "Supplier", "supplier_name": SELLER, "tax_id": SELLER_VAT}
@@ -1461,3 +1477,244 @@ class TestKnownNumber(RecognitionTestCase):
         doc.save()
         self.assertIn(KNOWN, doc.reason)
         self.assertEqual(doc.earlier, first.name)
+
+
+DRAFT_MADE = "Draft made"
+PURCHASE_INVOICE = "Purchase Invoice"
+
+
+class DraftTestCase(RecognitionTestCase):
+    DRAFTS = True
+
+    def draft(self, doc):
+        """The intake's purchase invoice draft."""
+        self.assertEqual(doc.status, DRAFT_MADE, doc.reason)
+        return frappe.get_doc(PURCHASE_INVOICE, doc.purchase_invoice)
+
+    def create_draft(self, doc):
+        intake.create_draft(doc.name)
+        doc.reload()
+        return doc
+
+
+class TestDraft(DraftTestCase):
+    def test_draft(self):
+        xml = ubl_invoice(number=self.unique("R"), due_date="2099-01-31")
+        doc = self.intake_of_bytes(xml)
+        draft = self.draft(doc)
+        supplier = frappe.db.get_value("Supplier", {"supplier_name": SELLER})
+        self.assertEqual(
+            (draft.company, draft.supplier, draft.bill_no, str(draft.bill_date)),
+            (COMPANY, supplier, doc.invoice_number, "2026-11-02"),
+        )
+        self.assertEqual(
+            (str(draft.due_date), draft.currency, draft.is_return, draft.docstatus),
+            ("2099-01-31", "EUR", 0, 0),
+        )
+        (row,) = draft.items
+        account = frappe.get_cached_value("Company", COMPANY, "default_expense_account")
+        self.assertEqual(
+            (row.item_code, row.item_name, row.description, row.qty, row.uom, row.rate),
+            (None, "Sattelpflege", "Sattelpflege", 3, "Nos", 100),
+        )
+        self.assertEqual((row.expense_account, row.haflinger_supplier_part_no), (account, "SP-1"))
+        (kept,) = draft.haflinger_kept_e_invoices
+        self.assertEqual(frappe.get_doc("File", kept.file).get_content(encodings=()), xml)
+        self.assertIn(draft.name, intake.draft_html(doc))
+
+    def test_a_due_date_erpnext_refuses_gives_erpnexts_with_a_warning(self):
+        doc = self.intake_of(number=self.unique("R"), due_date="2020-01-31")
+        draft = self.draft(doc)
+        self.assertNotEqual(str(draft.due_date), "2020-01-31")
+        self.assertIn("BT-9", doc.draft_warnings)
+
+    def test_a_charge_gives_a_line_in_the_default_stock_uom(self):
+        doc = self.intake_of(number=self.unique("R"), charge=("Fracht", "12.50"))
+        _, freight = self.draft(doc).items
+        stock_uom = frappe.db.get_single_value("Stock Settings", "stock_uom")
+        account = frappe.get_cached_value("Company", COMPANY, "default_expense_account")
+        self.assertEqual(
+            (freight.item_name, freight.qty, freight.rate, freight.uom, freight.expense_account),
+            ("Fracht", 1, 12.5, stock_uom, account),
+        )
+
+    def test_a_credit_note_gives_a_return_naming_what_it_corrects(self):
+        doc = self.intake_of(number=self.unique("G"), type_code="381", corrects="RE-1001")
+        draft = self.draft(doc)
+        self.assertEqual((draft.is_return, draft.return_against, draft.items[0].qty), (1, None, -3))
+        self.assertIn("RE-1001", draft.remarks)
+
+    def test_a_rate_that_had_to_be_rounded_is_reported(self):
+        doc = self.intake_of(number=self.unique("R"), price="3.33", line_amount="10.00")
+        self.assertEqual(self.draft(doc).items[0].rate, 3.33)
+        self.assertIn("BT-131", doc.draft_warnings)
+
+    def test_another_type_code_waits_and_the_operator_makes_the_draft(self):
+        doc = self.intake_of(number=self.unique("R"), type_code="389")
+        self.assertEqual(doc.status, "Waiting")
+        self.assertIn("389", doc.reason)
+        self.assertFalse(self.draft(self.create_draft(doc)).is_return)
+
+    def test_a_unit_several_units_carry_waits_for_the_operators_pick(self):
+        if not frappe.db.exists("UOM", "Stk"):
+            frappe.get_doc({"doctype": "UOM", "uom_name": "Stk"}).insert()
+        make_list(codes.UNITS, "2026-12-01", {"H87": [("UOM", "Nos"), ("UOM", "Stk")]})
+        doc = self.intake_of(number=self.unique("R"))
+        self.assertEqual(doc.status, "Waiting")
+        self.assertIn("H87", doc.reason)
+        (unit,) = doc.units
+        self.assertEqual((unit.unit_code, unit.uom), ("H87", None))
+        unit.uom = "Stk"
+        doc.save()
+        self.assertEqual(self.draft(self.create_draft(doc)).items[0].uom, "Stk")
+
+    def test_a_known_number_waits_and_the_operator_makes_the_draft(self):
+        number = self.unique("R")
+        first = self.intake_of(number=number)
+        self.draft(first)
+        doc = self.intake_of(number=number, prepaid="1.00")
+        self.assertIn(KNOWN, doc.reason)
+        self.draft(self.create_draft(doc))
+
+    def test_a_supplier_created_from_the_intake_lets_it_make_the_draft(self):
+        doc = self.intake_of(
+            number=self.unique("R"), seller=self.unique("Example Werkstatt"), seller_vat=OTHER_VAT
+        )
+        self.assertEqual(doc.status, "Waiting")
+        intake.create_supplier(doc.name)
+        self.draft(self.create_draft(doc))
+
+    def test_a_failed_intake_read_again_with_its_cause_gone_makes_the_draft(self):
+        doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"))))
+        with patch.object(intake, "JOB_TIME_LIMIT", 0):
+            doc = self.read(doc)
+        self.assertEqual(doc.status, "Failed")
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        self.draft(self.read(doc))
+
+    def test_a_draft_deleted_returns_its_intake_to_waiting(self):
+        doc = self.intake_of(number=self.unique("R"))
+        frappe.delete_doc(PURCHASE_INVOICE, self.draft(doc).name)
+        doc.reload()
+        self.assertEqual((doc.status, doc.purchase_invoice, doc.earlier), ("Waiting", None, None))
+        # Not a known invoice number of the draft deleted.
+        self.assertEqual(doc.reason, "draft deleted")
+        self.draft(self.create_draft(doc))
+
+    def test_an_intake_with_its_purchase_invoice_can_not_be_deleted(self):
+        doc = self.intake_of(number=self.unique("R"))
+        self.draft(doc)
+        with self.assertRaises(frappe.ValidationError):
+            frappe.delete_doc(DOCTYPE, doc.name)
+        self.assertTrue(frappe.db.exists(DOCTYPE, doc.name))
+
+    def test_a_draft_is_made_only_for_an_intake_waiting_with_its_company_and_supplier(self):
+        doc = self.intake_of(number=self.unique("R"), seller=self.unique("Anders"), seller_vat=None)
+        with self.assertRaises(frappe.ValidationError):
+            intake.create_draft(doc.name)
+
+
+class TestERPNextRefuses(DraftTestCase):
+    def test_erpnext_refuses(self):
+        frappe.db.set_value("Company", COMPANY, "default_expense_account", None)
+        number = self.unique("R")
+        doc = self.intake_of(number=number)
+        self.assertEqual(doc.status, "Waiting")
+        self.assertIn("ERPNext", doc.reason)
+        self.assertFalse(frappe.db.exists(PURCHASE_INVOICE, {"bill_no": number}))
+        self.assertFalse(doc.purchase_invoice)
+
+    def test_erpnexts_check_of_supplier_invoice_numbers_refuses_a_known_one(self):
+        frappe.db.set_single_value("Accounts Settings", "check_supplier_invoice_uniqueness", 1)
+        number = self.unique("R")
+        self.draft(self.intake_of(number=number))
+        doc = self.intake_of(number=number, prepaid="1.00")
+        self.assertIn(KNOWN, doc.reason)
+        doc = self.create_draft(doc)
+        self.assertEqual(doc.status, "Waiting")
+        self.assertIn("ERPNext", doc.reason)
+        self.assertEqual(frappe.db.count(PURCHASE_INVOICE, {"bill_no": doc.invoice_number}), 1)
+
+    def test_a_unit_code_from_the_file_is_escaped_and_cut(self):
+        code = "<a href='https://example.com'>X</a>" + "X" * 200
+        doc = self.intake_of(number=self.unique("R"), unit_code=code)
+        self.assertEqual(doc.status, "Waiting")
+        (unit,) = doc.units
+        self.assertNotIn("<a", unit.unit_code)
+        self.assertTrue(unit.unit_code.endswith("…"))
+        unit.uom = "Nos"
+        doc.save()
+        self.assertEqual(self.draft(self.create_draft(doc)).items[0].uom, "Nos")
+
+    def test_many_rounded_rates_give_one_warning_however_often_the_draft_is_made(self):
+        to_draft = purchase_invoice.to_draft
+
+        def many(*args, **kwargs):
+            reports = tuple(
+                MappingError("rounded", term="BT-131", field="Rate", row=row)
+                for row in range(1, 901)
+            )
+            return dataclasses.replace(to_draft(*args, **kwargs), reports=reports)
+
+        with patch.object(purchase_invoice, "to_draft", many):
+            doc = self.intake_of(number=self.unique("R"))
+            self.draft(doc)
+            frappe.delete_doc(PURCHASE_INVOICE, doc.purchase_invoice)
+            doc = self.create_draft(doc.reload())
+        self.draft(doc)
+        self.assertIn("900", doc.draft_warnings)
+        self.assertLess(len(doc.draft_warnings), 1000)
+
+    def test_an_error_making_the_draft_keeps_what_was_read(self):
+        def broken(*args, **kwargs):
+            raise RuntimeError("Example")
+
+        number = self.unique("R")
+        doc = self.received(("rechnung.xml", ubl_invoice(number=number)))
+        before = set(os.listdir(frappe.get_site_path("private", "files")))
+        with (
+            patch.object(PurchaseInvoice, "add_comment", broken),
+            patch("frappe.log_error") as log_error,
+        ):
+            # Frappe comments on the draft as its e-invoice is kept, once the file is written.
+            doc = self.read(doc)
+        log_error.assert_called_once()
+        self.assertEqual(doc.status, "Waiting")
+        self.assertTrue(doc.read_values)
+        self.assertIn("error log", doc.reason)
+        self.assertFalse(frappe.db.exists(PURCHASE_INVOICE, {"bill_no": number}))
+        self.assertEqual(set(os.listdir(frappe.get_site_path("private", "files"))) - before, set())
+
+    def test_the_draft_of_the_only_company_carries_its_warning(self):
+        doc = self.intake_of(number=self.unique("R"), buyer="Example Kunde AG")
+        draft = self.draft(doc)
+        comments = frappe.get_all(
+            "Comment",
+            filters={"reference_doctype": PURCHASE_INVOICE, "reference_name": draft.name},
+            pluck="content",
+        )
+        self.assertTrue(any("Example Kunde AG" in comment for comment in comments), comments)
+
+    def test_a_disabled_currency_waits(self):
+        frappe.db.set_value("Currency", "PLN", "enabled", 0)
+        number = self.unique("R")
+        doc = self.intake_of(number=number, currency="PLN")
+        self.assertEqual(doc.status, "Waiting")
+        self.assertIn("PLN", doc.reason)
+        self.assertFalse(frappe.db.exists(PURCHASE_INVOICE, {"bill_no": number}))
+
+    def test_an_error_that_is_no_refusal_keeps_the_due_date(self):
+        insert = Document.insert
+
+        def failing(self, *args, **kwargs):
+            if self.doctype == PURCHASE_INVOICE:
+                raise RuntimeError("Example")
+            return insert(self, *args, **kwargs)
+
+        number = self.unique("R")
+        with patch.object(Document, "insert", failing), patch("frappe.log_error"):
+            doc = self.intake_of(number=number, due_date="2099-01-31")
+        self.assertEqual(doc.status, "Waiting")
+        self.assertIn("error log", doc.reason)
+        self.assertNotIn("BT-9", doc.draft_warnings or "")

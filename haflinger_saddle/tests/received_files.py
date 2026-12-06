@@ -16,10 +16,10 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
   <cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID>
   <cbc:ID>{number}</cbc:ID>
   <cbc:IssueDate>2026-11-02</cbc:IssueDate>
-  <cbc:DueDate>2026-12-02</cbc:DueDate>
-  <cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>
-  <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
-  <cbc:BuyerReference>Einkauf</cbc:BuyerReference>{period}{held}
+  <cbc:DueDate>{due_date}</cbc:DueDate>
+  <cbc:InvoiceTypeCode>{type_code}</cbc:InvoiceTypeCode>
+  <cbc:DocumentCurrencyCode>{currency}</cbc:DocumentCurrencyCode>
+  <cbc:BuyerReference>Einkauf</cbc:BuyerReference>{period}{corrects}{held}
   <cac:AccountingSupplierParty>
     <cac:Party>
       <cac:PostalAddress>
@@ -50,7 +50,8 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
     <cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>
     <cac:PayeeFinancialAccount><cbc:ID>{iban}</cbc:ID></cac:PayeeFinancialAccount>
   </cac:PaymentMeans>
-  <cac:PaymentTerms><cbc:Note>Zahlbar innerhalb von 30 Tagen</cbc:Note></cac:PaymentTerms>{dropped}
+  <cac:PaymentTerms><cbc:Note>Zahlbar innerhalb von 30 Tagen</cbc:Note></cac:PaymentTerms>{dropped}\
+{charge}
   <cac:TaxTotal>
     <cbc:TaxAmount currencyID="EUR">57.00</cbc:TaxAmount>
     <cac:TaxSubtotal>
@@ -72,17 +73,18 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
   </cac:LegalMonetaryTotal>
   <cac:InvoiceLine>
     <cbc:ID>1</cbc:ID>
-    <cbc:InvoicedQuantity unitCode="H87">3</cbc:InvoicedQuantity>
-    <cbc:LineExtensionAmount currencyID="EUR">300.00</cbc:LineExtensionAmount>
+    <cbc:InvoicedQuantity unitCode={unit_code}>{quantity}</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="EUR">{line_amount}</cbc:LineExtensionAmount>
     <cac:Item>
       <cbc:Name>Sattelpflege</cbc:Name>
+      <cac:SellersItemIdentification><cbc:ID>SP-1</cbc:ID></cac:SellersItemIdentification>
       <cac:ClassifiedTaxCategory>
         <cbc:ID>S</cbc:ID>
         <cbc:Percent>19</cbc:Percent>
         <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
       </cac:ClassifiedTaxCategory>
     </cac:Item>
-    <cac:Price><cbc:PriceAmount currencyID="EUR">100.00</cbc:PriceAmount></cac:Price>
+    <cac:Price><cbc:PriceAmount currencyID="EUR">{price}</cbc:PriceAmount></cac:Price>
   </cac:InvoiceLine>
 </Invoice>
 """
@@ -108,6 +110,24 @@ _PAYEE = """
   <cac:PayeeParty>
     <cac:PartyName><cbc:Name>{name}</cbc:Name></cac:PartyName>
   </cac:PayeeParty>"""
+
+_CORRECTS = """
+  <cac:BillingReference>
+    <cac:InvoiceDocumentReference><cbc:ID>{number}</cbc:ID></cac:InvoiceDocumentReference>
+  </cac:BillingReference>"""
+
+_CHARGE = """
+  <cac:AllowanceCharge>
+    <cbc:ChargeIndicator>true</cbc:ChargeIndicator>
+    <cbc:AllowanceChargeReasonCode>FC</cbc:AllowanceChargeReasonCode>
+    <cbc:AllowanceChargeReason>{reason}</cbc:AllowanceChargeReason>
+    <cbc:Amount currencyID="EUR">{amount}</cbc:Amount>
+    <cac:TaxCategory>
+      <cbc:ID>S</cbc:ID>
+      <cbc:Percent>19</cbc:Percent>
+      <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
+    </cac:TaxCategory>
+  </cac:AllowanceCharge>"""
 
 _HELD = """
   <cac:AdditionalDocumentReference>
@@ -135,6 +155,15 @@ def ubl_invoice(
     buyer_vat: str | None = None,
     iban: str = "DE79000000001234567890",
     payee: str | None = None,
+    due_date: str = "2026-12-02",
+    type_code: str = "380",
+    corrects: str | None = None,
+    charge: tuple[str, str] | None = None,
+    quantity: str = "3",
+    price: str = "100.00",
+    line_amount: str = "300.00",
+    unit_code: str = "H87",
+    currency: str = "EUR",
 ) -> bytes:
     """The invoice of `seller`, as XML text, numbered `number`, with a delivery period (BG-14)
     where `period`, `prepaid` paid already (BT-113), a second BT-20 that Haflinger drops where
@@ -142,7 +171,10 @@ def ubl_invoice(
     seller's VAT identifier (BT-31), tax number (BT-32), city (BT-37) and country (BT-40), the
     buyer's name
     (BT-44) and VAT identifier (BT-48), the account to pay to (BT-84) and a payee (BG-10) as
-    given."""
+    given; its due date (BT-9), type code (BT-3), the invoice it corrects (BT-25), a document
+    charge (BG-21) as a reason and an amount, and its line's quantity, net price and net amount,
+    its unit code (BT-130) and the invoice's currency (BT-5), as given, whatever its totals and
+    amounts say."""
     payable = Decimal("357.00") - Decimal(prepaid)
     seller_tax = "".join(
         _TAX_SCHEME.format(id=value, scheme=scheme)
@@ -159,6 +191,15 @@ def ubl_invoice(
         buyer_tax=_TAX_SCHEME.format(id=buyer_vat, scheme="VAT") if buyer_vat else "",
         iban=iban,
         payee=_PAYEE.format(name=payee) if payee else "",
+        due_date=due_date,
+        type_code=type_code,
+        corrects=_CORRECTS.format(number=corrects) if corrects else "",
+        charge=_CHARGE.format(reason=charge[0], amount=charge[1]) if charge else "",
+        quantity=quantity,
+        price=price,
+        line_amount=line_amount,
+        unit_code=quoteattr(unit_code),
+        currency=currency,
         period=_PERIOD if period else "",
         held="".join(
             _HELD.format(
