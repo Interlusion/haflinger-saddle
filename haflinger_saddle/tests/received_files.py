@@ -176,17 +176,27 @@ def ubl_invoice(
 
 
 def plain_pdf(
-    padding: int = 0, attachment: tuple[str, bytes] | None = None, *, script: bool = False
+    padding: int = 0,
+    attachment: tuple[str, bytes] | None = None,
+    *,
+    script: bool = False,
+    compressed: bool = False,
 ) -> bytes:
     """A PDF of one blank page that holds no e-invoice, made `padding` bytes larger by a file
-    attached to it that isn't one; or holding `attachment`, a file's name and content; with
-    JavaScript where `script`."""
+    attached to it that isn't one; or holding `attachment`, a file's name and content, Flate
+    compressed where `compressed`, as a ZUGFeRD PDF holds its XML; with JavaScript where
+    `script`."""
     writer = PdfWriter()
     writer.add_blank_page(width=595, height=842)
     if padding:
         writer.add_attachment("anlage.bin", b"\0" * padding)
     if attachment:
         writer.add_attachment(*attachment)
+        if compressed:
+            # pypdf stores an attachment as it is; its stream is replaced by a compressed one.
+            names = writer._root_object["/Names"]["/EmbeddedFiles"]["/Names"]
+            stream = names[-1].get_object()["/EF"].raw_get("/F")
+            writer._replace_object(stream, stream.get_object().flate_encode())
     if script:
         writer.add_js("app.alert('Example');")
     buffer = io.BytesIO()

@@ -84,6 +84,32 @@ def test_an_xml_file_haflinger_refuses_gives_its_reason() -> None:
 def test_a_pdf_without_an_e_invoice_is_none() -> None:
     with pytest.raises(reading.NotAnEInvoice, match=r"."):
         reading.read_file(plain_pdf(), timeout=60)
+    # An XML under a name the standards don't give the invoice is none either (HAFL-ITEM-014).
+    with pytest.raises(reading.NotAnEInvoice, match=r"."):
+        reading.read_file(plain_pdf(attachment=("invoice.xml", ubl_invoice())), timeout=60)
+
+
+def test_a_pdf_haflinger_can_not_read_is_refused() -> None:
+    """It may hold an invoice, so it isn't "no e-invoice" (HAFL-ITEM-014)."""
+    with pytest.raises(reading.Refused, match=r"PDF"):
+        reading.read_file(b"%PDF-1.7\n broken", timeout=60)
+
+
+def test_a_file_haflinger_finds_too_large_is_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A PDF under the limit whose invoice unpacks beyond it, and an XML file beyond it, the limit
+    lowered (REQ-003-PRS-F007, HAFL-ITEM-014)."""
+    monkeypatch.setattr(reading, "MAX_SIZE", 8000)
+    pdf = plain_pdf(attachment=("factur-x.xml", large_xml()), compressed=True)
+    assert len(pdf) < reading.MAX_SIZE
+    with pytest.raises(reading.TooLarge, match=r"factur-x\.xml"):
+        reading.read_file(pdf, timeout=60)
+    with pytest.raises(reading.TooLarge, match=r"."):
+        reading.read_file(large_xml(), timeout=60)
+
+
+def large_xml() -> bytes:
+    """An XML invoice of over 20,000 bytes, most of them white space."""
+    return ubl_invoice().replace(b"</Invoice>", b" " * 20_000 + b"</Invoice>")
 
 
 def test_a_reading_over_its_time_is_ended() -> None:
