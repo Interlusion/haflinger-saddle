@@ -33,7 +33,13 @@ from haflinger_saddle import codes, intake, reading
 from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.tests.received_files import plain_pdf, ubl_invoice
-from haflinger_saddle.tests.test_codes import make_list
+from haflinger_saddle.tests.test_codes import (
+    ITEM_TAX,
+    PURCHASE,
+    PURCHASE_DOMESTIC,
+    make_list,
+    without_code_lists,
+)
 from haflinger_saddle.tests.test_gather import COMPANY, item
 from haflinger_saddle.tests.test_submit import LEITWEG_ID, SubmitTestCase
 
@@ -1737,3 +1743,219 @@ class TestERPNextRefuses(DraftTestCase):
         doc = self.create_draft(doc)
         self.assertEqual(doc.status, "Waiting")
         self.assertIn("read the intake again", doc.reason)
+
+
+GTIN = "2001234567893"
+BUILDING = "Bauleistungen nach § 13b UStG - EX"
+VAT_19, VAT_7 = "19% - EX", "7% - EX"
+
+
+class TestItems(DraftTestCase):
+    def seller(self) -> str:
+        return frappe.db.get_value("Supplier", {"supplier_name": SELLER})
+
+    def an_item(self, name: str, **tables) -> str:
+        code = item(self.unique(name), "Nos")
+        doc = frappe.get_doc("Item", code)
+        for table, rows in tables.items():
+            for row in rows:
+                doc.append(table, row)
+        doc.save()
+        return code
+
+    def test_items(self):
+        part_no = self.unique("SP")
+        code = self.an_item(
+            "Example Sattelpflege",
+            supplier_items=[{"supplier": self.seller(), "supplier_part_no": part_no}],
+        )
+        doc = self.intake_of(number=self.unique("R"), part_no=part_no)
+        self.assertEqual(self.draft(doc).items[0].item_code, code)
+
+    def test_the_buyers_item_identifier_recognizes_its_item(self):
+        code = self.an_item("Example Lederfett")
+        doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"), buyer_item_id=code)
+        self.assertEqual(self.draft(doc).items[0].item_code, code)
+
+    def test_a_gtin_recognizes_its_item_by_its_barcode(self):
+        gtin = GTIN[:-4] + frappe.generate_hash(length=4)
+        code = self.an_item("Example Bürste", barcodes=[{"barcode": gtin}])
+        doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"), gtin=gtin)
+        self.assertEqual(self.draft(doc).items[0].item_code, code)
+
+    def test_an_unknown_ambiguous_or_disabled_item_leaves_the_line_without_one(self):
+        part_no = self.unique("SP")
+        rows = [{"supplier": self.seller(), "supplier_part_no": part_no}]
+        self.an_item("Example Eins", supplier_items=rows)
+        self.an_item("Example Zwei", supplier_items=rows)
+        gtin = GTIN[:-4] + frappe.generate_hash(length=4)
+        disabled = self.an_item("Example Alt", barcodes=[{"barcode": gtin}])
+        frappe.db.set_value("Item", disabled, "disabled", 1)
+        for identifiers in ({"part_no": part_no}, {"gtin": gtin}, {"buyer_item_id": "Unbekannt"}):
+            with self.subTest(identifiers):
+                doc = self.intake_of(number=self.unique("R"), **identifiers)
+                self.assertIsNone(self.draft(doc).items[0].item_code)
+
+    def test_an_item_erpnext_does_not_buy_or_a_code_in_other_case_is_not_recognized(self):
+        sold = self.an_item("Example Verkauf")
+        frappe.db.set_value("Item", sold, "is_purchase_item", 0)
+        bought = self.an_item("Example Kauf")
+        for buyer_item_id in (sold, bought.upper() if bought != bought.upper() else bought.lower()):
+            with self.subTest(buyer_item_id):
+                doc = self.intake_of(
+                    number=self.unique("R"), part_no=self.unique("SP"), buyer_item_id=buyer_item_id
+                )
+                self.assertIsNone(self.draft(doc).items[0].item_code)
+
+    def test_a_recognized_item_keeps_the_e_invoices_rate(self):
+        code = self.an_item("Example Preis")
+        frappe.get_doc(
+            {
+                "doctype": "Item Price",
+                "item_code": code,
+                "price_list": "Standard Buying",
+                "price_list_rate": 12,
+            }
+        ).insert()
+        doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"), buyer_item_id=code)
+        row = self.draft(doc).items[0]
+        self.assertEqual((row.item_code, row.rate), (code, 100))
+
+    def test_a_unit_picked_for_one_line_leaves_the_unit_an_item_settled(self):
+        if not frappe.db.exists("UOM", "Stk"):
+            frappe.get_doc({"doctype": "UOM", "uom_name": "Stk"}).insert()
+        make_list(codes.UNITS, "2026-12-01", {"H87": [("UOM", "Nos"), ("UOM", "Stk")]})
+        code = item(self.unique("Example Stück"), "Stk")
+        doc = self.intake_of(
+            number=self.unique("R"),
+            part_no=self.unique("SP"),
+            buyer_item_id=code,
+            extra_line=("S", "19", "100.00"),
+        )
+        self.assertEqual(doc.status, "Waiting")
+        (unit,) = doc.units
+        unit.uom = "Nos"
+        doc.save()
+        draft = self.draft(self.create_draft(doc))
+        self.assertEqual([row.uom for row in draft.items], ["Stk", "Nos"])
+
+    def test_the_items_unit_is_taken_among_several_carrying_the_code(self):
+        if not frappe.db.exists("UOM", "Stk"):
+            frappe.get_doc({"doctype": "UOM", "uom_name": "Stk"}).insert()
+        make_list(codes.UNITS, "2026-12-01", {"H87": [("UOM", "Nos"), ("UOM", "Stk")]})
+        code = item(self.unique("Example Stück"), "Stk")
+        doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"), buyer_item_id=code)
+        self.assertEqual(self.draft(doc).items[0].uom, "Stk")
+
+
+class TestTaxes(DraftTestCase):
+    def link(self, links: dict[str, list[tuple[str, str]]]) -> None:
+        """Code lists of the test's own: the units, and the VAT categories linked as given."""
+        without_code_lists()
+        make_list(codes.UNITS, "2026-12-01", {"H87": [("UOM", "Nos")]})
+        make_list(codes.VAT_CATEGORIES, "2026-12-01", links)
+
+    def test_taxes(self):
+        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)]})
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        self.assertEqual(draft.taxes_and_charges, PURCHASE_DOMESTIC)
+        self.assertEqual(draft.items[0].item_tax_template, VAT_19)
+        self.assertEqual(draft.total_taxes_and_charges, 57)
+
+    def comments(self, draft) -> str:
+        return " ".join(
+            frappe.get_all(
+                "Comment",
+                filters={"reference_doctype": PURCHASE_INVOICE, "reference_name": draft.name},
+                pluck="content",
+            )
+        )
+
+    def test_a_template_per_rate_leaves_only_other_rates_to_item_templates(self):
+        frappe.db.set_single_value("Accounts Settings", "add_taxes_from_item_tax_template", 1)
+        holding = frappe.get_doc(
+            {
+                "doctype": PURCHASE,
+                "title": self.unique("Example Vorsteuer 19"),
+                "company": COMPANY,
+                "taxes": [
+                    {
+                        "charge_type": "On Net Total",
+                        "account_head": "1520 - Abziehbare Vorsteuer 19 % - EX",
+                        "description": "Vorsteuer 19 %",
+                        "rate": 19,
+                    }
+                ],
+            }
+        ).insert()
+        seven = frappe.get_doc(
+            {
+                "doctype": ITEM_TAX,
+                "title": self.unique("Example Vorsteuer 7"),
+                "company": COMPANY,
+                # The 19 % account at 0 %, so that the template's row doesn't tax these lines.
+                "taxes": [
+                    {"tax_type": "1520 - Abziehbare Vorsteuer 19 % - EX", "tax_rate": 0},
+                    {"tax_type": "1521 - Abziehbare Vorsteuer 7 % - EX", "tax_rate": 7},
+                ],
+            }
+        ).insert()
+        self.link({"S": [(PURCHASE, holding.name), (ITEM_TAX, seven.name)]})
+        doc = self.intake_of(
+            number=self.unique("R"),
+            extra_line=("S", "7", "100.00"),
+            charge=("Fracht", "10.00"),
+            charge_rate="7",
+        )
+        draft = self.draft(doc)
+        self.assertEqual(draft.taxes_and_charges, holding.name)
+        templates = [row.item_tax_template for row in draft.items]
+        self.assertEqual(templates, [None, seven.name, seven.name])
+        self.assertEqual(draft.total_taxes_and_charges, 64.7)
+
+    def test_an_item_template_must_hold_the_lines_rate(self):
+        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19)]})
+        doc = self.intake_of(number=self.unique("R"), extra_line=("S", "7", "100.00"))
+        draft = self.draft(doc)
+        self.assertEqual([row.item_tax_template for row in draft.items], [VAT_19, None])
+        self.assertIn("7", doc.draft_warnings)
+
+    def test_several_templates_none_holding_the_rate_are_named(self):
+        other = "Sonstige Leistung aus dem Inland - EX"
+        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (PURCHASE, other)]})
+        doc = self.intake_of(number=self.unique("R"))
+        self.assertFalse(self.draft(doc).taxes_and_charges)
+        for name in (PURCHASE_DOMESTIC, other):
+            self.assertIn(name, doc.draft_warnings)
+
+    def test_reverse_charge_gets_the_template_linked_to_ae(self):
+        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC)], "AE": [(PURCHASE, BUILDING)]})
+        doc = self.intake_of(number=self.unique("R"), vat=("AE", "0"))
+        draft = self.draft(doc)
+        self.assertEqual(draft.taxes_and_charges, BUILDING)
+        # Its rows are at 0 %: the rate the buyer owes is the reviewer's to choose.
+        self.assertIsNone(draft.items[0].item_tax_template)
+        self.assertIn("reviewer", doc.draft_warnings)
+        self.assertIn("reviewer", self.comments(draft))
+
+    def test_a_disabled_template_does_not_count(self):
+        self.link({"AE": [(PURCHASE, BUILDING)]})
+        frappe.db.set_value(PURCHASE, BUILDING, "disabled", 1)
+        doc = self.intake_of(number=self.unique("R"), vat=("AE", "0"))
+        self.assertFalse(self.draft(doc).taxes_and_charges)
+        self.assertIn("AE", doc.draft_warnings)
+
+    def test_a_category_without_a_template_says_so(self):
+        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC)]})
+        doc = self.intake_of(number=self.unique("R"), vat=("Z", "0"))
+        draft = self.draft(doc)
+        self.assertFalse(draft.taxes_and_charges)
+        for said in (doc.draft_warnings, self.comments(draft)):
+            self.assertIn("Z at 0 %", said)
+
+    def test_a_vat_category_from_the_file_is_escaped_in_the_notes(self):
+        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC)]})
+        doc = self.intake_of(
+            number=self.unique("R"), vat=("<a href='https://example.com'>Z</a>", "0")
+        )
+        self.assertNotIn("<a", doc.draft_warnings or "")

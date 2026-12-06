@@ -45,11 +45,15 @@ import os
 import re
 import time
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any
 from urllib.parse import quote, urlencode
 
 import frappe
+from erpnext.controllers.accounts_controller import _get_taxes_and_charges
+from erpnext.stock.get_item_details import get_item_tax_map
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.meta import get_field_precision
@@ -59,6 +63,7 @@ from rq.timeouts import BaseTimeoutException
 from haflinger_saddle import codes, intake_permissions, kept, reading, recognition
 from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.addresses import read_address_fields
+from haflinger_saddle.mapping.decimals import from_stored
 from haflinger_saddle.mapping.errors import MappingError
 
 DOCTYPE = "E-Invoice Intake"
@@ -924,6 +929,8 @@ def _finding(finding: dict[str, Any]) -> dict[str, object]:
 
 DRAFT_MADE = "Draft made"
 PURCHASE_INVOICE = "Purchase Invoice"
+PURCHASE_TAXES = "Purchase Taxes and Charges Template"
+ITEM_TAX = "Item Tax Template"
 
 
 def _draft_at_once(doc: Document) -> None:
@@ -986,14 +993,17 @@ def make_draft(
     except MappingError as error:
         _wait_for_draft(doc, _("the draft can't take: {0}").format(_described(error)))
         return
-    uoms = _units(doc, draft)
+    items = [_item(line, doc.supplier) for line in draft.lines]
+    uoms = _units(doc, draft, items)
     if uoms is None:
         return
-    values = _draft_values(doc, draft, uoms)
+    taxes = _taxes(doc.company, draft)
+    values = _draft_values(doc, draft, items, uoms, taxes)
     made = _insert_draft(doc, values)
     if made is None:
         return
     invoice_doc, notes = made
+    notes = taxes.notes + notes
     for row in doc.files:
         if row.result == E_INVOICE and row.file:
             stored = _own_file(doc, row.file)
@@ -1001,7 +1011,8 @@ def make_draft(
             if kept_files is not None:
                 kept_files.append(file)
     notes = _rounded(draft.reports) + notes
-    doc.draft_warnings = _cut("\n".join(notes), _TEXT) or None
+    # Each note escaped, as it may name what the e-invoice says.
+    doc.draft_warnings = _cut("\n".join(_text(note) for note in notes), _TEXT) or None
     shown = [line for line in (doc.warnings, doc.draft_warnings) if line]
     if shown:
         # The intake's fields hold their text escaped already.
@@ -1012,7 +1023,7 @@ def make_draft(
 
 def _rounded(reports: tuple[MappingError, ...]) -> list[str]:
     if len(reports) <= _ROUNDED_LISTED:
-        return [_text(_described(report)) for report in reports]
+        return [_described(report) for report in reports]
     note = _("{0} rates rounded (BT-131, Rate), the first in row {1}")
     return [note.format(len(reports), reports[0].row)]
 
@@ -1043,24 +1054,79 @@ def _wait_for_draft(doc: Document, reason: str) -> None:
     doc.reason = waiting_reason(doc)
 
 
-def _units(doc: Document, draft: purchase_invoice.Draft) -> dict[str, str] | None:
-    """The unit of measure of each unit code: the one the operator picked, else the one unit
-    that carries the code; None where a code has none or several, for which the intake waits
-    with a row to pick it in (REQ-003-PRS-F015)."""
+def _item(line: purchase_invoice.DraftLine, supplier: str) -> str | None:
+    """The line's item: by the seller's item identifier (BT-155) among the supplier's part
+    numbers, else by the buyer's (BT-156) among the item codes, else by the standard identifier
+    (BT-157) among the barcodes, each compared exactly and only where it finds one item that
+    isn't disabled, is a purchase item and has no variants; the next step only where one finds
+    none (REQ-003-PRS-F017)."""
+    steps = (
+        ("Item Supplier", {"supplier": supplier}, "supplier_part_no", line.supplier_part_no),
+        ("Item", {}, "name", line.buyer_item_id),
+        ("Item Barcode", {}, "barcode", line.gtin),
+    )
+    for doctype, filters, field, value in steps:
+        if not value:
+            continue
+        if doctype == "Item":
+            # The database compares names without regard to case or trailing spaces.
+            found = [value] if frappe.db.get_value("Item", value, "name") == value else []
+        else:
+            rows = frappe.get_all(
+                doctype,
+                filters={**filters, field: value, "parenttype": "Item"},
+                fields=[field, "parent"],
+            )
+            found = sorted({row.parent for row in rows if row.get(field) == value})
+        if not found:
+            continue
+        usable = frappe.get_all(
+            "Item",
+            filters={
+                "name": ["in", found],
+                "disabled": 0,
+                "is_purchase_item": 1,
+                "has_variants": 0,
+            },
+            pluck="name",
+        )
+        return usable[0] if len(usable) == 1 else None
+    return None
+
+
+def _units(
+    doc: Document, draft: purchase_invoice.Draft, items: list[str | None]
+) -> list[str | None] | None:
+    """Each line's unit of measure: the one unit that carries its code, else, of several, the
+    one that is the line's item's stock unit or one of its conversion units, else the one the
+    operator picked for the code; a charge's none, for ERPNext's Default Stock UOM. None where a
+    code is left with none or several, for which the intake waits with a row to pick it in
+    (REQ-003-PRS-F015)."""
     # The codes as the intake shows them, escaped and cut, as they come from the file.
     picked = {row.unit_code: row.uom for row in doc.units if row.uom}
-    uoms: dict[str, str] = {}
+    carrying: dict[str, list[str]] = {}
+    own: dict[str, set[str]] = {}
+    uoms: list[str | None] = []
     unresolved: dict[str, list[str]] = {}
-    for line in draft.lines:
+    for line, item_code in zip(draft.lines, items, strict=True):
         code = line.unit_code
-        if code is None or code in uoms or code in unresolved:
+        if code is None:
+            uoms.append(None)
             continue
-        shown = _shown(code)
-        candidates = [picked[shown]] if shown in picked else codes.uoms_for(code)
+        if code not in carrying:
+            carrying[code] = codes.uoms_for(code)
+        candidates = carrying[code]
+        if len(candidates) > 1 and item_code:
+            if item_code not in own:
+                own[item_code] = _item_units(item_code)
+            candidates = [uom for uom in candidates if uom in own[item_code]] or candidates
         if len(candidates) == 1:
-            uoms[code] = candidates[0]
+            uoms.append(candidates[0])
+        elif _shown(code) in picked:
+            uoms.append(picked[_shown(code)])
         else:
-            unresolved[code] = candidates
+            unresolved.setdefault(code, candidates)
+            uoms.append(None)
     if not unresolved:
         return uoms
     listed = {row.unit_code for row in doc.units}
@@ -1075,11 +1141,148 @@ def _units(doc: Document, draft: purchase_invoice.Draft) -> dict[str, str] | Non
     return None
 
 
+def _item_units(item_code: str) -> set[str]:
+    stock_uom = frappe.db.get_value("Item", item_code, "stock_uom")
+    conversions = frappe.get_all(
+        "UOM Conversion Detail", filters={"parenttype": "Item", "parent": item_code}, pluck="uom"
+    )
+    return {stock_uom, *conversions}
+
+
+@dataclass(frozen=True)
+class _Taxes:
+    """The draft's purchase taxes template, each line's item tax template, and why one is
+    missing."""
+
+    template: str | None
+    line_templates: list[str | None]
+    notes: list[str]
+
+
+# The categories whose VAT the buyer owes at a rate the e-invoice doesn't state, as 0 %.
+_BUYER_OWES = ("AE", "K")
+
+
+def _taxes(company: str, draft: purchase_invoice.Draft) -> _Taxes:
+    """The company's purchase taxes template linked to the VAT category of the main VAT group,
+    of several, within `S`, the one holding its rate; each line's item tax template, where its
+    category differs from that group or, within `S`, that template doesn't hold its rate,
+    linked to its category and, within `S`, holding its rate. Where none fits, or several, none,
+    with a note naming the category and rate; a line in `AE` or `K` under a template holding no
+    rate but 0 gets none, with a note that the reviewer chooses it (REQ-003-PRS-F020)."""
+    notes: list[str] = []
+    found: dict[tuple[str, str, Decimal | None], str | None] = {}
+
+    def template(doctype: str, category: str, rate: Decimal | None) -> str | None:
+        key = (doctype, category, rate)
+        if key not in found:
+            found[key] = _template(doctype, company, category, rate, notes)
+        return found[key]
+
+    main = draft.vat_category
+    purchase = template(PURCHASE_TAXES, main, draft.vat_rate) if main else None
+    held = _rates(PURCHASE_TAXES, purchase) if purchase else set()
+    line_templates: list[str | None] = []
+    for line in draft.lines:
+        category, rate = line.vat_category, line.vat_rate
+        if not category or (category == main and (category != "S" or rate in held)):
+            if category in _BUYER_OWES and purchase and not held - {Decimal(0)}:
+                note = _(
+                    "{0} lines at {1} %: the reviewer chooses the item tax template for the VAT "
+                    "the buyer owes"
+                )
+                notes.append(note.format(category, rate))
+            line_templates.append(None)
+            continue
+        line_templates.append(template(ITEM_TAX, category, rate))
+    return _Taxes(purchase, line_templates, list(dict.fromkeys(notes)))
+
+
+def _rates(doctype: str, name: str) -> set[Decimal]:
+    """The rates the template's rows hold, as ERPNext keeps them (REQ-001-PRS-NF001)."""
+    child, field = (
+        ("Purchase Taxes and Charges", "rate")
+        if doctype == PURCHASE_TAXES
+        else ("Item Tax Template Detail", "tax_rate")
+    )
+    precision = get_field_precision(frappe.get_meta(child).get_field(field))
+    rows = frappe.get_all(child, filters={"parenttype": doctype, "parent": name}, pluck=field)
+    return {
+        rate
+        for value in rows
+        if (rate := from_stored(value, precision, term="BT-119", field=field)) is not None
+    }
+
+
+def _template(
+    doctype: str, company: str, category: str, rate: Decimal | None, notes: list[str]
+) -> str | None:
+    """The company's one enabled template of the doctype linked to the category; within `S`,
+    an item tax template, or one of several purchase templates, holding the rate. Else None,
+    with a note."""
+    linked = codes.templates_for(doctype, category)
+    names = (
+        frappe.get_all(
+            doctype,
+            filters={"name": ["in", linked], "company": company, "disabled": 0},
+            pluck="name",
+        )
+        if linked
+        else []
+    )
+    holding = names
+    if category == "S" and (doctype == ITEM_TAX or len(names) > 1):
+        holding = [name for name in names if rate in _rates(doctype, name)]
+    if len(holding) == 1:
+        return holding[0]
+    shown_rate = "-" if rate is None else rate
+    if not names:
+        note = _("{0}: none is linked to the VAT category {1} at {2} %, so the field is empty")
+        notes.append(note.format(_(doctype), category, shown_rate))
+    elif not holding:
+        note = _("{0}: {1} are linked to the VAT category {2}, none holds {3} %")
+        notes.append(note.format(_(doctype), ", ".join(names), category, shown_rate))
+    else:
+        note = _("{0}: {1} fit the VAT category {2} at {3} %, so the field is empty")
+        notes.append(note.format(_(doctype), ", ".join(holding), category, shown_rate))
+    return None
+
+
 def _draft_values(
-    doc: Document, draft: purchase_invoice.Draft, uoms: dict[str, str]
+    doc: Document,
+    draft: purchase_invoice.Draft,
+    items: list[str | None],
+    uoms: list[str | None],
+    taxes: _Taxes,
 ) -> dict[str, Any]:
     account = frappe.get_cached_value("Company", doc.company, "default_expense_account")
     stock_uom = frappe.db.get_single_value("Stock Settings", "stock_uom")
+    # The template's rows, which the item tax rates are worked out with.
+    tax_rows = _get_taxes_and_charges(PURCHASE_TAXES, taxes.template) if taxes.template else []
+    lines = []
+    for line, item_code, uom, item_tax in zip(
+        draft.lines, items, uoms, taxes.line_templates, strict=True
+    ):
+        values = {
+            "item_code": item_code,
+            "item_name": line.item_name,
+            "description": line.description,
+            "haflinger_supplier_part_no": line.supplier_part_no,
+            "qty": float(line.qty),
+            "uom": uom or stock_uom,
+            "rate": float(line.rate),
+            # A recognized item's price list doesn't replace the e-invoice's rate.
+            "price_list_rate": float(line.rate),
+            "item_tax_template": item_tax,
+        }
+        if item_tax:
+            values["item_tax_rate"] = get_item_tax_map(
+                doc={"company": doc.company, "taxes": tax_rows}, tax_template=item_tax
+            )
+        if not item_code:
+            # A line without an item takes the company's Default Cost of Goods Sold Account.
+            values["expense_account"] = account
+        lines.append(values)
     values: dict[str, Any] = {
         "doctype": PURCHASE_INVOICE,
         "company": doc.company,
@@ -1090,19 +1293,13 @@ def _draft_values(
         "currency": draft.currency,
         "is_return": int(draft.is_return),
         "remarks": draft.remarks,
-        "items": [
-            {
-                "item_name": line.item_name,
-                "description": line.description,
-                "haflinger_supplier_part_no": line.supplier_part_no,
-                "qty": float(line.qty),
-                "uom": uoms[line.unit_code] if line.unit_code else stock_uom,
-                "rate": float(line.rate),
-                # A line without an item takes the company's Default Cost of Goods Sold Account.
-                "expense_account": account,
-            }
-            for line in draft.lines
-        ],
+        "taxes_and_charges": taxes.template,
+        # The template's rows, as the form fetches them; ERPNext adds the item tax templates'
+        # accounts where the site's setting says so (`_try_insert`).
+        "taxes": tax_rows,
+        # Pricing rules don't change the e-invoice's rates (REQ-003-PRS-F017).
+        "ignore_pricing_rule": 1,
+        "items": lines,
     }
     if draft.discount_amount is not None:
         values["apply_discount_on"] = "Net Total"
@@ -1145,7 +1342,10 @@ def _try_insert(values: dict[str, Any]) -> Document:
     message as text, where it refuses, rolled back."""
     frappe.db.savepoint("haflinger_intake_draft")
     try:
-        return frappe.get_doc(values).insert()
+        draft = frappe.get_doc(values)
+        # As the form does, where Accounts Settings say so (REQ-003-PRS-F020).
+        draft.append_taxes_from_item_tax_template()
+        return draft.insert()
     except (frappe.ValidationError, frappe.PermissionError) as error:
         # ERPNext's refusal; anything else, as a database error, isn't one, and goes on.
         _roll_back("haflinger_intake_draft")

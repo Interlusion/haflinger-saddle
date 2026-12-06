@@ -237,6 +237,12 @@ def unit_code(
     return _required_code(UNITS, "UOM", uom, term=term, field=field, row=row)
 
 
+def templates_for(doctype: str, category: str) -> list[str]:
+    """The tax templates of the doctype, purchase taxes and charges or item tax templates, that
+    the VAT category is linked to (REQ-001-PRS-F003, REQ-003-PRS-F020)."""
+    return _records(VAT_CATEGORIES, doctype, category)
+
+
 def uoms_for(code: str) -> list[str]:
     """BT-130: the enabled units of measure that carry the code in the code list of units, in
     their names' order (REQ-003-PRS-F015)."""
