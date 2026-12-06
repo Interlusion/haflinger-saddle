@@ -164,7 +164,10 @@ def outcome(stdout: bytes, *, ended: bool, error: str) -> Read:
                 findings = list(first["findings"])
                 for line in checks:
                     findings += line["findings"]
-                done = {finding["list"] for line in checks for finding in line["findings"]}
+                # Each check's line names its list, also where it found nothing.
+                done = {line.get("list") for line in checks} | {
+                    finding["list"] for line in checks for finding in line["findings"]
+                }
                 findings += [
                     {"list": listed, "flag": "no verdict", "text": "the time limit ended it"}
                     for listed in first["checks"]

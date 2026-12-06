@@ -1,13 +1,22 @@
 // What was read and the files with their links for download, as the server escaped them
 // (REQ-003-PRS-F001, REQ-003-PRS-F009); closing an intake and reading it again, unless it has a
 // draft or is being read (REQ-003-PRS-F002); creating the supplier from the e-invoice, and recording
-// its tax ID (REQ-003-PRS-F011, REQ-003-PRS-F012); creating the draft (REQ-003-PRS-F015).
+// its tax ID (REQ-003-PRS-F011, REQ-003-PRS-F012); creating the draft (REQ-003-PRS-F015); the
+// payment warnings (REQ-003-PRS-F019, REQ-003-PRS-F024).
 frappe.ui.form.on("E-Invoice Intake", {
 	refresh(frm) {
 		frm.get_field("read_html").$wrapper.html(frm.doc.__onload?.read_html || "");
 		frm.get_field("files_html").$wrapper.html(frm.doc.__onload?.files_html || "");
 		frm.get_field("earlier_html").$wrapper.html(frm.doc.__onload?.earlier_html || "");
 		frm.get_field("draft_html").$wrapper.html(frm.doc.__onload?.draft_html || "");
+		// The warnings of an account the supplier doesn't hold, and of what is paid already, each
+		// unknown account offered to be added to the supplier (REQ-003-PRS-F019,
+		// REQ-003-PRS-F024).
+		const notes = frm.doc.__onload?.haflinger_notes || [];
+		if (notes.length) {
+			frm.set_intro(notes.map((note) => frappe.utils.escape_html(note)).join("<br>"), "orange");
+		}
+		offer_bank_accounts(frm, frm.doc.__onload?.haflinger_unknown_accounts || []);
 		const being_read = frm.doc.__onload?.being_read;
 		if (frm.is_new() || !frm.has_perm("write") || frm.doc.status === "Draft made" || being_read) {
 			return;
@@ -45,4 +54,28 @@ function call(frm, method) {
 		freeze: true,
 		callback: () => frm.reload_doc(),
 	});
+}
+
+// Each account the e-invoice asks to be paid to that the supplier doesn't hold, offered to be
+// added as the saved supplier's bank account, where the user may make one (REQ-003-PRS-F019).
+function offer_bank_accounts(frm, accounts) {
+	if (!frm.doc.supplier || !frappe.model.can_create("Bank Account")) {
+		return;
+	}
+	for (const account of accounts) {
+		const label = __("Add bank account {0}", [frappe.utils.escape_html(account)]);
+		frm.add_custom_button(label, () => {
+			// A supplier chosen but not saved isn't the one the warning was worked out for.
+			if (frm.is_dirty()) {
+				frappe.msgprint(__("Save the form first."));
+				return;
+			}
+			frappe.new_doc("Bank Account", {
+				account_name: account,
+				party_type: "Supplier",
+				party: frm.doc.supplier,
+				iban: account,
+			});
+		});
+	}
 }

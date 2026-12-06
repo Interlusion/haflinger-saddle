@@ -27,11 +27,14 @@ from haflinger import (
 
 from haflinger_saddle.mapping.decimals import to_stored
 from haflinger_saddle.mapping.errors import MappingError
+from haflinger_saddle.mapping.identifiers import compact
 
 # BT-3: a commercial invoice, and a corrected one, which gives a return where its net total is
 # negative.
 _INVOICE = "380"
 _CORRECTED = "384"
+# BT-81: a direct debit, and a card, which the supplier collects (REQ-003-PRS-F024).
+_COLLECTED = ("49", "59", "48", "54", "55")
 # The longest text ERPNext's Data fields keep, as the supplier invoice number, a line's item name
 # and the supplier's part number.
 _DATA = 140
@@ -340,3 +343,34 @@ def checked_totals(invoice: Invoice, company_currency: str) -> tuple[CheckedTota
         for term, field, value in stated
         if value is not None
     )
+
+
+def unknown_accounts(invoice: Invoice, known: set[str]) -> list[tuple[str, str | None]]:
+    """Each account the e-invoice asks to be paid to by credit transfer (BT-84), compacted, that
+    isn't among the `known` ones, with the payee's name (BT-59) where it isn't the seller
+    (REQ-003-PRS-F019)."""
+    instructions = invoice.payment_instructions
+    # An invoice the supplier collects asks for no credit transfer (REQ-003-PRS-F024).
+    if instructions is None or instructions.means_code in _COLLECTED:
+        return []
+    payee = invoice.payee.name if invoice.payee else None
+    if invoice.seller is not None and payee == invoice.seller.name:
+        payee = None
+    unknown: list[tuple[str, str | None]] = []
+    for transfer in instructions.credit_transfers:
+        account = compact(transfer.account_id)
+        if account and account not in known and account not in (a for a, _ in unknown):
+            unknown.append((account, payee))
+    return unknown
+
+
+def paid_already(invoice: Invoice) -> tuple[Decimal | None, str | None]:
+    """What the e-invoice says was paid already (BT-113), where it is above 0, and the payment
+    means code (BT-81) where the supplier collects the amount, by direct debit or card
+    (REQ-003-PRS-F024). The difference between BT-112 and BT-115 also holds the rounding
+    amount (BT-114), so it doesn't tell what was paid."""
+    totals = invoice.totals
+    prepaid = totals.prepaid_amount if totals is not None else None
+    paid = prepaid if prepaid is not None and prepaid > 0 else None
+    code = invoice.payment_instructions.means_code if invoice.payment_instructions else None
+    return paid, code if code in _COLLECTED else None
