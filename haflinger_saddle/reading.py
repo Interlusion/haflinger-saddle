@@ -54,7 +54,8 @@ class TooLarge(Exception):  # noqa: N818 - Haflinger's verdict on the file
 
 
 class OutOfTime(Exception):  # noqa: N818 - the reading's outcome
-    """The reading didn't end within its time."""
+    """The reading didn't end within its time, or Haflinger stopped looking for the invoice in a
+    PDF for its own time limit, with Haflinger's reason then."""
 
 
 class Stopped(Exception):  # noqa: N818 - the reading's outcome
@@ -184,6 +185,9 @@ def outcome(stdout: bytes, *, ended: bool, error: str) -> Read:
                 raise Refused(str(first["reason"]))
             case "too large":
                 raise TooLarge(str(first["reason"]))
+            case "time limit":
+                # Haflinger stopped for its own time, as the job would have (REQ-003-PRS-F008).
+                raise OutOfTime(str(first["reason"]))
     except (KeyError, TypeError, ValueError) as wrong:
         raise Stopped(f"no result: {wrong!r}; {error}") from None
     raise Stopped(f"no result: {first!r}")

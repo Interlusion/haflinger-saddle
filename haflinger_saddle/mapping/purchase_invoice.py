@@ -16,7 +16,14 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import NamedTuple
 
-from haflinger import AllowanceCharge, Invoice, InvoiceLine, is_credit_note
+from haflinger import (
+    AllowanceCharge,
+    Invoice,
+    InvoiceLine,
+    InvoiceReadError,
+    invoice_from_data,
+    is_credit_note,
+)
 
 from haflinger_saddle.mapping.decimals import to_stored
 from haflinger_saddle.mapping.errors import MappingError
@@ -65,6 +72,19 @@ class Draft:
     lines: tuple[DraftLine, ...]
     discount_amount: Decimal | None
     reports: tuple[MappingError, ...]
+
+
+def invoice_of_read(data: object) -> Invoice:
+    """The model of what the intake read, rebuilt by Haflinger from the JSON the child wrote
+    (ADR-005); refused, to be read again, where it is in a form Haflinger doesn't read back, as
+    one an older version wrote."""
+    try:
+        return invoice_from_data(data)
+    except InvoiceReadError as error:
+        raise MappingError(
+            f"What was read is in a form Haflinger doesn't read back ({error}); read the intake "
+            "again"
+        ) from None
 
 
 def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False) -> Draft:
