@@ -4,22 +4,33 @@ Codes, items, accounts and tax templates are looked up by the Frappe layer; the 
 each line's unit code and leaves a charge's unit to it.
 """
 
+import dataclasses
 from datetime import date
 from decimal import Decimal
 
 import pytest
 from haflinger import (
     AllowanceCharge,
+    CreditTransfer,
     Identifier,
     Invoice,
     InvoiceLine,
+    Party,
+    Payee,
+    PaymentInstructions,
     PrecedingInvoice,
     Totals,
     VatBreakdown,
 )
 
 from haflinger_saddle.mapping.errors import MappingError
-from haflinger_saddle.mapping.purchase_invoice import Precisions, checked_totals, to_draft
+from haflinger_saddle.mapping.purchase_invoice import (
+    Precisions,
+    checked_totals,
+    paid_already,
+    to_draft,
+    unknown_accounts,
+)
 
 PRECISIONS = Precisions(rate=2, quantity=3, amount=2)
 
@@ -337,3 +348,51 @@ def test_bt_111_is_checked_only_in_the_companys_currency() -> None:
     usd = invoice(currency_code="USD", tax_currency_code="EUR", totals=totals)
     assert [total.term for total in checked_totals(usd, "EUR")] == ["BT-110", "BT-111"]
     assert [total.term for total in checked_totals(usd, "CHF")] == ["BT-110"]
+
+
+def test_accounts_the_supplier_doesnt_hold_are_named_with_another_payee() -> None:
+    transfers = (
+        CreditTransfer(account_id="DE79 0000 0000 1234 5678 90"),
+        CreditTransfer(account_id="DE16000000002345678901"),
+    )
+    paid_to = invoice(payment_instructions=PaymentInstructions(credit_transfers=transfers))
+    assert unknown_accounts(paid_to, {"DE79000000001234567890"}) == [
+        ("DE16000000002345678901", None)
+    ]
+    factored = dataclasses.replace(
+        paid_to, seller=Party(name="Example Lieferant GmbH"), payee=Payee(name="Example Factor AG")
+    )
+    assert unknown_accounts(factored, set())[0] == ("DE79000000001234567890", "Example Factor AG")
+
+
+def test_what_was_paid_or_is_collected_already() -> None:
+    prepaid = Totals(
+        total_with_vat=Decimal("357.00"),
+        prepaid_amount=Decimal("100.00"),
+        amount_due=Decimal("257.00"),
+    )
+    assert paid_already(invoice(totals=prepaid)) == (Decimal("100.00"), None)
+    debited = invoice(payment_instructions=PaymentInstructions(means_code="59"))
+    assert paid_already(debited) == (None, "59")
+    assert paid_already(invoice(payment_instructions=PaymentInstructions(means_code="58"))) == (
+        None,
+        None,
+    )
+
+
+def test_a_rounding_amount_or_nothing_prepaid_is_not_paid_already() -> None:
+    rounded = Totals(
+        total_with_vat=Decimal("100.04"),
+        rounding_amount=Decimal("-0.04"),
+        amount_due=Decimal("100.00"),
+    )
+    assert paid_already(invoice(totals=rounded)) == (None, None)
+    nothing = Totals(prepaid_amount=Decimal("0.00"), total_with_vat=Decimal("357.00"))
+    assert paid_already(invoice(totals=nothing)) == (None, None)
+
+
+def test_an_invoice_collected_names_no_account_to_pay_to() -> None:
+    collected = PaymentInstructions(
+        means_code="59", credit_transfers=(CreditTransfer(account_id="DE16000000002345678901"),)
+    )
+    assert unknown_accounts(invoice(payment_instructions=collected), set()) == []

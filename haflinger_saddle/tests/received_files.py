@@ -47,7 +47,7 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
     </cac:Party>
   </cac:AccountingCustomerParty>{payee}
   <cac:PaymentMeans>
-    <cbc:PaymentMeansCode>58</cbc:PaymentMeansCode>
+    <cbc:PaymentMeansCode>{means}</cbc:PaymentMeansCode>
     <cac:PayeeFinancialAccount><cbc:ID>{iban}</cbc:ID></cac:PayeeFinancialAccount>
   </cac:PaymentMeans>
   <cac:PaymentTerms><cbc:Note>Zahlbar innerhalb von 30 Tagen</cbc:Note></cac:PaymentTerms>{dropped}\
@@ -198,6 +198,7 @@ def ubl_invoice(
     extra_line: tuple[str, str, str] | None = None,
     charge_rate: str = "19",
     tax_currency: tuple[str, str] | None = None,
+    means: str = "58",
 ) -> bytes:
     """The invoice of `seller`, as XML text, numbered `number`, with a delivery period (BG-14)
     where `period`, `prepaid` paid already (BT-113), a second BT-20 that Haflinger drops where
@@ -212,7 +213,7 @@ def ubl_invoice(
     group's category and rate (BT-151, BT-152), a second line as a category, rate and amount,
     with a VAT group of its own, and the charge's rate (BT-103), as given, whatever its totals
     and amounts say; with `tax_currency`, a currency and the VAT in it, the VAT accounting
-    currency (BT-6) and the VAT total in it (BT-111)."""
+    currency (BT-6) and the VAT total in it (BT-111); and its payment means code (BT-81)."""
     payable = Decimal("357.00") - Decimal(prepaid)
     seller_tax = "".join(
         _TAX_SCHEME.format(id=value, scheme=scheme)
@@ -232,6 +233,7 @@ def ubl_invoice(
         due_date=due_date,
         type_code=type_code,
         corrects=_CORRECTS.format(number=corrects) if corrects else "",
+        means=means,
         tax_currency=(
             f"\n  <cbc:TaxCurrencyCode>{tax_currency[0]}</cbc:TaxCurrencyCode>"
             if tax_currency
