@@ -12,11 +12,10 @@ with their content as Base64 and the SHA-256 of the XML read, or the outcome `no
 a PDF that holds none, `too large` for a file or embedded invoice larger than `max_size`, or
 `refused` where Haflinger refuses the file otherwise, as a PDF it can't read, with the `reason`;
 then `{"findings": [...]}` for each check.
-Imports Haflinger and nothing of Frappe.
+Imports Haflinger, the model's JSON from the mapping, and nothing of Frappe.
 """
 
 import base64
-import dataclasses
 import hashlib
 import json
 import math
@@ -24,8 +23,6 @@ import resource
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
-from datetime import date
-from decimal import Decimal
 
 from haflinger import (
     Finding,
@@ -39,6 +36,8 @@ from haflinger import (
 )
 from haflinger.pdf import extract_xml
 
+from haflinger_saddle.mapping.model_json import to_data
+
 # What the parent waits for beyond the checks: the JSON written and the process ended.
 _MARGIN = 2.0
 # The CPU time the child may take, as a backstop: its threads and Saxon's count together, so a
@@ -46,26 +45,6 @@ _MARGIN = 2.0
 _CPU_FACTOR = 4
 _CPU_SPARE = 10
 _GERMANY = "DE"
-
-
-def as_data(value: object) -> object:
-    """A model's value as JSON's data: a group as an object of its terms, without the missing
-    ones, repeated groups as a list, numbers, dates and codes as text, a file's content as its
-    size."""
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        data = {}
-        for field in dataclasses.fields(value):
-            item = as_data(getattr(value, field.name))
-            if item not in (None, [], {}):
-                data[field.name] = item
-        return data
-    if isinstance(value, tuple):
-        return [as_data(item) for item in value]
-    if isinstance(value, bytes):
-        return f"{len(value)} bytes"
-    if isinstance(value, (Decimal, date)):
-        return str(value)
-    return value
 
 
 def _findings(listed: str, findings: Iterable[Finding]) -> list[dict[str, object]]:
@@ -156,7 +135,7 @@ def lines(
         checks.append(("German VAT check", check_german_vat))
     yield {
         "outcome": "read",
-        "values": as_data(result.invoice),
+        "values": to_data(result.invoice),
         "findings": _findings("Reading", result.findings),
         "checks": [listed for listed, _ in checks],
         "held": _held(result.invoice),
