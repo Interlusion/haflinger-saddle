@@ -21,7 +21,8 @@ after_migrate = "haflinger_saddle.install.after_migrate"
 # attempt to make the e-invoice (REQ-001-PRS-F004); a file e-mailed from a sales invoice with
 # its kept e-invoice's bytes takes its name (REQ-002-PRS-F015). An e-mail an e-mail account
 # received for an intake has its reading queued (REQ-003-PRS-F004); a purchase invoice draft
-# deleted returns its intake to Waiting (REQ-003-PRS-F002).
+# deleted returns its intake to Waiting (REQ-003-PRS-F002), and its form shows where its totals
+# differ from the e-invoice's (REQ-003-PRS-F021).
 doc_events = {
     "Sales Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
@@ -34,12 +35,16 @@ doc_events = {
         "before_insert": "haflinger_saddle.kept.start_empty",
         "on_update": "haflinger_saddle.kept.drop_copies",
         "after_delete": "haflinger_saddle.intake.draft_deleted",
+        "onload": "haflinger_saddle.intake.draft_onload",
     },
     "File": {"after_insert": "haflinger_saddle.hand_out.name_copy"},
     "Communication": {"after_insert": "haflinger_saddle.intake.received_email"},
 }
 
-doctype_js = {"Sales Invoice": "public/js/sales_invoice.js"}
+doctype_js = {
+    "Sales Invoice": "public/js/sales_invoice.js",
+    "Purchase Invoice": "public/js/purchase_invoice.js",
+}
 
 # The messages of the last attempt to make a sales invoice's e-invoice outlast Frappe's clearing
 # of its cache, as on every migrate (REQ-001-PRS-F004).
