@@ -5,9 +5,10 @@ REQ-003-PRS-F006), closed or read again, and found where its reading stopped
 (REQ-003-PRS-F002); its files, and those its e-invoice holds, only for download
 (REQ-003-PRS-F009); received by e-mail, one intake for each e-invoice (REQ-003-PRS-F004);
 its company and supplier recognized or chosen, and a supplier created from it
-(REQ-003-PRS-F010, REQ-003-PRS-F011, REQ-003-PRS-F012); seen and deleted only by those who may
-create and delete purchase invoices of its company (REQ-003-PRS-NF001). Until drafts are made,
-an e-invoice read waits, "no draft made yet"."""
+(REQ-003-PRS-F010, REQ-003-PRS-F011, REQ-003-PRS-F012); the same file again a Duplicate, and a
+known invoice number waiting (REQ-003-PRS-F013, REQ-003-PRS-F014); seen and deleted only by
+those who may create and delete purchase invoices of its company (REQ-003-PRS-NF001). Until
+drafts are made, an e-invoice read waits, "no draft made yet"."""
 
 import os
 from datetime import timedelta
@@ -23,7 +24,7 @@ from rq.timeouts import JobTimeoutException
 
 from haflinger_saddle import intake, reading
 from haflinger_saddle.tests.received_files import plain_pdf, ubl_invoice
-from haflinger_saddle.tests.test_gather import COMPANY
+from haflinger_saddle.tests.test_gather import COMPANY, item
 from haflinger_saddle.tests.test_submit import LEITWEG_ID, SubmitTestCase
 
 DOCTYPE = "E-Invoice Intake"
@@ -861,7 +862,10 @@ class TestEmail(IntakeTestCase):
         self.assertEqual(
             [self.names(doc) for doc in intakes], [["rechnung.xml"], ["korrektur.xml"]]
         )
-        self.assertEqual({(doc.status, doc.reason) for doc in intakes}, {("Waiting", NO_DRAFT_YET)})
+        first, second = intakes
+        self.assertEqual((first.status, first.reason), ("Waiting", NO_DRAFT_YET))
+        # The second names the first, as a known invoice number (REQ-003-PRS-F014).
+        self.assertEqual((second.status, second.earlier), ("Waiting", first.name))
 
     def test_a_reply_frappe_files_under_another_document_gives_an_intake(self):
         todo = frappe.get_doc({"doctype": "ToDo", "description": "Bestellung"}).insert()
@@ -932,7 +936,10 @@ class RecognitionTestCase(IntakeTestCase):
         ).insert()
 
     def intake_of(self, **invoice):
-        return self.read(self.received(("rechnung.xml", ubl_invoice(**invoice))))
+        return self.intake_of_bytes(ubl_invoice(**invoice))
+
+    def intake_of_bytes(self, xml: bytes):
+        return self.read(self.received(("rechnung.xml", xml)))
 
 
 class TestCompany(RecognitionTestCase):
@@ -1291,3 +1298,166 @@ class TestIntakePermissions(RecognitionTestCase):
         with self.assertRaises(frappe.PermissionError) as refused:
             intake.upload()
         self.assertIn("purchase invoices", str(refused.exception))
+
+
+KNOWN = "a known invoice number"
+
+
+class TestDuplicates(RecognitionTestCase):
+    def test_duplicates(self):
+        number = self.unique("R")
+        first = self.intake_of(number=number)
+        second = self.intake_of(number=number)
+        self.assertEqual(first.status, "Waiting")
+        self.assertEqual(second.status, "Duplicate")
+        self.assertEqual((second.earlier_doctype, second.earlier), (DOCTYPE, first.name))
+        self.assertIn(first.name, second.reason)
+        # Its company decides who sees it (REQ-003-PRS-NF001).
+        self.assertEqual((second.company, second.supplier), (first.company, first.supplier))
+        self.assertIn(first.name, intake.earlier_html(second))
+
+    def test_one_upload_or_e_mail_holding_a_file_twice_gives_a_duplicate(self):
+        xml = ubl_invoice(number=self.unique("R"))
+        first = self.read(self.received(("eins.xml", xml), ("zwei.xml", xml)))
+        (second,) = frappe.get_all(
+            DOCTYPE, filters={"e_invoice_sha256": first.e_invoice_sha256, "status": "Duplicate"}
+        )
+        self.assertEqual(first.status, "Waiting")
+        self.assertEqual(frappe.db.get_value(DOCTYPE, second.name, "earlier"), first.name)
+
+    def test_a_duplicate_keeps_no_copy_of_the_files_its_e_invoice_holds(self):
+        xml = ubl_invoice(number=self.unique("R"), held=(("a.csv", "text/csv", b"a"),))
+        self.intake_of_bytes(xml)
+        doc = self.intake_of_bytes(xml)
+        self.assertEqual((doc.status, list(doc.held_files)), ("Duplicate", []))
+
+    def test_the_file_of_a_closed_intake_is_read_anew(self):
+        number = self.unique("R")
+        first = self.intake_of(number=number)
+        intake.close(first.name)
+        doc = self.intake_of(number=number)
+        self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+
+    def test_a_duplicate_is_read_anew_once_the_first_is_closed(self):
+        number = self.unique("R")
+        first = self.intake_of(number=number)
+        doc = self.intake_of(number=number)
+        self.assertEqual(doc.status, "Duplicate")
+        intake.close(first.name)
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        doc = self.read(doc)
+        self.assertEqual((doc.status, doc.reason, doc.earlier), ("Waiting", NO_DRAFT_YET, None))
+
+    def test_other_received_files_do_not_count(self):
+        terms = plain_pdf()
+        for number in (self.unique("R"), self.unique("R")):
+            doc = self.read(
+                self.received(("rechnung.xml", ubl_invoice(number=number)), ("agb.pdf", terms))
+            )
+            self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+
+
+class TestKnownNumber(RecognitionTestCase):
+    def purchase_invoice(self, supplier: str, number: str):
+        return frappe.get_doc(
+            {
+                "doctype": "Purchase Invoice",
+                "company": COMPANY,
+                "supplier": supplier,
+                "bill_no": number,
+                "items": [{"item_code": item("Example Sattelpflege", "Nos"), "qty": 1, "rate": 10}],
+            }
+        ).insert()
+
+    def test_known_number(self):
+        number = self.unique("R")
+        first = self.intake_of(number=number)
+        doc = self.intake_of(number=number, prepaid="100.00")
+        self.assertEqual(doc.status, "Waiting")
+        self.assertIn(KNOWN, doc.reason)
+        self.assertIn(first.name, doc.reason)
+        self.assertEqual((doc.earlier_doctype, doc.earlier), (DOCTYPE, first.name))
+        first.reload()
+        first.save()
+        self.assertEqual(first.reason, NO_DRAFT_YET)
+
+    def test_one_upload_or_e_mail_holding_two_files_with_one_number_names_it(self):
+        number = self.unique("R")
+        first = self.read(
+            self.received(
+                ("eins.xml", ubl_invoice(number=number)),
+                ("zwei.xml", ubl_invoice(number=number, prepaid="1.00")),
+            )
+        )
+        (second,) = frappe.get_all(
+            DOCTYPE,
+            filters={"invoice_number": number, "name": ["!=", first.name]},
+            fields=["name", "reason", "earlier"],
+        )
+        self.assertEqual(first.reason, NO_DRAFT_YET)
+        self.assertIn(KNOWN, second.reason)
+        self.assertEqual(second.earlier, first.name)
+
+    def test_an_older_intake_read_again_names_a_newer_one(self):
+        number = self.unique("R")
+        older = self.intake_of(number=number)
+        intake.close(older.name)
+        newer = self.intake_of(number=number, prepaid="1.00")
+        self.assertEqual(newer.reason, NO_DRAFT_YET)
+        with patch("frappe.enqueue"):
+            intake.read_again(older.name)
+        older = self.read(older)
+        self.assertIn(KNOWN, older.reason)
+        self.assertEqual(older.earlier, newer.name)
+        newer.reload()
+        newer.save()
+        self.assertEqual(newer.reason, NO_DRAFT_YET)
+
+    def test_an_earlier_intake_named_can_be_deleted(self):
+        number = self.unique("R")
+        first = self.intake_of(number=number)
+        doc = self.intake_of(number=number, prepaid="1.00")
+        self.assertEqual(doc.earlier, first.name)
+        frappe.delete_doc(DOCTYPE, first.name)
+        intake.close(doc.name)
+        self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Closed")
+
+    def test_numbers_differing_in_case_are_not_the_same(self):
+        number = self.unique("R-1a")
+        self.intake_of(number=number)
+        doc = self.intake_of(number=number.upper(), prepaid="1.00")
+        self.assertEqual(doc.reason, NO_DRAFT_YET)
+
+    def test_another_suppliers_number_is_not_known(self):
+        number = self.unique("R")
+        self.intake_of(number=number)
+        other = self.unique("Example Werkstatt")
+        self.supplier(other, OTHER_VAT)
+        doc = self.intake_of(number=number, seller=other, seller_vat=OTHER_VAT)
+        self.assertEqual(doc.reason, NO_DRAFT_YET)
+
+    def test_a_purchase_invoice_with_the_number_makes_it_known(self):
+        number = self.unique("R")
+        supplier = frappe.db.get_value("Supplier", {"supplier_name": SELLER})
+        invoice = self.purchase_invoice(supplier, number)
+        doc = self.intake_of(number=number)
+        self.assertIn(KNOWN, doc.reason)
+        self.assertEqual((doc.earlier_doctype, doc.earlier), ("Purchase Invoice", invoice.name))
+        invoice.db_set("docstatus", 2)
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        self.assertEqual(self.read(doc).reason, NO_DRAFT_YET)
+
+    def test_a_number_is_known_once_the_operator_chooses_the_supplier(self):
+        number, seller = self.unique("R"), self.unique("Anders")
+        supplier = self.supplier(self.unique("Example Werkstatt"))
+        first = self.intake_of(number=number, seller=seller, seller_vat=None)
+        first.supplier = supplier
+        first.save()
+        self.assertEqual(first.reason, NO_DRAFT_YET)
+        doc = self.intake_of(number=number, seller=seller, seller_vat=None, prepaid="1.00")
+        doc.supplier = supplier
+        doc.save()
+        self.assertIn(KNOWN, doc.reason)
+        self.assertEqual(doc.earlier, first.name)

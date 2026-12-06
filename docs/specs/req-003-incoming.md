@@ -225,7 +225,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F014: A known invoice number
 
-**Description**: An e-invoice whose invoice number (BT-1) an intake in Draft made or Waiting, or a purchase invoice that isn't cancelled, of the same supplier already has SHALL give Waiting with a warning linking it; the operator MAY make the draft all the same.
+**Description**: An e-invoice whose invoice number (BT-1) an intake read earlier and in Draft made or Waiting, or a purchase invoice that isn't cancelled, of the same supplier already has SHALL give Waiting with a warning linking it, also where the operator chooses the supplier; the operator MAY make the draft all the same.
 
 **Related URS**: REQ-003-URS-F005 | **Rationale**: A second file with a known number may be a correction; only the operator can tell. ERPNext's own check of supplier invoice numbers is off by default; switched on, it refuses such a draft too, and REQ-003-PRS-F016 applies.
 
@@ -391,6 +391,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 - Frappe reads every PDF it saves, at upload, when it fetches an e-mail and as the app stores a file an e-invoice holds, without a size or time limit of its own, and refuses one holding JavaScript; from an e-mail, such an attachment is dropped with only an entry in the error log, so that the e-mail shows as Not an e-invoice. REQ-003-URS-F002 doesn't hold for it.
 - Frappe refuses an e-mail whose sender's address its check doesn't take, as one with a domain of other than ASCII letters, and keeps it as an Unhandled Email, with an entry in the error log; REQ-003-URS-F002 doesn't hold for it.
 - A mail program may send an XML file with other line endings than the ones it had; a ZUGFeRD PDF and such an XML file then wait, "PDF and XML differ", and the operator compares them.
+- Two workers reading the same e-invoice file, or two with one supplier and invoice number, at the same moment may each pass REQ-003-PRS-F013 and REQ-003-PRS-F014, as neither sees the other's reading before it ends; the same invoice would have to arrive by two ways within seconds.
 - Frappe's own links to a file, in a form's sidebar or the file's own form, can show a PDF in the browser's PDF viewer; they send HTML, SVG and XML files as downloads. The app doesn't change them; received files are private, so only users with access reach them.
 - ERPNext spreads the additional discount over the lines in proportion to their amounts, and replaces an item tax template with the item's own where the item or its group has taxes; where the supplier's e-invoice differs, the totals check shows it (REQ-003-PRS-F021).
 - The mail server or the infrastructure scans incoming e-mails for viruses; the install guide recommends it.

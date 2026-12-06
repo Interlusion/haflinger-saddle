@@ -32,6 +32,7 @@ e-invoice's tax ID for a supplier without one (REQ-003-PRS-F010 to REQ-003-PRS-F
 an e-invoice read waits for is what is still missing.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -82,8 +83,12 @@ _EXTENSION = 10
 _DOWNLOAD = "/api/method/haflinger_saddle.intake.download"
 # The reason a PDF and an XML file of one e-invoice wait for where the PDF holds another XML.
 DIFFER = "PDF and XML differ"
-# A file read as an e-invoice: its row, what was read, and whether it is an XML file or a PDF.
-type _Found = tuple[Document, reading.Read, reading.Kind]
+# A file read as an e-invoice: its row, what was read, whether it is an XML file or a PDF, and the
+# SHA-256 of its content.
+type _Found = tuple[Document, reading.Read, reading.Kind, str]
+# The statuses of an intake whose e-invoice file, or invoice number, a later one may repeat
+# (REQ-003-PRS-F013, REQ-003-PRS-F014).
+_ACTIVE = ("Draft made", "Waiting")
 # What an intake that came by e-mail keeps of it, on each intake it gives.
 _EMAIL = ("communication", "email_sender", "email_subject", "email_date")
 # What Frappe takes for markup or a folder in a received file's name, which it then can't read
@@ -442,11 +447,15 @@ def _read(doc: Document, kept: list[Document]) -> None:
             failure = failure or READING_STOPPED
         else:
             row.result = E_INVOICE
-            found.append((row, read_file, kind))
+            found.append((row, read_file, kind, hashlib.sha256(content).hexdigest()))
     held = _clear(doc)
     if found:
         first, *others = _e_invoices(found)
         _settle(doc, first, kept)
+        if others:
+            # Saved first, so that the e-mail's further intakes are checked against it
+            # (REQ-003-PRS-F013, REQ-003-PRS-F014).
+            doc.save(ignore_permissions=True)
         for e_invoice in others:
             _split_off(doc, e_invoice, kept)
     elif failure is not None:
@@ -488,9 +497,19 @@ def _settle(
 ) -> None:
     """What was read of one e-invoice stored on its intake, from its XML file where it came
     with a PDF; Waiting, "PDF and XML differ", where the XML the PDF holds isn't that XML file
-    byte for byte (REQ-003-PRS-F004)."""
-    read_file = next((item for item in e_invoice if item[2] == "xml"), e_invoice[0])[1]
-    _store(doc, read_file, kept)
+    byte for byte (REQ-003-PRS-F004); Duplicate, linked, where that file is an earlier intake's
+    in Draft made or Waiting (REQ-003-PRS-F013)."""
+    chosen = next((item for item in e_invoice if item[2] == "xml"), e_invoice[0])
+    read_file, sha256 = chosen[1], chosen[3]
+    earlier = frappe.db.get_value(
+        DOCTYPE,
+        {"e_invoice_sha256": sha256, "status": ["in", _ACTIVE], "name": ["!=", doc.name]},
+        "name",
+        order_by="creation asc",
+    )
+    # A duplicate keeps no second copy of the files its e-invoice holds.
+    _store(doc, read_file, kept, keep_held=not earlier)
+    doc.e_invoice_sha256 = sha256
     doc.differ = len({item[1].xml_sha256 for item in e_invoice}) > 1
     # A company or supplier the intake has, as one the operator chose, is kept.
     if not doc.company:
@@ -501,24 +520,61 @@ def _settle(
         supplier = recognition.supplier(read_file.values)
         doc.supplier, doc.supplier_reason = supplier.name, _text(supplier.reason or "") or None
     doc.flags.from_reading = True
+    if earlier:
+        # Its company and supplier still decide who sees it (REQ-003-PRS-NF001).
+        doc.status, doc.earlier_doctype, doc.earlier = "Duplicate", DOCTYPE, earlier
+        doc.reason = _("the same e-invoice file as {0}").format(earlier)
+        return
     doc.status = "Waiting"
     doc.reason = waiting_reason(doc)
 
 
 def waiting_reason(doc: Document) -> str:
-    """What an e-invoice read waits for: what is still missing, else its draft."""
+    """What an e-invoice read waits for: what is still missing, or the earlier record with its
+    invoice number, else its draft."""
     parts = [DIFFER] if doc.differ else []
     if not doc.company:
         parts.append(doc.company_reason or _("company not recognized"))
     if not doc.supplier:
         parts.append(doc.supplier_reason or _("supplier not recognized"))
+    if doc.earlier:
+        known = _("a known invoice number: {0} {1}")
+        parts.append(known.format(_(doc.earlier_doctype), _text(doc.earlier)))
     return "; ".join(parts) or NO_DRAFT_YET
+
+
+def _known_number(doc: Document) -> tuple[str, str] | None:
+    """Another intake in Draft made or Waiting, read earlier, else the purchase invoice that
+    isn't cancelled, of the intake's supplier with its invoice number (BT-1), compared exactly
+    (REQ-003-PRS-F014). An intake that names this one came after it."""
+    if not doc.supplier or not doc.invoice_number:
+        return None
+    intakes = frappe.get_all(
+        DOCTYPE,
+        filters={"supplier": doc.supplier, "status": ["in", _ACTIVE], "name": ["!=", doc.name]},
+        fields=["name", "invoice_number", "earlier"],
+        order_by="creation asc",
+    )
+    for row in intakes:
+        if row.invoice_number == doc.invoice_number and row.earlier != doc.name:
+            return DOCTYPE, row.name
+    number = (json.loads(doc.read_values) if doc.read_values else {}).get("number")
+    invoices = frappe.get_all(
+        "Purchase Invoice",
+        filters={"supplier": doc.supplier, "docstatus": ["!=", 2]},
+        fields=["name", "bill_no"],
+        order_by="creation asc",
+    )
+    for row in invoices:
+        if number and row.bill_no == number:
+            return "Purchase Invoice", row.name
+    return None
 
 
 def validate(doc: Document) -> None:
     """The intake's own check as it is saved: the company and supplier are the operator's to
     choose only while it waits, and its reason then follows them (REQ-003-PRS-F010,
-    REQ-003-PRS-F011)."""
+    REQ-003-PRS-F011), and the earlier record with its invoice number (REQ-003-PRS-F014)."""
     if doc.is_new():
         # Frappe gives a new record the user's default company, which reading would keep as
         # chosen; an intake's company is recognized or chosen.
@@ -531,6 +587,8 @@ def validate(doc: Document) -> None:
                     _("The company and supplier can be chosen only while the intake waits.")
                 )
     if doc.status == "Waiting":
+        # Also for a supplier the operator chose (REQ-003-PRS-F014).
+        doc.earlier_doctype, doc.earlier = _known_number(doc) or (None, None)
         doc.reason = waiting_reason(doc)
 
 
@@ -659,6 +717,7 @@ def _clear(doc: Document) -> list[str]:
     (REQ-003-PRS-F009)."""
     doc.seller_name = doc.invoice_number = doc.invoice_date = doc.read_values = None
     doc.company_reason = doc.supplier_reason = None
+    doc.earlier_doctype = doc.earlier = doc.e_invoice_sha256 = None
     doc.differ = 0
     doc.flags.from_reading = True
     doc.set("findings", [])
@@ -714,8 +773,11 @@ def _text(value: object) -> str:
     return _cut(str(value), _TEXT).translate(_MARKUP)
 
 
-def _store(doc: Document, read_file: reading.Read, kept: list[Document]) -> None:
-    """What was read, and its findings (REQ-003-PRS-F001, REQ-003-PRS-F006)."""
+def _store(
+    doc: Document, read_file: reading.Read, kept: list[Document], *, keep_held: bool = True
+) -> None:
+    """What was read, and its findings (REQ-003-PRS-F001, REQ-003-PRS-F006), and the files the
+    e-invoice holds where `keep_held` (REQ-003-PRS-F009)."""
     values = read_file.values
     doc.seller_name = _shown(values.get("seller", {}).get("name"))
     doc.invoice_number = _shown(values.get("number"))
@@ -723,7 +785,7 @@ def _store(doc: Document, read_file: reading.Read, kept: list[Document]) -> None
     doc.read_values = json.dumps(values, ensure_ascii=False)
     for finding in read_file.findings:
         doc.append("findings", _finding(finding))
-    for number, held in enumerate(read_file.held, start=1):
+    for number, held in enumerate(read_file.held if keep_held else (), start=1):
         doc.append("held_files", _keep(doc, held, number, kept))
 
 
@@ -841,6 +903,16 @@ def _finding(finding: dict[str, Any]) -> dict[str, object]:
         "terms": _text(", ".join(finding.get("terms") or ())),
         "location": _text(finding.get("location") or ""),
     }
+
+
+def earlier_html(doc: Document) -> str:
+    """The earlier intake or purchase invoice the intake names, as a link (REQ-003-PRS-F013,
+    REQ-003-PRS-F014); kept as text, so that it doesn't stop that record's deletion."""
+    if not doc.earlier or not doc.earlier_doctype:
+        return ""
+    href = f"/app/{frappe.scrub(doc.earlier_doctype).replace('_', '-')}/{quote(doc.earlier)}"
+    label = escape_html(f"{_(doc.earlier_doctype)} {doc.earlier}")
+    return f'<p>{escape_html(_("Earlier"))}: <a href="{escape_html(href)}">{label}</a></p>'
 
 
 def read_values_html(doc: Document) -> str:

@@ -11,6 +11,8 @@ class EInvoiceIntake(Document):
         self.set_onload("read_html", intake.read_values_html(self))
         # Its files, each with its link for download (REQ-003-PRS-F009).
         self.set_onload("files_html", intake.files_html(self))
+        # The earlier record it names, as a link (REQ-003-PRS-F013, REQ-003-PRS-F014).
+        self.set_onload("earlier_html", intake.earlier_html(self))
         # The tax ID to offer for a supplier without one (REQ-003-PRS-F011).
         self.set_onload("tax_id_offer", intake.tax_id_offer(self))
         # Whether it is being read, for the form to offer Close and Read again otherwise
