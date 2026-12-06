@@ -8,7 +8,7 @@
 
 ## Context
 
-An intake's received files come from anyone (REQ-003-URS-NF001). REQ-003-PRS-F008 bounds the reading of one file to 2 minutes, and its official rules and German VAT check to 45 seconds each. Haflinger's `read_invoice` and `haflinger.pdf.extract_xml` take a size limit, but no time limit, and run in the caller's process (HAFL-REQ-003, Assumptions). `validate` and `check_german_vat` take a time limit, but it bounds only Saxon, which runs in a worker process of its own (HAFL-ADR-010): they parse the XML, check it against the XML Schema and read it again in the caller's process first.
+An intake's received files come from anyone (REQ-003-URS-NF001). REQ-003-PRS-F008 bounds the reading of one file to 2 minutes, and its official rules and German VAT check to 45 seconds each. Haflinger's `read_invoice` and `haflinger.pdf.extract_xml` take a size limit, and run in the caller's process; their only time limit is Haflinger's own on looking for the invoice in a PDF, a few seconds, which the app shows as "time limit" (HAFL-ITEM-015), not on parsing the XML (HAFL-REQ-003, Assumptions). `validate` and `check_german_vat` take a time limit, but it bounds only Saxon, which runs in a worker process of its own (HAFL-ADR-010): they parse the XML, check it against the XML Schema and read it again in the caller's process first.
 
 The app reads in Frappe's background job (REQ-003-PRS-F005). The job's own timeout, which RQ enforces, ends the whole job: the files after the one that took too long stay unread, and the intake keeps its "reading" mark until REQ-003-PRS-F002's check finds it within 15 minutes. A crafted file that crashes the reading, or takes so much memory that the system ends the process, takes the job down the same way.
 

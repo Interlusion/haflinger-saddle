@@ -8,14 +8,14 @@
 
 ## Context
 
-The child process that reads a received file hands back what was read as JSON (ADR-004): the e-invoice's terms by the model's names, numbers and dates as text, missing terms left out, and the content of a file the e-invoice holds as its size only. The intake keeps that JSON and shows it.
+The child process that reads a received file hands back what was read as JSON (ADR-004): the e-invoice's terms by the model's names, numbers and dates as text, missing terms left out, and the content of a file the e-invoice holds left out, as the child hands that file back of its own. The intake keeps that JSON and shows it.
 
 The purchase invoice draft (REQ-003-PRS-F015) maps those terms to the fields of a purchase invoice, with rules for each: which number gives the rate, which type code gives a return, which amounts are negative. The outgoing mapping does the reverse on Haflinger's model, typed, in plain Python, tested without a bench (ADR-002). The draft's mapping needs the same footing, but the job holds no model, and the child can't map: the draft needs ERPNext's records, as units, items and tax templates, which the child doesn't reach.
 
 ## Decision
 
-- **The mapping rebuilds Haflinger's `Invoice` from the intake's JSON**, in the module that also writes the JSON for the child, so that one file says how the model is JSON's data, by the model's own type annotations: each group as its class, each repeated group as a tuple, each amount as a `Decimal` and each date as a `date` from the text the child wrote, and each missing term as the model's default. The model's classes are plain frozen dataclasses: building them parses nothing from outside, as the JSON is the app's own, written by the child. A file an e-invoice holds comes back without its content, which the intake keeps as a file of its own (REQ-003-PRS-F009); a group whose every term is empty, which the JSON leaves out, comes back as missing, which states the same.
-- **A JSON the rebuild can't take**, as one with a term the model doesn't have, after Haflinger changed its model, is refused as an error of the app, not of the e-invoice; reading the intake again writes it anew.
+- **Haflinger writes the model as JSON's data and reads it back**: the child writes it with `invoice_to_data`, leaving the content of a file the e-invoice holds out, which the intake keeps as a file of its own (REQ-003-PRS-F009), and with it the file's size, which the JSON showed before, and the mapping rebuilds the `Invoice` with `invoice_from_data` (HAFL-ITEM-016). The model's classes are plain frozen dataclasses: building them parses nothing from outside, as the JSON is the app's own, written by the child; a group whose every term is empty comes back as missing, which states the same.
+- **A JSON Haflinger can't read back**, as one written by an older version of the app or of Haflinger, is refused as an error of the app, not of the e-invoice: the intake waits, and reading it again writes it anew.
 - **The purchase invoice mapping takes that `Invoice`** and what only ERPNext can look up, as the outgoing mapping does, and gives the draft's values: plain Python, tested without a bench.
 
 ## Alternatives Considered
@@ -24,7 +24,7 @@ The purchase invoice draft (REQ-003-PRS-F015) maps those terms to the fields of 
 
 - **Pros**: no rebuild.
 - **Cons**: every amount a string, every group a dictionary that may lack any key; the mapping would parse and check what the model already types, and differ in kind from the outgoing one.
-- **Why rejected**: the rebuild is a few lines; typed terms make the mapping's rules readable and checked.
+- **Why rejected**: Haflinger rebuilds the model; typed terms make the mapping's rules readable and checked.
 
 ### Alternative 2: Map in the child
 
@@ -45,16 +45,15 @@ The purchase invoice draft (REQ-003-PRS-F015) maps those terms to the fields of 
 
 **Negative:**
 
-- The rebuild depends on the child writing the model as the rebuild reads it; a test reads an e-invoice, writes its JSON as the child does, and rebuilds the same model.
-- After an update of Haflinger that changes its model, an intake read before is read again before its draft is made.
+- After an update of Haflinger that changes its model or its JSON, an intake read before is read again before its draft is made.
 
 ## Reconsideration Triggers
 
-- Haflinger offers a model that reads and writes its own JSON: `invoice_to_data` and `invoice_from_data`, planned for Haflinger 0.6.0 (HAFL-ITEM-016), replace `model_json`, with the held files' contents left out and their sizes kept by the app.
+- The draft needs what the JSON leaves out, as the content of a file the e-invoice holds.
 
 ## Compliance
 
-- `test_model_json.py` rebuilds the model of e-invoices read as UBL, as the CII Haflinger writes of it, and from a PDF holding one, from their JSON as the child writes it, and compares it with the one read.
+- `test_reading.py` rebuilds the model of an e-invoice from the JSON the child writes and compares it with the one Haflinger reads; an intake whose JSON Haflinger can't read back waits, naming reading it again (`test_intake`, in a bench).
 - `test_purchase_invoice.py` tests the draft's mapping without a bench.
 
 ## References
