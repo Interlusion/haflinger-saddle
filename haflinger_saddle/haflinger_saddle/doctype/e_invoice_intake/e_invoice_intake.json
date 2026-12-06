@@ -8,6 +8,9 @@
   "status",
   "reason",
   "reading_started",
+  "earlier_doctype",
+  "earlier",
+  "earlier_html",
   "column_break_status",
   "seller_name",
   "invoice_number",
@@ -20,6 +23,7 @@
   "company_reason",
   "supplier_reason",
   "differ",
+  "e_invoice_sha256",
   "email_section",
   "email_sender",
   "email_subject",
@@ -61,6 +65,25 @@
    "label": "Being read since",
    "no_copy": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "earlier_doctype",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Earlier record's type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "earlier",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Earlier",
+   "read_only": 1
+  },
+  {
+   "fieldname": "earlier_html",
+   "fieldtype": "HTML",
+   "label": "Earlier"
   },
   {
    "fieldname": "column_break_status",
@@ -107,7 +130,8 @@
    "in_standard_filter": 1,
    "label": "Supplier",
    "options": "Supplier",
-   "read_only_depends_on": "eval:doc.status!='Waiting'"
+   "read_only_depends_on": "eval:doc.status!='Waiting'",
+   "search_index": 1
   },
   {
    "fieldname": "column_break_parties",
@@ -141,6 +165,14 @@
    "hidden": 1,
    "label": "PDF and XML differ",
    "read_only": 1
+  },
+  {
+   "fieldname": "e_invoice_sha256",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "SHA-256 of the e-invoice file",
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "collapsible": 0,
@@ -238,7 +270,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 16:00:00.000000",
+ "modified": "2026-12-06 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "E-Invoice Intake",
