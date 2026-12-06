@@ -2,7 +2,9 @@
 ADR-004), and what is an XML file or a PDF (REQ-003, Terms)."""
 
 import json
+import subprocess
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -140,3 +142,17 @@ def test_what_was_read_is_kept_where_the_time_ends_during_a_check() -> None:
 def test_a_child_ended_before_it_read_anything_is_out_of_time() -> None:
     with pytest.raises(reading.OutOfTime):
         reading.outcome(b'{"outc', ended=True, error="")
+
+
+def test_an_error_while_waiting_for_the_child_ends_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As when RQ's own timeout ends the job: the child doesn't outlive the wait."""
+    children: list[subprocess.Popen[bytes]] = []
+
+    def interrupted(self: subprocess.Popen[bytes], *_: object, **__: object) -> NoReturn:
+        children.append(self)
+        raise RuntimeError("the job's time is up")
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", interrupted)
+    with pytest.raises(RuntimeError):
+        reading.read_file(ubl_invoice(), timeout=60)
+    assert children[0].poll() is not None

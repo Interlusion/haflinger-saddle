@@ -1,8 +1,10 @@
 """The intake of a received e-invoice: uploaded (REQ-003-PRS-F003), read through Haflinger in a
 background job (REQ-003-PRS-F005) within its size and time limits (REQ-003-PRS-F007,
 REQ-003-PRS-F008), shown with its status, what was read and its findings (REQ-003-PRS-F001,
-REQ-003-PRS-F006). Until drafts are made, an e-invoice read waits, "no draft made yet"."""
+REQ-003-PRS-F006), closed or read again, and found where its reading stopped
+(REQ-003-PRS-F002). Until drafts are made, an e-invoice read waits, "no draft made yet"."""
 
+from datetime import timedelta
 from unittest.mock import patch
 
 import frappe
@@ -28,9 +30,17 @@ class IntakeTestCase(SubmitTestCase):
         return intake.create(list(files))
 
     def read(self, doc):
-        """The intake once the background job read it."""
-        intake.read(doc.name)
+        """The intake once the background job read it; the job's commit of its reading mark is
+        left out, so that the test's changes are rolled back."""
+        with patch.object(frappe.db, "commit"):
+            intake.read(doc.name)
         doc.reload()
+        return doc
+
+    def marked(self, doc, minutes_ago: float):
+        """The intake, marked as being read since `minutes_ago`."""
+        started = frappe.utils.now_datetime() - timedelta(minutes=minutes_ago)
+        doc.db_set("reading_started", started)
         return doc
 
     def results(self, doc) -> dict[str, str]:
@@ -211,6 +221,7 @@ class TestWhatTheFileSays(IntakeTestCase):
             doc = self.read(doc)
         log_error.assert_called_once()
         self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
+        self.assertEqual(self.results(doc), {"rechnung.xml": "not read: reading stopped"})
 
     def test_a_reading_that_stops_is_logged_with_the_childs_error(self):
         with (
@@ -281,3 +292,120 @@ class TestTimeLimit(IntakeTestCase):
         self.assertFalse(doc.read_values)
         self.assertFalse(doc.seller_name)
         self.assertEqual(list(doc.findings), [])
+
+
+class TestIntakeLifecycle(IntakeTestCase):
+    def test_intake_lifecycle(self):
+        waiting = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        failed = self.read(self.received(("rechnung.xml", b"<Rechnung/>")))
+        not_one = self.read(self.received(("scan.pdf", plain_pdf())))
+        statuses = [doc.status for doc in (waiting, failed, not_one)]
+        self.assertEqual(statuses, ["Waiting", "Failed", "Not an e-invoice"])
+        for doc in (waiting, failed, not_one):
+            with self.subTest(doc.status):
+                intake.close(doc.name)
+                doc.reload()
+                self.assertEqual(doc.status, "Closed")
+                self.assertIn("closed", doc.reason)
+        closed = frappe.get_all(DOCTYPE, filters={"status": "Closed"}, pluck="name")
+        self.assertTrue({waiting.name, failed.name, not_one.name} <= set(closed))
+        with self.assertRaises(frappe.ValidationError):
+            intake.close(waiting.name)
+
+    def test_an_intake_with_a_draft_can_not_be_closed_nor_read_again(self):
+        doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        doc.db_set("status", "Draft made")
+        for action in (intake.close, intake.read_again):
+            with self.subTest(action.__name__), self.assertRaises(frappe.ValidationError):
+                action(doc.name)
+        self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Draft made")
+
+    def test_reading_again_replaces_what_was_read(self):
+        doc = self.received(("rechnung.xml", ubl_invoice()))
+        with patch.object(intake, "JOB_TIME_LIMIT", 0):
+            doc = self.read(doc)
+        self.assertEqual((doc.status, doc.reason), ("Failed", "time limit"))
+        intake.close(doc.name)
+        with patch("frappe.enqueue") as enqueue:
+            intake.read_again(doc.name)
+        enqueue.assert_called_once()
+        self.assertEqual(enqueue.call_args.kwargs["intake"], doc.name)
+        doc.reload()
+        self.assertEqual((doc.status, doc.reason), ("Received", None))
+        self.assertEqual(self.results(doc), {"rechnung.xml": None})
+        doc = self.read(doc)
+        self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+        self.assertEqual(doc.seller_name, "Example Lieferant GmbH")
+
+    def test_an_intake_being_read_can_not_be_closed_nor_read_again(self):
+        doc = self.received(("rechnung.xml", ubl_invoice()))
+        self.marked(doc, minutes_ago=1)
+        for action in (intake.close, intake.read_again):
+            with self.subTest(action.__name__), self.assertRaises(frappe.ValidationError):
+                action(doc.name)
+        doc.db_set("reading_started", None)
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        intake.close(doc.name)
+        self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Closed")
+
+    def test_an_intake_whose_reading_stopped_can_be_closed_without_the_scheduler(self):
+        doc = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=16)
+        intake.close(doc.name)
+        self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Closed")
+        doc = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=16)
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        self.assertEqual(self.read(doc).status, "Waiting")
+
+    def test_a_user_who_may_not_change_intakes_can_not_close_nor_read_again(self):
+        doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        frappe.set_user("Guest")
+        self.addCleanup(frappe.set_user, "Administrator")
+        for action in (intake.close, intake.read_again):
+            with self.subTest(action.__name__), self.assertRaises(frappe.PermissionError):
+                action(doc.name)
+
+    def test_the_reading_is_marked_and_committed_while_it_runs(self):
+        doc = self.received(("rechnung.xml", ubl_invoice()))
+        seen = []
+        original = reading.read_file
+
+        with patch.object(frappe.db, "commit") as commit:
+
+            def read_file(content, *, timeout):
+                marked = frappe.db.get_value(DOCTYPE, doc.name, "reading_started")
+                seen.append((marked, commit.called))
+                return original(content, timeout=timeout)
+
+            with patch.object(reading, "read_file", read_file):
+                intake.read(doc.name)
+        ((marked, committed),) = seen
+        self.assertIsNotNone(marked)
+        self.assertTrue(committed)
+        doc.reload()
+        self.assertEqual(doc.status, "Waiting")
+        self.assertIsNone(doc.reading_started)
+
+    def test_a_reading_already_started_is_not_started_again(self):
+        doc = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=1)
+        with patch.object(reading, "read_file") as read_file:
+            doc = self.read(doc)
+        read_file.assert_not_called()
+        self.assertEqual(doc.status, "Received")
+
+    def test_a_reading_that_stopped_is_found(self):
+        stopped = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=16)
+        running = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=1)
+        intake.find_stopped()
+        stopped.reload()
+        running.reload()
+        self.assertEqual((stopped.status, stopped.reason), ("Failed", "reading stopped"))
+        self.assertEqual(self.results(stopped), {"rechnung.xml": "not read: reading stopped"})
+        self.assertIsNone(stopped.reading_started)
+        self.assertEqual(running.status, "Received")
+        self.assertIsNotNone(running.reading_started)
+
+    def test_the_check_for_a_stopped_reading_is_scheduled(self):
+        scheduled = frappe.get_hooks("scheduler_events")
+        self.assertIn("haflinger_saddle.intake.find_stopped", scheduled.get("all", []))
