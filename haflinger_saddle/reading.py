@@ -5,6 +5,7 @@ REQ-003-PRS-F008), which `haflinger_saddle.reading_child` does. Imports nothing 
 nothing of Haflinger; the intake's job calls it (`haflinger_saddle.intake`).
 """
 
+import base64
 import contextlib
 import json
 import os
@@ -56,13 +57,24 @@ class Stopped(Exception):  # noqa: N818 - the reading's outcome
 
 
 @dataclass(frozen=True)
+class Held:
+    """A file the e-invoice holds (BT-125), with its name (BT-125-2) and media type (BT-125-1)
+    as the e-invoice gives them."""
+
+    file_name: str | None
+    mime_code: str | None
+    content: bytes
+
+
+@dataclass(frozen=True)
 class Read:
-    """An e-invoice read: its terms as `values`, as JSON's data with the model's names, and the
+    """An e-invoice read: its terms as `values`, as JSON's data with the model's names, the
     findings of reading, of the official rules and of the German VAT check, each with its `list`,
-    `flag`, `rule`, `text`, `terms` and `location`."""
+    `flag`, `rule`, `text`, `terms` and `location`, and the files it holds."""
 
     values: dict[str, Any]
     findings: tuple[dict[str, Any], ...]
+    held: tuple[Held, ...] = ()
 
 
 def kind(content: bytes) -> Kind | None:
@@ -149,11 +161,19 @@ def outcome(stdout: bytes, *, ended: bool, error: str) -> Read:
                     for listed in first["checks"]
                     if listed not in done
                 ]
-                return Read(dict(first["values"]), tuple(findings))
+                held = tuple(
+                    Held(
+                        item["file_name"],
+                        item["mime_code"],
+                        base64.b64decode(item["content"], validate=True),
+                    )
+                    for item in first["held"]
+                )
+                return Read(dict(first["values"]), tuple(findings), held)
             case "no e-invoice":
                 raise NotAnEInvoice(str(first["reason"]))
             case "refused":
                 raise Refused(str(first["reason"]))
-    except (KeyError, TypeError) as wrong:
+    except (KeyError, TypeError, ValueError) as wrong:
         raise Stopped(f"no result: {wrong!r}; {error}") from None
     raise Stopped(f"no result: {first!r}")

@@ -7,11 +7,13 @@ rules and, for a seller in Germany (REQ-001-PRS-F009), the German VAT check run 
 within `check_seconds` and all within `seconds` of the start (REQ-003-PRS-F008). Writes a line
 of JSON to standard output as each is done, so that the parent keeps what was read where it
 ends the child during a check: first `{"outcome": "read", "values": ..., "findings": [...],
-"checks": [...]}`, or the outcome `no e-invoice` for a PDF that holds none, or `refused` where
+"checks": [...], "held": [...]}`, the files the e-invoice holds (BT-125) with their content as
+Base64, or the outcome `no e-invoice` for a PDF that holds none, or `refused` where
 Haflinger refuses the file, with the `reason`; then `{"findings": [...]}` for each check.
 Imports Haflinger and nothing of Frappe.
 """
 
+import base64
 import dataclasses
 import json
 import math
@@ -22,7 +24,7 @@ from collections.abc import Callable, Iterable, Iterator
 from datetime import date
 from decimal import Decimal
 
-from haflinger import Finding, InvoiceReadError, check_german_vat, read_invoice, validate
+from haflinger import Finding, Invoice, InvoiceReadError, check_german_vat, read_invoice, validate
 from haflinger.pdf import extract_xml
 
 # What the parent waits for beyond the checks: the JSON written and the process ended.
@@ -84,6 +86,20 @@ def _checked(
         return [{"list": listed, "flag": "no verdict", "text": str(error)}]
 
 
+def _held(invoice: Invoice) -> list[dict[str, object]]:
+    """The files the e-invoice holds (BT-125), each with its name (BT-125-2), media type
+    (BT-125-1) and content as Base64."""
+    return [
+        {
+            "file_name": attachment.filename,
+            "mime_code": attachment.mime_code,
+            "content": base64.b64encode(attachment.content).decode("ascii"),
+        }
+        for document in invoice.supporting_documents
+        if (attachment := document.attachment) is not None and attachment.content is not None
+    ]
+
+
 def _is_pdf(data: bytes) -> bool:
     """Haflinger's rule for a PDF: its header within the first 1,024 bytes, before any `<`."""
     header = data.find(b"%PDF-", 0, 1024)
@@ -121,6 +137,7 @@ def lines(
         "values": as_data(result.invoice),
         "findings": _findings("Reading", result.findings),
         "checks": [listed for listed, _ in checks],
+        "held": _held(result.invoice),
     }
     for listed, check in checks:
         seconds_left = min(check_seconds, deadline - time.monotonic())

@@ -2,12 +2,16 @@
 background job (REQ-003-PRS-F005) within its size and time limits (REQ-003-PRS-F007,
 REQ-003-PRS-F008), shown with its status, what was read and its findings (REQ-003-PRS-F001,
 REQ-003-PRS-F006), closed or read again, and found where its reading stopped
-(REQ-003-PRS-F002). Until drafts are made, an e-invoice read waits, "no draft made yet"."""
+(REQ-003-PRS-F002); its files, and those its e-invoice holds, only for download
+(REQ-003-PRS-F009). Until drafts are made, an e-invoice read waits, "no draft made yet"."""
 
+import os
 from datetime import timedelta
 from unittest.mock import patch
 
 import frappe
+from frappe.utils.response import as_raw
+from rq.timeouts import JobTimeoutException
 
 from haflinger_saddle import intake, reading
 from haflinger_saddle.tests.received_files import plain_pdf, ubl_invoice
@@ -409,3 +413,199 @@ class TestIntakeLifecycle(IntakeTestCase):
     def test_the_check_for_a_stopped_reading_is_scheduled(self):
         scheduled = frappe.get_hooks("scheduler_events")
         self.assertIn("haflinger_saddle.intake.find_stopped", scheduled.get("all", []))
+
+
+EVIL = "../../evil<script>.html"
+HTML = b"<script>alert('Example')</script>"
+
+
+class TestFiles(IntakeTestCase):
+    def download(self, doc, file: str):
+        """The response of the intake's link to one of its files."""
+        frappe.local.response = frappe._dict()
+        self.addCleanup(setattr, frappe.local, "response", frappe._dict())
+        intake.download(doc.name, file)
+        return as_raw()
+
+    def secret(self, content: bytes = b"SECRET") -> str:
+        """A private file of the site that isn't the intake's."""
+        return (
+            frappe.get_doc(
+                {"doctype": "File", "file_name": "geheim.xml", "is_private": 1, "content": content}
+            )
+            .insert()
+            .name
+        )
+
+    def private_files(self) -> set[str]:
+        return set(os.listdir(frappe.get_site_path("private", "files")))
+
+    def held(self, doc) -> dict[str, tuple[str | None, str | None]]:
+        """The files the intake's e-invoice holds, by their name: their File and what became of
+        them."""
+        return {row.file_name: (row.file, row.result) for row in doc.held_files}
+
+    def test_files(self):
+        pdf = plain_pdf()
+        invoice = ubl_invoice(
+            held=((EVIL, "text/html", HTML), ("lieferschein.pdf", "application/pdf", pdf))
+        )
+        doc = self.read(self.received(("rechnung.xml", invoice), ("scan.pdf", pdf)))
+        self.assertEqual(doc.status, "Waiting")
+        held = self.held(doc)
+        self.assertEqual(list(held), ["evil_script_.html", "lieferschein.pdf"])
+        for name, content in (("evil_script_.html", HTML), ("lieferschein.pdf", pdf)):
+            file = frappe.get_doc("File", held[name][0])
+            self.assertEqual(held[name][1], "kept")
+            self.assertEqual(
+                (file.is_private, file.attached_to_doctype, file.attached_to_name),
+                (1, DOCTYPE, doc.name),
+            )
+            self.assertEqual(file.get_content(encodings=()), content)
+        received = {row.file_name: row.file for row in doc.files}
+        for file, content in ((received["scan.pdf"], pdf), (held["evil_script_.html"][0], HTML)):
+            response = self.download(doc, file)
+            self.assertEqual(response.mimetype, "application/octet-stream")
+            self.assertTrue(response.headers["Content-Disposition"].startswith("attachment;"))
+            self.assertEqual(response.data, content)
+        self.assertIn("filename=evil_script_.html", response.headers["Content-Disposition"])
+
+    def test_the_intake_links_its_files_for_download(self):
+        invoice = ubl_invoice(held=((EVIL, "text/html", HTML),))
+        doc = self.read(self.received(("rechnung<b>.xml", invoice)))
+        shown = intake.files_html(doc)
+        self.assertIn("haflinger_saddle.intake.download", shown)
+        self.assertIn("evil_script_.html", shown)
+        self.assertIn("rechnung&lt;b&gt;.xml", shown)
+        self.assertNotIn("rechnung<b>", shown)
+
+    def test_a_received_file_named_with_markup_is_read_and_stored_without_it(self):
+        doc = self.read(self.received(("rechnung<b>.xml", ubl_invoice())))
+        self.assertEqual(doc.status, "Waiting")
+        (row,) = doc.files
+        self.assertEqual(row.file_name, "rechnung&lt;b&gt;.xml")
+        self.assertEqual(frappe.db.get_value("File", row.file, "file_name"), "rechnung_b_.xml")
+
+    def test_a_held_pdf_frappe_refuses_is_listed_as_not_kept(self):
+        invoice = ubl_invoice(held=(("anlage.pdf", "application/pdf", plain_pdf(script=True)),))
+        doc = self.read(self.received(("rechnung.xml", invoice)))
+        self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+        ((file, result),) = self.held(doc).values()
+        self.assertIsNone(file)
+        self.assertTrue(result.startswith("not kept: "), result)
+
+    def test_reading_again_replaces_the_held_files(self):
+        invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
+        doc = self.read(self.received(("rechnung.xml", invoice)))
+        ((before, _),) = self.held(doc).values()
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        doc = self.read(doc)
+        ((after, _),) = self.held(doc).values()
+        self.assertNotEqual(before, after)
+        self.assertFalse(frappe.db.exists("File", before))
+
+    def test_only_the_intakes_own_files_are_handed_out(self):
+        doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        other = self.read(self.received(("andere.xml", ubl_invoice(number="UBL-2"))))
+        with self.assertRaises(frappe.ValidationError):
+            self.download(doc, other.files[0].file)
+
+    def test_a_user_who_may_not_read_the_intake_gets_no_file(self):
+        doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        frappe.set_user("Guest")
+        self.addCleanup(frappe.set_user, "Administrator")
+        with self.assertRaises(frappe.PermissionError):
+            self.download(doc, doc.files[0].file)
+
+    def test_a_file_not_the_intakes_is_neither_handed_out_nor_read(self):
+        doc = self.read(
+            self.received(("rechnung.xml", ubl_invoice(held=(("a.csv", "text/csv", b"a"),))))
+        )
+        secret = self.secret(ubl_invoice(seller="Geheime GmbH"))
+        for row in (doc.files[0], doc.held_files[0]):
+            with self.subTest(row.doctype):
+                frappe.db.set_value(row.doctype, row.name, "file", secret)
+                with self.assertRaises(frappe.ValidationError):
+                    self.download(doc, secret)
+        frappe.db.set_value(DOCTYPE, doc.name, "status", "Received")
+        with patch("frappe.log_error"):
+            doc = self.read(doc)
+        self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
+        self.assertNotIn("Geheime", doc.seller_name or "")
+
+    def test_reading_again_deletes_only_the_intakes_own_files(self):
+        doc = self.read(
+            self.received(("rechnung.xml", ubl_invoice(held=(("a.csv", "text/csv", b"a"),))))
+        )
+        secret = self.secret()
+        frappe.db.set_value("E-Invoice Intake Held File", doc.held_files[0].name, "file", secret)
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        self.assertTrue(frappe.db.exists("File", secret))
+
+    def test_an_empty_file_is_refused(self):
+        with self.assertRaises(frappe.ValidationError):
+            self.received(("geheim.xml", b""))
+        # Haflinger leaves an empty held file out; one that came all the same isn't kept.
+        read = reading.Read({"number": "R-1"}, (), (reading.Held("geheim.xml", "text/xml", b""),))
+        with patch.object(reading, "read_file", return_value=read):
+            doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        self.assertEqual(doc.status, "Waiting")
+        ((file, result),) = self.held(doc).values()
+        self.assertIsNone(file)
+        self.assertTrue(result.startswith("not kept: "), result)
+
+    def test_a_long_media_type_with_markup_is_kept_whole(self):
+        invoice = ubl_invoice(held=(("a.csv", '"' * 140, b"a"),))
+        doc = self.read(self.received(("rechnung.xml", invoice)))
+        self.assertEqual(doc.status, "Waiting")
+        self.assertTrue(doc.held_files[0].media_type.startswith("&quot;"))
+
+    def test_held_files_of_a_reading_that_fails_leave_nothing_on_disk(self):
+        invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
+        doc = self.received(("rechnung.xml", invoice))
+        before = self.private_files()
+        with (
+            patch.object(type(doc), "save", side_effect=RuntimeError("Example")),
+            patch("frappe.log_error"),
+        ):
+            doc = self.read(doc)
+        self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
+        self.assertEqual(self.private_files() - before, set())
+
+    def test_the_jobs_timeout_while_a_held_file_is_stored_ends_the_reading(self):
+        invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
+        doc = self.received(("rechnung.xml", invoice))
+        with (
+            patch(
+                "frappe.core.doctype.file.file.File.save_file",
+                side_effect=JobTimeoutException("Example"),
+            ),
+            patch("frappe.log_error"),
+        ):
+            doc = self.read(doc)
+        self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
+
+    def test_a_name_with_umlauts_is_downloaded_as_it_is(self):
+        doc = self.read(self.received(("Lieferschein_Müller.xml", ubl_invoice())))
+        response = self.download(doc, doc.files[0].file)
+        self.assertIn("Lieferschein_M%C3%BCller.xml", response.headers["Content-Disposition"])
+
+    def test_a_held_file_is_downloaded_under_the_name_the_intake_shows(self):
+        for content in (b"erste", b"zweite"):
+            invoice = ubl_invoice(held=(("zeiten.csv", "text/csv", content),))
+            doc = self.read(self.received(("rechnung.xml", invoice)))
+        response = self.download(doc, doc.held_files[0].file)
+        self.assertEqual(response.data, b"zweite")
+        self.assertIn("filename=zeiten.csv", response.headers["Content-Disposition"])
+
+    def test_a_held_pdf_is_checked_whatever_its_name(self):
+        script = plain_pdf(script=True)
+        held = ((".pdf", "application/pdf", script), ("anlage", "application/octet-stream", script))
+        doc = self.read(self.received(("rechnung.xml", ubl_invoice(held=held))))
+        held_files = self.held(doc)
+        self.assertEqual(list(held_files), ["pdf.pdf", "anlage.pdf"])
+        for file, result in held_files.values():
+            self.assertIsNone(file)
+            self.assertTrue(result.startswith("not kept: "), result)

@@ -56,7 +56,8 @@ The app reads in Frappe's background job (REQ-003-PRS-F005). The job's own timeo
 **Negative:**
 
 - Each file starts an interpreter, imports Haflinger and starts Saxon's worker, a few seconds; reading runs in the background, where that doesn't matter.
-- What a later step needs of the model, such as the draft, comes from the JSON or from a child of its own.
+- What a later step needs of the model, such as the draft, comes from the JSON or from a child of its own; the files an e-invoice holds (BT-125) come back in it as Base64.
+- Frappe reads a PDF as it stores it, also one an e-invoice holds, in the job, as it does at upload; only the job's own timeout bounds that.
 - The bench's Python must be able to run the app's module as `python -m`, which it can wherever the app is installed.
 
 ## Reconsideration Triggers

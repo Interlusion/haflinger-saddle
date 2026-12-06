@@ -2,8 +2,10 @@
 placeholders only, of one line of 300.00 EUR at 19 % and what a test asks for beside it; and a
 PDF that holds no e-invoice."""
 
+import base64
 import io
 from decimal import Decimal
+from xml.sax.saxutils import quoteattr
 
 from pypdf import PdfWriter
 
@@ -17,7 +19,7 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
   <cbc:DueDate>2026-12-02</cbc:DueDate>
   <cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>
   <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>
-  <cbc:BuyerReference>Einkauf</cbc:BuyerReference>{period}
+  <cbc:BuyerReference>Einkauf</cbc:BuyerReference>{period}{held}
   <cac:AccountingSupplierParty>
     <cac:Party>
       <cac:PostalAddress>
@@ -100,6 +102,16 @@ _DROPPED = """
   <cac:PaymentTerms><cbc:Note>Zweite Bedingung</cbc:Note></cac:PaymentTerms>"""
 
 
+_HELD = """
+  <cac:AdditionalDocumentReference>
+    <cbc:ID>{reference}</cbc:ID>
+    <cac:Attachment>
+      <cbc:EmbeddedDocumentBinaryObject mimeCode={mime_code} filename={file_name}>{content}\
+</cbc:EmbeddedDocumentBinaryObject>
+    </cac:Attachment>
+  </cac:AdditionalDocumentReference>"""
+
+
 def ubl_invoice(
     *,
     number: str = "UBL-2026-001",
@@ -107,30 +119,45 @@ def ubl_invoice(
     period: bool = False,
     prepaid: str = "0.00",
     dropped: bool = False,
+    held: tuple[tuple[str, str, bytes], ...] = (),
 ) -> bytes:
     """The invoice of `seller`, as XML text, numbered `number`, with a delivery period (BG-14)
-    where `period`, `prepaid` paid already (BT-113), and a second BT-20 that Haflinger drops
-    where `dropped`."""
+    where `period`, `prepaid` paid already (BT-113), a second BT-20 that Haflinger drops where
+    `dropped`, and the files it holds (BT-125), each a name, a media type and a content."""
     payable = Decimal("357.00") - Decimal(prepaid)
     return _INVOICE.format(
         number=number,
         seller=seller,
         period=_PERIOD if period else "",
+        held="".join(
+            _HELD.format(
+                reference=f"ANLAGE-{n}",
+                file_name=quoteattr(file_name),
+                mime_code=quoteattr(mime_code),
+                content=base64.b64encode(content).decode(),
+            )
+            for n, (file_name, mime_code, content) in enumerate(held, start=1)
+        ),
         prepaid=prepaid,
         payable=payable,
         dropped=_DROPPED if dropped else "",
     ).encode()
 
 
-def plain_pdf(padding: int = 0, attachment: tuple[str, bytes] | None = None) -> bytes:
+def plain_pdf(
+    padding: int = 0, attachment: tuple[str, bytes] | None = None, *, script: bool = False
+) -> bytes:
     """A PDF of one blank page that holds no e-invoice, made `padding` bytes larger by a file
-    attached to it that isn't one; or holding `attachment`, a file's name and content."""
+    attached to it that isn't one; or holding `attachment`, a file's name and content; with
+    JavaScript where `script`."""
     writer = PdfWriter()
     writer.add_blank_page(width=595, height=842)
     if padding:
         writer.add_attachment("anlage.bin", b"\0" * padding)
     if attachment:
         writer.add_attachment(*attachment)
+    if script:
+        writer.add_js("app.alert('Example');")
     buffer = io.BytesIO()
     writer.write(buffer)
     return buffer.getvalue()

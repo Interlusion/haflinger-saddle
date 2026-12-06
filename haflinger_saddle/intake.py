@@ -14,19 +14,25 @@ left behind, as by a worker the system ended, is found by Frappe's scheduler, an
 Failed, "reading stopped".
 
 What a received file says is shown as text: each value from it has its markup escaped, and is
-cut, before it is stored in a field the desk shows; what was read is shown as escaped HTML.
+cut, before it is stored in a field the desk shows; what was read is shown as escaped HTML. The
+files an e-invoice holds (BT-125) are kept as private files of the intake, with cleaned names;
+the intake's links hand out its files only as downloads (REQ-003-PRS-F009).
 """
 
 import json
+import os
+import re
 import time
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import quote, urlencode
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import escape_html, now_datetime
+from rq.timeouts import BaseTimeoutException
 
 from haflinger_saddle import reading
 
@@ -51,6 +57,16 @@ _TEXT = 8000
 # What makes a text markup, escaped; `&` is left as it is, so that a search for a name such as
 # "Example GmbH & Co. KG" finds it, and an entity it starts is shown as text all the same.
 _MARKUP = str.maketrans({"<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})
+# What a held file's name may keep (REQ-003-PRS-F009); anything else becomes `_`. Its longest
+# name, and the longest extension it keeps of a longer one.
+_UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
+_NAME = 100
+_EXTENSION = 10
+_DOWNLOAD = "/api/method/haflinger_saddle.intake.download"
+# What Frappe takes for markup or a folder in a received file's name, which it then can't read
+# again: replaced by `_` in the name the file is stored under; the intake shows the name as sent.
+_MANGLED = re.compile(r"[<>/\\]")
+_PDF = ".pdf"
 
 
 @frappe.whitelist(methods=["POST"])
@@ -70,17 +86,20 @@ def create(files: Iterable[tuple[str, bytes]]) -> Document:
     for once the transaction is committed (REQ-003-PRS-F005)."""
     doc = frappe.get_doc({"doctype": DOCTYPE, "status": "Received"}).insert()
     for file_name, content in files:
+        # Frappe takes a File without content for one stored already under its name.
+        if not content:
+            frappe.throw(_("{0} is empty.").format(escape_html(file_name)))
         file = frappe.get_doc(
             {
                 "doctype": "File",
-                "file_name": file_name,
+                "file_name": _MANGLED.sub("_", file_name),
                 "attached_to_doctype": DOCTYPE,
                 "attached_to_name": doc.name,
                 "is_private": 1,
                 "content": content,
             }
         ).insert(ignore_permissions=True)
-        doc.append("files", {"file": file.name, "file_name": _shown(file.file_name)})
+        doc.append("files", {"file": file.name, "file_name": _shown(file_name)})
     doc.save()
     _queue(doc.name)
     return doc
@@ -102,11 +121,12 @@ def read_again(intake: str) -> None:
     """The intake Received again, without what was read and found, and its reading queued, unless
     it has a draft or is being read (REQ-003-PRS-F002)."""
     doc = _changeable(intake)
-    _clear(doc)
+    held = _clear(doc)
     doc.status, doc.reason, doc.reading_started = "Received", None, None
     for row in doc.files:
         row.result = None
     doc.save()
+    _delete(held)
     _queue(doc.name)
 
 
@@ -166,9 +186,13 @@ def read(intake: str) -> None:
     if not _start(intake):
         return
     frappe.db.savepoint("haflinger_intake_read")
+    kept: list[Document] = []
     try:
-        _read(frappe.get_doc(DOCTYPE, intake))
+        _read(frappe.get_doc(DOCTYPE, intake), kept)
     except Exception:  # noqa: BLE001 - no intake is left Received (REQ-003-URS-F002)
+        # Rolling back to a savepoint leaves the held files written on disk.
+        for file in kept:
+            file.on_rollback()
         try:
             frappe.db.rollback(save_point="haflinger_intake_read")
         except Exception:  # noqa: BLE001 - the database ended the transaction, the savepoint too
@@ -206,13 +230,13 @@ def _start(intake: str) -> bool:
     return True
 
 
-def _read(doc: Document) -> None:
+def _read(doc: Document, kept: list[Document]) -> None:
     job_deadline = time.monotonic() + JOB_TIME_LIMIT
     found: reading.Read | None = None
     failure: str | None = None
     no_e_invoice: list[str] = []
     for row in doc.files:
-        content = frappe.get_doc("File", row.file).get_content(encodings=())
+        content = _own_file(doc, row.file).get_content(encodings=())
         now = time.monotonic()
         if reading.kind(content) is None:
             row.result = _("not read: neither an XML file nor a PDF")
@@ -247,9 +271,9 @@ def _read(doc: Document) -> None:
         else:
             row.result = E_INVOICE
             found = found or read_file
-    _clear(doc)
+    held = _clear(doc)
     if found is not None:
-        _store(doc, found)
+        _store(doc, found, kept)
         doc.status, doc.reason = "Waiting", NO_DRAFT_YET
     elif failure is not None:
         doc.status, doc.reason = "Failed", _cut(failure, _TEXT)
@@ -258,11 +282,49 @@ def _read(doc: Document) -> None:
         doc.reason = _cut("; ".join(no_e_invoice), _TEXT) or _("no XML file and no PDF")
     doc.reading_started = None
     doc.save(ignore_permissions=True)
+    _delete(held)
 
 
-def _clear(doc: Document) -> None:
+def _clear(doc: Document) -> list[str]:
+    """What was read and found taken off the intake; the files the e-invoice held, of those
+    that are the intake's own, to be deleted once the intake is saved without them: Frappe
+    removes a deleted file from disk at the commit, even where a rollback to a savepoint kept it
+    (REQ-003-PRS-F009)."""
     doc.seller_name = doc.invoice_number = doc.invoice_date = doc.read_values = None
     doc.set("findings", [])
+    names = [row.file for row in doc.held_files if row.file]
+    doc.set("held_files", [])
+    if not names:
+        return []
+    return frappe.get_all(
+        "File",
+        filters={
+            "attached_to_doctype": DOCTYPE,
+            "attached_to_name": doc.name,
+            "name": ["in", names],
+        },
+        pluck="name",
+    )
+
+
+def _delete(files: list[str]) -> None:
+    for name in files:
+        frappe.delete_doc("File", name, ignore_permissions=True, delete_permanently=True)
+
+
+def _own_file(doc: Document, name: str | None) -> Document:
+    """The File `name`, where it is one of the intake's own private files; a row naming another,
+    as one changed through Frappe's API, is refused (REQ-003-PRS-F009)."""
+    stored = frappe.get_doc("File", name) if name and frappe.db.exists("File", name) else None
+    if (
+        stored is None
+        or stored.attached_to_doctype != DOCTYPE
+        or stored.attached_to_name != doc.name
+        or not stored.is_private
+        or not (stored.file_url or "").startswith("/private/files/")
+    ):
+        frappe.throw(_("The file isn't one of the intake's."))
+    return stored
 
 
 def _cut(text: str, length: int) -> str:
@@ -282,7 +344,7 @@ def _text(value: object) -> str:
     return _cut(str(value), _TEXT).translate(_MARKUP)
 
 
-def _store(doc: Document, read_file: reading.Read) -> None:
+def _store(doc: Document, read_file: reading.Read, kept: list[Document]) -> None:
     """What was read, and its findings (REQ-003-PRS-F001, REQ-003-PRS-F006)."""
     values = read_file.values
     doc.seller_name = _shown(values.get("seller", {}).get("name"))
@@ -291,6 +353,109 @@ def _store(doc: Document, read_file: reading.Read) -> None:
     doc.read_values = json.dumps(values, ensure_ascii=False)
     for finding in read_file.findings:
         doc.append("findings", _finding(finding))
+    for number, held in enumerate(read_file.held, start=1):
+        doc.append("held_files", _keep(doc, held, number, kept))
+
+
+def _keep(
+    doc: Document, held: reading.Held, number: int, kept: list[Document]
+) -> dict[str, object]:
+    """A file the e-invoice holds, kept as a private file of the intake under a cleaned name,
+    which ends in `.pdf` for a PDF, so that Frappe checks it for JavaScript; or listed as not
+    kept, with Frappe's reason, where Frappe refuses to store it, as such a PDF
+    (REQ-003-PRS-F009). Each File kept is added to `kept`."""
+    name = held_name(held.file_name, number)
+    is_pdf = held.mime_code == "application/pdf" or b"%PDF-" in held.content[:1024]
+    if is_pdf and not name.lower().endswith(_PDF):
+        name += _PDF
+    row: dict[str, object] = {"file_name": name, "media_type": _shown(held.mime_code)}
+    if not held.content:
+        row["result"] = _("not kept: {0}").format(_("the file is empty"))
+        return row
+    frappe.db.savepoint("haflinger_intake_held")
+    try:
+        file = frappe.get_doc(
+            {
+                "doctype": "File",
+                "file_name": row["file_name"],
+                "attached_to_doctype": DOCTYPE,
+                "attached_to_name": doc.name,
+                "is_private": 1,
+                "content": held.content,
+            }
+        ).insert(ignore_permissions=True)
+    except BaseTimeoutException:
+        # The job's own time is up: it ends the reading (ADR-004).
+        raise
+    except Exception as error:  # noqa: BLE001 - Frappe refuses files in many ways; the intake is read all the same
+        frappe.db.rollback(save_point="haflinger_intake_held")
+        row["result"] = _("not kept: {0}").format(_text(error))
+    else:
+        kept.append(file)
+        row["file"], row["result"] = file.name, _("kept")
+    return row
+
+
+def held_name(name: str | None, number: int) -> str:
+    """A held file's name as the intake keeps it (REQ-003-PRS-F009): without the folders it
+    names, with ASCII letters, digits, `.`, `-` and `_` only, and not starting with `.`; where
+    nothing is left, `attachment-` and its number."""
+    base = re.split(r"[/\\]", name or "")[-1]
+    cleaned = _UNSAFE.sub("_", base).lstrip(".")
+    if len(cleaned) > _NAME:
+        stem, extension = os.path.splitext(cleaned)
+        extension = extension[:_EXTENSION]
+        cleaned = stem[: _NAME - len(extension)] + extension
+    return cleaned or f"attachment-{number}"
+
+
+@frappe.whitelist(methods=["GET"])
+def download(intake: str, file: str) -> None:
+    """One of the intake's received or held files, handed out as a download, never to be shown
+    in the browser (REQ-003-PRS-F009)."""
+    doc = frappe.get_doc(DOCTYPE, intake)
+    doc.check_permission("read")
+    row = next((row for row in (*doc.files, *doc.held_files) if row.file == file), None)
+    if row is None:
+        frappe.throw(_("The file isn't one of the intake's."))
+    stored = _own_file(doc, file)
+    # A held file under the name the intake shows; a received one under the name it is stored
+    # under, as the one the intake shows has its markup escaped.
+    name = row.file_name if row.doctype == "E-Invoice Intake Held File" else stored.file_name
+    response = frappe.local.response
+    # Frappe decodes the name as Python's escapes, and its header can't carry other than ASCII:
+    # an ASCII name, and the whole one beside it as RFC 6266 says.
+    response.filename = name.encode("ascii", "replace").decode("ascii").replace("?", "_")
+    if response.filename != name:
+        response.display_content_as = f"attachment; filename*=UTF-8''{quote(name, safe='')}"
+    response.filecontent = stored.get_content(encodings=())
+    response.content_type = "application/octet-stream"
+    response.type = "download"
+
+
+def files_html(doc: Document) -> str:
+    """The received files, with what became of each, and the files the e-invoice holds, with
+    whether each was kept, as HTML, each with its link for download (REQ-003-PRS-F009). The names
+    and results are stored with their markup escaped."""
+    return _files_table(doc, _("Received files"), doc.files) + _files_table(
+        doc, _("Files the e-invoice holds"), doc.held_files
+    )
+
+
+def _files_table(doc: Document, title: str, rows: list[Document]) -> str:
+    if not rows:
+        return ""
+    cells = []
+    for row in rows:
+        link = ""
+        if row.file:
+            href = escape_html(f"{_DOWNLOAD}?{urlencode({'intake': doc.name, 'file': row.file})}")
+            link = f'<a href="{href}" download>{escape_html(_("Download"))}</a>'
+        cells.append(
+            f"<tr><td>{row.file_name or ''}</td><td>{row.result or ''}</td><td>{link}</td></tr>"
+        )
+    head = f"<p><b>{escape_html(title)}</b></p>"
+    return f'{head}<table class="table table-bordered"><tbody>{"".join(cells)}</tbody></table>'
 
 
 def _finding(finding: dict[str, Any]) -> dict[str, object]:
