@@ -103,9 +103,9 @@ The personas are REQ-001's.
 
 #### REQ-003-URS-NF002: Not shown in ERPNext's pages
 
-**Description**: The app SHALL NOT show a received file, or a file an e-invoice holds, inside ERPNext's pages; its own links SHALL offer such a file only for download.
+**Description**: The app SHALL NOT show a received file, or a file an e-invoice holds, inside ERPNext's pages; its own links SHALL offer such a file only for download. Text from an e-invoice SHALL NOT reach ERPNext's pages as markup.
 
-**Related User Stories**: REQ-003-P2-1 | **Rationale**: A PDF or HTML file from outside can carry a script; downloaded, it opens in a viewer of the user's choice, outside ERPNext's session. Frappe's own links may still show a PDF in the browser's viewer (Assumptions).
+**Related User Stories**: REQ-003-P2-1 | **Rationale**: A PDF, HTML or other XML file from outside can carry a script; downloaded, it opens in a viewer of the user's choice, outside ERPNext's session. Frappe's own links may still show a PDF, an image or text in the browser (Assumptions). Text from an e-invoice is the sender's, and ERPNext shows some fields, such as the bill number in a report, as HTML.
 
 ## PRS — Functional
 
@@ -161,11 +161,11 @@ The intake SHALL show: its received files; the files the e-invoice holds (BT-125
 
 #### REQ-003-PRS-F006: The findings
 
-**Description**: The intake SHALL show the findings of reading, of the official rules and of the German VAT check, each in a list of its own, with the purchase invoice field's label and row where the mapping knows them (REQ-001-PRS-F004). Where the official rules or the German check give no verdict, as when they pass their time limit (REQ-003-PRS-F008), their list SHALL say so, and the missing verdict counts as a blocking finding. The draft SHALL show that the e-invoice has findings, how many are blocking, and a link to the intake.
+**Description**: The intake SHALL show the findings of reading, of the official rules and of the German VAT check, each in a list of its own, with the purchase invoice field's label and row where the mapping knows them (REQ-001-PRS-F004). A list SHALL show at most 500 findings; where it has more, one further row, right after them, SHALL give the number of the others and is flagged as the most severe of them, and the draft's count and the check before submit (REQ-003-PRS-F022) SHALL count them all, the blocking ones among them included. Where the official rules or the German check give no verdict, as when they pass their time limit (REQ-003-PRS-F008), their list SHALL say so, and the missing verdict counts as a blocking finding. The draft SHALL show that the e-invoice has findings, how many are blocking, and a link to the intake.
 
 **Related URS**: REQ-003-URS-F007
 
-**Definition of Done**: a German supplier's invoice (BT-3 `380`) above 250 EUR without a delivery date shows `BR-DE-TMP-32` in the German check's list; one with a value Haflinger drops shows its `HAFL-DROPPED` finding in the reading list; with the rules' time limit lowered in a test, the rules' list says "no verdict" and the draft counts it as blocking; the draft shows the count and the link (`test_findings`, in a bench).
+**Definition of Done**: a German supplier's invoice (BT-3 `380`) above 250 EUR without a delivery date shows `BR-DE-TMP-32` in the German check's list; one with a value Haflinger drops shows its `HAFL-DROPPED` finding in the reading list; with the rules' time limit lowered in a test, the rules' list says "no verdict" and the draft counts it as blocking; the draft shows the count and the link; a list of 499 warnings and 100 errors shows 500 findings and, before the next list, a row of 99 further findings flagged as an error, and the draft counts 600 findings, 100 of them blocking (`test_findings`, in a bench).
 
 #### REQ-003-PRS-F007: Size limit
 
@@ -185,11 +185,11 @@ The intake SHALL show: its received files; the files the e-invoice holds (BT-125
 
 #### REQ-003-PRS-F009: Files only for download
 
-**Description**: The links the intake and the draft offer to received files, and to the files an e-invoice holds (BT-125), SHALL send them as attachments with the content type `application/octet-stream`. The app SHALL store the files an e-invoice holds as private files of the intake, with names made only of ASCII letters, digits, `.`, `-` and `_`, and SHALL show no received or held file in a page of its own. A held file Frappe refuses to store SHALL be listed on the intake as not kept, with Frappe's reason; the intake is still read.
+**Description**: The links the intake and the draft offer to received files, and to the files an e-invoice holds (BT-125), SHALL send them as attachments with the content type `application/octet-stream`. The app SHALL store the files an e-invoice holds as private files of the intake, with names made only of ASCII letters, digits, `.`, `-` and `_`, and SHALL show no received or held file in a page of its own. It SHALL store received and held files, and the e-invoice files it keeps with a draft, under names ending in `.pdf`, `.xml`, `.png`, `.jpg`, `.jpeg`, `.csv`, `.txt`, `.xlsx`, `.ods`, `.docx`, `.odt` or `.bin`, in any letter case, which Frappe's own links send as downloads or show as a PDF, an image or text; any other name SHALL get `.bin` added. Each SHALL be a file of its own on disk, under that name, also where Frappe holds the same bytes under another name, as it holds an e-mail's attachments; a name SHALL be cut before its extension to 134 characters, so that Frappe can add to a name taken. A held file Frappe refuses to store SHALL be listed on the intake as not kept, with Frappe's reason; the intake is still read. The app SHALL keep at most 100 of the files an e-invoice holds, and none once the reading job's time is up (REQ-003-PRS-F005); those it doesn't keep for either reason SHALL be listed in one row as not kept, with their number and the reason.
 
 **Related URS**: REQ-003-URS-NF002
 
-**Definition of Done**: fetching a received PDF and a held HTML file through the intake's links gives `Content-Disposition: attachment` and `application/octet-stream`; a held file named `../../evil<script>.html` is stored as `evil_script_.html`, private; a held PDF with JavaScript is listed as not kept, and the intake is Waiting (`test_files`, in a bench).
+**Definition of Done**: fetching a received PDF and a held HTML file through the intake's links gives `Content-Disposition: attachment` and `application/octet-stream`; a held file named `../../evil<script>.html` is stored as `evil_script_.html.bin`, private, a held `Scan.PNG` as `Scan.PNG`, and a received `invoice.rdf` as `invoice.rdf.bin`, and an XML invoice received as `invoice.rdf` is kept with its draft under a name ending in `.bin`; an `invoice.rdf` whose bytes Frappe holds already under that name is stored with a URL ending in `.bin`; a received name of 143 characters is cut to 134; a held PDF with JavaScript is listed as not kept, and the intake is Waiting; of 101 held files, 100 are kept and one row lists 1 further file as not kept; with the job's time up, no held file is kept (`test_files`, in a bench).
 
 #### REQ-003-PRS-F010: Our company recognized
 
@@ -386,11 +386,19 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 **Definition of Done**: inserting an intake through the API is refused, and so is inserting one that carries the flags Frappe's e-mail intake sets and holds a value the app records, other than the sender and the subject (`test_what_was_received_is_the_apps`, in a bench).
 
+#### REQ-003-PRS-NF004: Text from an e-invoice as text
+
+**Description**: Where the app writes text from an e-invoice into ERPNext's records — the draft's bill number, item names, supplier part numbers and remarks, and the name, tax ID and address of a supplier it creates or records a tax ID for — a `<` followed by a letter, `/`, `!` or `?`, which a browser reads as the start of a tag, SHALL be written as `&lt;`, and the text then cut to the 140 characters of ERPNext's fields. Where ERPNext names suppliers by their name, a supplier's record name, and an address's, which Frappe takes from such text, SHALL have `_` for each `<` and `>` left, as Frappe refuses them in a record name. A bill number, supplier part number, tax number or supplier name saved before as received SHALL still be found by it (REQ-003-PRS-F011, REQ-003-PRS-F014, REQ-003-PRS-F017).
+
+**Related URS**: REQ-003-URS-NF002 | **Rationale**: Frappe cleans the markup out of text it saves, but passes over text shaped as JSON, such as `"<img src=x onerror=alert(1)>"` with its quotes; ERPNext's reports show a bill number as HTML. A `<` that starts no tag, as in `Kabel < 2 m`, stays as it is.
+
+**Definition of Done**: an e-invoice whose invoice number is `"<img src=x onerror=alert(1)>"` and whose item name is `Kabel <b>rot</b>` gives a draft with the bill number `"&lt;img src=x onerror=alert(1)>"` and the item name `Kabel &lt;b>rot&lt;/b>`; an item name `Kabel < 2 m` stays as it is; a supplier created from a seller named `"<svg onload=alert(1)>"` is named `"&lt;svg onload=alert(1)>"`, with its address, whose record name holds no `<` or `>`; a purchase invoice whose bill number is `R<B` makes an e-invoice numbered `R<B` known (`test_text_as_text`, `test_a_supplier_is_created_with_its_name_as_text`, `test_a_purchase_invoice_saved_with_markup_in_its_number_makes_it_known`, in a bench).
+
 ## Acceptance Criteria
 
 - An e-invoice uploaded or received by e-mail, as CII, UBL or ZUGFeRD PDF, becomes an intake, and a draft where its company and supplier are recognized.
 - Every received e-mail and file shows as an intake with its status and reason; none is lost silently, and none is stuck in a status.
-- Received files are read only in the background, up to 20 MB and within 2 minutes, and the app's links offer them only for download.
+- Received files are read only in the background, up to 20 MB and within 2 minutes, and the app's links offer them only for download; text from an e-invoice reaches ERPNext's records without markup.
 - Our company, the supplier and the items are recognized by the stated rules or left for the operator; no supplier is created without the operator.
 - Duplicates make no draft; a known invoice number waits with a warning; a credit note becomes a return naming the invoice it corrects.
 - The draft's taxes come from the templates linked to the e-invoice's VAT categories, or are left empty with the reason.
@@ -409,7 +417,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 - A mail program may send an XML file with line endings other than those it had; a ZUGFeRD PDF and such an XML file then wait, "PDF and XML differ", and the operator compares them.
 - Two workers that read, at the same moment, the same e-invoice file, or two files with one supplier and invoice number, may each pass REQ-003-PRS-F013 and REQ-003-PRS-F014, as neither sees the other's reading before it ends. For that to happen, the same invoice would have to arrive by two ways within seconds.
 - ERPNext's purchase invoice line has no field for the supplier's part number (read in ERPNext 16 on 2026-12-06); the app adds one.
-- Frappe's own links to a file, in a form's sidebar or the file's own form, can show a PDF in the browser's PDF viewer; they send HTML, SVG and XML files as downloads. The app doesn't change them; received files are private, so only users with access reach them.
+- Frappe's own links to a file, in a form's sidebar or the file's own form, choose by the file's extension: they show a PDF in the browser's PDF viewer, an image or text in the browser, and send HTML, SVG and XML files as downloads, but show other XML types, such as `.rdf` or `.atom`, as pages, where a script in them runs (read in Frappe 16 on 2026-12-07). The app doesn't change them; its names keep its files to the first kinds (REQ-003-PRS-F009), and received files are private, so only users with access reach them. Frappe keeps an e-mail's attachments with the e-mail under the names sent, as private files, outside the app's reach.
 - ERPNext spreads the additional discount over the lines in proportion to their amounts, and replaces an item tax template with the item's own where the item or its group has taxes; where the supplier's e-invoice differs, the totals check shows it (REQ-003-PRS-F021).
 - The mail server or the infrastructure scans incoming e-mails for viruses; the install guide recommends it.
 - XRechnung doesn't say from which date Skonto's days count; the app counts them from the invoice date (BT-2), as it does for outgoing invoices (REQ-002).
