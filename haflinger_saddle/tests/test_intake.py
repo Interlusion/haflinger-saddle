@@ -1733,6 +1733,17 @@ class TestDraft(DraftTestCase):
         self.assertNotEqual(str(draft.due_date), "2020-01-31")
         self.assertIn("BT-9", doc.draft_warnings)
 
+    def test_a_line_without_an_item_takes_a_part_of_its_unit(self):
+        # Its unit is its stock unit, which "Nos", whole numbers only, would refuse.
+        doc = self.intake_of(
+            number=self.unique("R"), quantity="1.5", unit_code="HUR", line_amount="150.00"
+        )
+        (line,) = self.draft(doc).items
+        self.assertEqual(
+            (line.item_code, line.qty, line.uom, line.stock_uom, line.conversion_factor),
+            (None, 1.5, "Hour", "Hour", 1),
+        )
+
     def test_a_charge_gives_a_line_in_the_default_stock_uom(self):
         doc = self.intake_of(number=self.unique("R"), charge=("Fracht", "12.50"))
         _, freight = self.draft(doc).items
@@ -1742,6 +1753,7 @@ class TestDraft(DraftTestCase):
             (freight.item_name, freight.qty, freight.rate, freight.uom, freight.expense_account),
             ("Fracht", 1, 12.5, stock_uom, account),
         )
+        self.assertEqual((freight.stock_uom, freight.conversion_factor), (stock_uom, 1))
 
     def test_a_credit_note_gives_a_return_naming_what_it_corrects(self):
         doc = self.intake_of(number=self.unique("G"), type_code="381", corrects="RE-1001")
@@ -2114,6 +2126,28 @@ class TestTaxes(DraftTestCase):
         self.assertEqual(templates, [None, seven.name, seven.name])
         self.assertEqual(draft.total_taxes_and_charges, 64.7)
 
+    def test_an_items_own_template_erpnext_sets_instead_is_named(self):
+        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)]})
+        code = item(self.unique("Example Futter"), "Nos")
+        own = frappe.get_doc("Item", code)
+        own.append("taxes", {"item_tax_template": VAT_19})
+        own.save()
+        doc = self.intake_of(
+            number=self.unique("R"), part_no=self.unique("SP"), buyer_item_id=code, vat=("S", "7")
+        )
+        draft = self.draft(doc)
+        (line,) = draft.items
+        self.assertEqual(line.item_code, code)
+        # ERPNext sets the item's own template, or its rates, over the one for 7 %.
+        replaced = line.item_tax_template != VAT_7 or json.loads(line.item_tax_rate) != json.loads(
+            get_item_tax_map(doc={"company": COMPANY, "taxes": []}, tax_template=VAT_7)
+        )
+        self.assertTrue(replaced, line.item_tax_rate)
+        self.assertIn(
+            "line 1: ERPNext set the item tax template or rates of its item",
+            doc.draft_warnings or "",
+        )
+
     def test_an_item_template_must_hold_the_lines_rate(self):
         self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19)]})
         doc = self.intake_of(number=self.unique("R"), extra_line=("S", "7", "100.00"))
@@ -2138,6 +2172,60 @@ class TestTaxes(DraftTestCase):
         self.assertIsNone(draft.items[0].item_tax_template)
         self.assertIn("reviewer", doc.draft_warnings)
         self.assertIn("reviewer", self.comments(draft))
+
+    def test_a_reverse_charge_line_beside_others_is_named_for_the_reviewer(self):
+        # The purchase template, for the 19 % lines, books no VAT the buyer owes.
+        owed = frappe.get_doc(
+            {
+                "doctype": ITEM_TAX,
+                "title": self.unique("Example Steuerschuldnerschaft"),
+                "company": COMPANY,
+                "taxes": [{"tax_type": "1520 - Abziehbare Vorsteuer 19 % - EX", "tax_rate": 19}],
+            }
+        ).insert()
+        self.link(
+            {
+                "S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19)],
+                "AE": [(ITEM_TAX, owed.name)],
+            }
+        )
+        doc = self.intake_of(number=self.unique("R"), extra_line=("AE", "0", "100.00"))
+        draft = self.draft(doc)
+        self.assertEqual(draft.taxes_and_charges, PURCHASE_DOMESTIC)
+        # The template linked to AE, which keeps the 19 % off the line; the reviewer checks it.
+        self.assertEqual([row.item_tax_template for row in draft.items], [VAT_19, owed.name])
+        self.assertIn("mixes VAT the buyer owes (AE)", doc.draft_warnings)
+
+    def test_a_line_beside_reverse_charge_ones_is_named_for_the_reviewer(self):
+        self.link({"S": [(ITEM_TAX, VAT_19)], "AE": [(PURCHASE, BUILDING)]})
+        doc = self.intake_of(
+            number=self.unique("R"), vat=("AE", "0"), extra_line=("S", "19", "100.00")
+        )
+        draft = self.draft(doc)
+        self.assertEqual(draft.taxes_and_charges, BUILDING)
+        self.assertEqual(draft.items[1].item_tax_template, VAT_19)
+        self.assertIn("mixes VAT the buyer owes (AE)", doc.draft_warnings)
+
+    def test_taxes_erpnext_adds_from_the_item_templates_are_named(self):
+        # ERPNext's default: a row for each account the line's item tax template names.
+        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19)]})
+        setting = "Automatically add Taxes and Charges from Item Tax Template"
+        for on in (1, 0):
+            with self.subTest(on=on):
+                frappe.db.set_single_value(
+                    "Accounts Settings", "add_taxes_from_item_tax_template", on
+                )
+                doc = self.intake_of(number=self.unique("R"))
+                draft = self.draft(doc)
+                said = (doc.draft_warnings or "", self.comments(draft))
+                if on:
+                    # Each of the template's seven accounts at 19 %, as the VAT differs.
+                    self.assertTrue(any(row.set_by_item_tax_template for row in draft.taxes))
+                    for text in said:
+                        self.assertIn(setting, text)
+                else:
+                    for text in said:
+                        self.assertNotIn(setting, text)
 
     def test_a_disabled_template_does_not_count(self):
         self.link({"AE": [(PURCHASE, BUILDING)]})
