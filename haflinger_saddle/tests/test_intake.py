@@ -1338,48 +1338,53 @@ OUTSIDER = "verwaltung@example.com"
 SECOND_BUYER = "einkauf-zwei@example.com"
 
 
+def second_company_and_users() -> None:
+    """The second company, and the users of the site the permission tests act as."""
+    if not frappe.db.exists("Company", SECOND_COMPANY):
+        frappe.get_doc(
+            {
+                "doctype": "Company",
+                "company_name": SECOND_COMPANY,
+                "abbr": "EZG",
+                "default_currency": "EUR",
+                "country": "Germany",
+            }
+        ).insert()
+    for user, role, company in (
+        (BUYER, "Accounts User", COMPANY),
+        (MANAGER, "Accounts Manager", COMPANY),
+        (OUTSIDER, "System Manager", None),
+        (SECOND_BUYER, "Accounts User", SECOND_COMPANY),
+    ):
+        if frappe.db.exists("User", user):
+            continue
+        frappe.get_doc(
+            {
+                "doctype": "User",
+                "email": user,
+                "first_name": "Example",
+                "send_welcome_email": 0,
+                "roles": [{"role": role}],
+            }
+        ).insert(ignore_permissions=True)
+        if company:
+            # For purchase invoices alone, which Frappe doesn't apply to the intake itself.
+            frappe.get_doc(
+                {
+                    "doctype": "User Permission",
+                    "user": user,
+                    "allow": "Company",
+                    "for_value": company,
+                    "apply_to_all_doctypes": 0,
+                    "applicable_for": "Purchase Invoice",
+                }
+            ).insert(ignore_permissions=True)
+
+
 class TestIntakePermissions(RecognitionTestCase):
     def setUp(self):
         super().setUp()
-        if not frappe.db.exists("Company", SECOND_COMPANY):
-            frappe.get_doc(
-                {
-                    "doctype": "Company",
-                    "company_name": SECOND_COMPANY,
-                    "abbr": "EZG",
-                    "default_currency": "EUR",
-                    "country": "Germany",
-                }
-            ).insert()
-        for user, role, company in (
-            (BUYER, "Accounts User", COMPANY),
-            (MANAGER, "Accounts Manager", COMPANY),
-            (OUTSIDER, "System Manager", None),
-            (SECOND_BUYER, "Accounts User", SECOND_COMPANY),
-        ):
-            if frappe.db.exists("User", user):
-                continue
-            frappe.get_doc(
-                {
-                    "doctype": "User",
-                    "email": user,
-                    "first_name": "Example",
-                    "send_welcome_email": 0,
-                    "roles": [{"role": role}],
-                }
-            ).insert(ignore_permissions=True)
-            if company:
-                # For purchase invoices alone, which Frappe doesn't apply to the intake itself.
-                frappe.get_doc(
-                    {
-                        "doctype": "User Permission",
-                        "user": user,
-                        "allow": "Company",
-                        "for_value": company,
-                        "apply_to_all_doctypes": 0,
-                        "applicable_for": "Purchase Invoice",
-                    }
-                ).insert(ignore_permissions=True)
+        second_company_and_users()
         self.addCleanup(frappe.set_user, "Administrator")
 
     def intakes(self):
@@ -2858,6 +2863,107 @@ class TestWhatWasReceived(DraftTestCase):
         amended.insert()
         with self.assertRaisesRegex(frappe.ValidationError, "Amended From"):
             frappe.client.set_value(PURCHASE_INVOICE, amended.name, "amended_from", "")
+
+    def test_a_kept_e_invoice_stays_with_its_submitted_or_cancelled_invoice(self):
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        draft.submit()
+        (row,) = draft.get(kept.TABLE)
+        other = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        (other_row,) = other.get(kept.TABLE)
+        changes = (
+            ("is_private", 0),
+            ("attached_to_name", other.name),
+            ("file_url", other_row.file_url),
+            ("content_hash", other_row.sha256),
+        )
+        for stage in ("submitted", "cancelled"):
+            if stage == "cancelled":
+                draft.cancel()
+            for field, value in changes:
+                with (
+                    self.subTest(stage=stage, field=field),
+                    self.assertRaisesRegex(frappe.ValidationError, "kept e-invoice"),
+                ):
+                    # As the form sends it, a 0 too.
+                    frappe.client.set_value("File", row.file, {field: value})
+        stored = frappe.get_doc("File", row.file)
+        self.assertEqual((stored.attached_to_name, stored.is_private), (draft.name, 1))
+        # Frappe moves every File of one hash with the one made public: none takes its hash. On
+        # insert, Frappe gives a File the hash of its bytes.
+        mine = frappe.get_doc(
+            {"doctype": "File", "file_name": "notiz.txt", "content": b"Example", "is_private": 1}
+        ).insert()
+        with self.assertRaisesRegex(frappe.ValidationError, "kept e-invoice"):
+            frappe.client.set_value("File", mine.name, {"content_hash": row.sha256})
+
+    def test_an_amendment_of_an_invoice_elsewhere_is_refused(self):
+        second_company_and_users()
+        self.addCleanup(frappe.set_user, "Administrator")
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        draft.submit()
+        draft.cancel()
+        # As though another company's: its user may read it, the buyer of the first may not.
+        draft.db_set("company", SECOND_COMPANY)
+        for user in ("Administrator", BUYER):
+            with self.subTest(user=user):
+                frappe.set_user(user)
+                amendment = frappe.copy_doc(draft)
+                amendment.update({"docstatus": 0, "amended_from": draft.name, "company": COMPANY})
+                with self.assertRaisesRegex(frappe.ValidationError, "amends"):
+                    amendment.insert()
+        # Nor is a saved draft made to amend it later.
+        frappe.set_user("Administrator")
+        code = item("Example Sattelpflege", "Nos")
+        frappe.set_user(BUYER)
+        plain = frappe.get_doc(
+            {
+                "doctype": PURCHASE_INVOICE,
+                "company": COMPANY,
+                "supplier": draft.supplier,
+                "items": [{"item_code": code, "qty": 1, "rate": 10}],
+            }
+        ).insert()
+        with self.assertRaisesRegex(frappe.ValidationError, "amends"):
+            frappe.client.set_value(PURCHASE_INVOICE, plain.name, "amended_from", draft.name)
+        frappe.set_user("Administrator")
+        self.assertFalse(frappe.db.exists(PURCHASE_INVOICE, {"amended_from": draft.name}))
+
+    def test_an_amendment_of_an_invoice_its_user_may_not_read_is_refused(self):
+        second_company_and_users()
+        self.addCleanup(frappe.set_user, "Administrator")
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        draft.submit()
+        draft.cancel()
+        # Of the buyer's company, but of a supplier the buyer may not see.
+        allowed = self.supplier(self.unique("Example Erlaubt"))
+        frappe.get_doc(
+            {
+                "doctype": "User Permission",
+                "user": BUYER,
+                "allow": "Supplier",
+                "for_value": allowed,
+                "apply_to_all_doctypes": 0,
+                "applicable_for": PURCHASE_INVOICE,
+            }
+        ).insert(ignore_permissions=True)
+        frappe.set_user(BUYER)
+        amendment = frappe.copy_doc(draft)
+        amendment.update({"docstatus": 0, "amended_from": draft.name, "supplier": allowed})
+        with self.assertRaisesRegex(frappe.ValidationError, "amends"):
+            amendment.insert()
+
+    def test_an_amendment_stays_in_the_company_of_the_invoice_it_amends(self):
+        second_company_and_users()
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        draft.submit()
+        draft.cancel()
+        amendment = frappe.copy_doc(draft)
+        amendment.update({"docstatus": 0, "amended_from": draft.name})
+        amendment.insert()
+        # ERPNext may refuse another company's accounts first; the app refuses the company.
+        amendment.company = SECOND_COMPANY
+        with self.assertRaisesRegex(frappe.ValidationError, "amends"):
+            intake.amends_the_same(amendment)
 
     def test_the_drafts_kept_rows_are_the_apps(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
