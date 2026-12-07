@@ -1182,6 +1182,7 @@ def make_draft(
     if made is None:
         return
     invoice_doc, notes = made
+    notes += _taxes_erpnext_changed(invoice_doc, taxes, doc.read_values or "{}")
     notes = taxes.notes + notes
     _keep_e_invoices(doc, invoice_doc, kept_files)
     notes = _rounded(draft.reports) + notes
@@ -1193,6 +1194,35 @@ def make_draft(
         invoice_doc.add_comment("Comment", "<br>".join(shown).replace("\n", "<br>"))
     doc.purchase_invoice = invoice_doc.name
     doc.status, doc.reason = DRAFT_MADE, _text(invoice_doc.name)
+
+
+def _taxes_erpnext_changed(invoice: Document, taxes: _Taxes, read_values: str) -> list[str]:
+    """Where ERPNext set an item's own item tax template, or its rates, over the one the app
+    chose, a note per line; where it added tax rows for the templates' accounts and the VAT then
+    differs from the e-invoice's, a note naming its setting (REQ-003-PRS-F020)."""
+    notes = []
+    for number, (row, chosen) in enumerate(
+        zip(invoice.items, taxes.line_templates, strict=True), start=1
+    ):
+        if not row.item_code:
+            continue
+        # As ERPNext works the rates out: the invoice's tax rows', then the template's.
+        rates = get_item_tax_map(doc=invoice, tax_template=chosen, as_json=False)
+        set_rates = json.loads(row.item_tax_rate or "{}")
+        if row.item_tax_template != chosen or set_rates != rates:
+            note = _(
+                "line {0}: ERPNext set the item tax template or rates of its item ({1}) where the "
+                "VAT category of the e-invoice gives {2}: check its VAT"
+            )
+            notes.append(note.format(number, row.item_tax_template or "-", chosen or "-"))
+    added = any(row.get("set_by_item_tax_template") for row in invoice.taxes)
+    if added and _total_differences(invoice, read_values):
+        note = _(
+            "ERPNext added tax rows for the item tax templates' accounts ({0}, {1}): check the VAT"
+        )
+        setting = _("Automatically add Taxes and Charges from Item Tax Template")
+        notes.append(note.format(setting, _("Accounts Settings")))
+    return notes
 
 
 def _keep_e_invoices(
@@ -1441,7 +1471,8 @@ def _taxes(company: str, draft: purchase_invoice.Draft) -> _Taxes:
     category differs from that group or, within `S`, that template doesn't hold its rate,
     linked to its category and, within `S`, holding its rate. Where none fits, or several, none,
     with a note naming the category and rate; a line in `AE` or `K` under a template holding no
-    rate but 0 gets none, with a note that the reviewer chooses it (REQ-003-PRS-F020)."""
+    rate but 0 gets none, with a note that the reviewer chooses it; lines in `AE` or `K` beside
+    others, a note that the reviewer checks each line's (REQ-003-PRS-F020)."""
     notes: list[str] = []
     found: dict[tuple[str, str, Decimal | None], str | None] = {}
 
@@ -1463,10 +1494,20 @@ def _taxes(company: str, draft: purchase_invoice.Draft) -> _Taxes:
                     "{0} lines at {1} %: the reviewer chooses the item tax template for the VAT "
                     "the buyer owes"
                 )
-                notes.append(note.format(category, rate))
+                notes.append(note.format(category, "-" if rate is None else rate))
             line_templates.append(None)
             continue
         line_templates.append(template(ITEM_TAX, category, rate))
+    # One purchase template books either the VAT the buyer owes or the other: lines of both
+    # leave the reviewer to check each line's item tax template.
+    categories = {line.vat_category for line in draft.lines if line.vat_category}
+    owed = sorted(categories & set(_BUYER_OWES))
+    if owed and categories - set(_BUYER_OWES):
+        mixed = _(
+            "The e-invoice mixes VAT the buyer owes ({0}) with other VAT: check each line's item "
+            "tax template"
+        )
+        notes.append(mixed.format(", ".join(owed)))
     return _Taxes(purchase, line_templates, list(dict.fromkeys(notes)))
 
 
@@ -1552,8 +1593,10 @@ def _draft_values(
                 doc={"company": doc.company, "taxes": tax_rows}, tax_template=item_tax
             )
         if not item_code:
-            # A line without an item takes the company's Default Cost of Goods Sold Account.
+            # A line without an item takes the company's Default Cost of Goods Sold Account, and
+            # its unit as its stock unit, so that ERPNext takes a part of it (REQ-003-PRS-F015).
             values["expense_account"] = account
+            values["stock_uom"], values["conversion_factor"] = values["uom"], 1
         lines.append(values)
     values: dict[str, Any] = {
         "doctype": PURCHASE_INVOICE,
