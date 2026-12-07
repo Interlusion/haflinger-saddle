@@ -320,6 +320,27 @@ class TestSubmit(SubmitTestCase):
         self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": invoice.name}))
         self.assertEqual(self.kept_files(invoice), [])
 
+    def test_a_discount_on_the_grand_total(self):
+        # 249.50 at 19 % less 2 % of the grand total, ERPNext's default: it keeps the grand
+        # total a cent below the net total plus the taxes (REQ-002-PRS-F010).
+        invoice = self.sales_invoice(
+            items=[
+                {"item_code": self.services, "qty": 1, "rate": 249.5, "item_tax_template": VAT_19}
+            ],
+            apply_discount_on="Grand Total",
+            additional_discount_percentage=2,
+        )
+        stored = (invoice.net_total, invoice.total_taxes_and_charges, invoice.grand_total)
+        self.assertEqual(stored, (244.51, 46.46, 290.96))
+        invoice.submit()
+        xml = self.kept_e_invoice(invoice)
+        for amount in (
+            b"<ram:GrandTotalAmount>290.97</ram:GrandTotalAmount>",  # BT-112
+            b"<ram:RoundingAmount>-0.01</ram:RoundingAmount>",  # BT-114
+            b"<ram:DuePayableAmount>290.96</ram:DuePayableAmount>",  # BT-115
+        ):
+            self.assertIn(amount, xml)
+
     def test_the_e_invoice_is_made_once(self):
         with patch("haflinger_saddle.submit.write_cii", wraps=write_cii) as writing:
             invoice = self.sales_invoice()

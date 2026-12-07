@@ -16,6 +16,7 @@ from haflinger import (
     Contact,
     CreditTransfer,
     Identifier,
+    Invoice,
     PaymentInstructions,
     PrecedingInvoice,
     Skonto,
@@ -215,6 +216,10 @@ def records(**changes: Any) -> Records:
         "means_code": "58",
         "bank_account": BankAccountRecord(account={"iban": IBAN}, swift_number=BIC),
         "precisions": PRECISIONS,
+        # ERPNext's tax rows rounded by the site's rounding method, here commercial rounding, and
+        # not line by line.
+        "rounding": "Commercial Rounding",
+        "round_row_wise": False,
     }
     values.update(changes)
     return Records(**values)
@@ -1361,25 +1366,29 @@ def test_an_empty_discount_type_is_called_empty() -> None:
         to_invoice(records(invoice={"payment_schedule": schedule}))
 
 
-def test_skonto_on_a_grand_total_of_three_places_is_refused_naming_it() -> None:
-    # A currency of three places, whose base amount XRechnung's form can't state.
-    precisions = PRECISIONS | {
-        "invoice": PRECISIONS["invoice"] | {"grand_total": 3},
-        "advances": {"allocated_amount": 3},
-    }
-    schedule = [schedule_row(discount=2.0, discount_date=date(2026, 12, 8))]
-    invoice = {
-        "grand_total": 261.805,
-        "advances": [{"allocated_amount": 100.0}],
-        "payment_schedule": schedule,
-    }
-    with pytest.raises(MappingError) as refused:
-        to_invoice(records(precisions=precisions, invoice=invoice))
-    assert (refused.value.term, refused.value.field, refused.value.row) == (
-        "BT-20",
-        "Grand Total",
-        None,
+def test_skonto_on_a_returns_grand_total_has_no_base_amount() -> None:
+    # The grand total, -261.80, is the amount due, 261.80, as the credit note states it.
+    schedule = [schedule_row(payment_amount=-261.8, discount=2.0, discount_date=date(2026, 12, 8))]
+    invoice = to_invoice(
+        records(
+            invoice={
+                "is_return": 1,
+                "return_against": "ACC-SINV-2026-00000",
+                "items": [
+                    line(1, qty=-2.0, amount=-100.0, net_amount=-100.0),
+                    line(2, qty=-1.5, uom="Hour", rate=80.0, amount=-120.0, net_amount=-120.0),
+                ],
+                "taxes": [tax(VAT_19, 19.0, -41.8)],
+                "net_total": -220.0,
+                "total_taxes_and_charges": -41.8,
+                "base_total_taxes_and_charges": -41.8,
+                "grand_total": -261.8,
+                "payment_schedule": schedule,
+            },
+            returned_invoice={"posting_date": date(2026, 10, 30)},
+        )
     )
+    assert invoice.payment_terms == "Zahlbar innerhalb von 30 Tagen\n#SKONTO#TAGE=10#PROZENT=2.00#"
 
 
 def test_skonto_without_a_posting_date_is_refused() -> None:
@@ -1449,7 +1458,6 @@ def test_each_term_names_the_field_the_mapping_filled_it_from() -> None:
     assert labels["BT-31"] == labels["BT-32"] == "Company Tax ID"
     assert labels["BT-72"] == "Delivery date"
     assert labels["BT-110"] == "Total Taxes and Charges"
-    assert labels["BT-112"] == "Grand Total"
     assert labels["BT-84"] == "IBAN (Bank Account)"
     # An address's fields, by the invoice's field that names the address.
     assert labels["BT-38"] == "Postal Code (Company Address Name)"
@@ -1462,7 +1470,7 @@ def test_each_term_names_the_field_the_mapping_filled_it_from() -> None:
 
 def test_a_term_worked_out_rather_than_read_names_no_field() -> None:
     labels = term_labels(records())
-    for term in ("BT-1", "BT-106", "BT-115", "BT-117", "BT-152"):
+    for term in ("BT-1", "BT-106", "BT-112", "BT-114", "BT-115", "BT-117", "BT-152"):
         assert term not in labels, term
 
 
@@ -1493,3 +1501,194 @@ def test_the_deliver_to_address_names_where_it_comes_from() -> None:
     # An intra-community supply takes the customer address.
     supply = term_labels(records(line_codes=[codes("K"), codes("K", unit="HUR")]))
     assert supply["BT-78"] == "Postal Code (Customer Address)"
+
+
+def grand_total_discount(**changes: Any) -> Records:
+    """A line of 249.50 at 19 % less 2 % of the grand total, as ERPNext stores it: the net total
+    and taxes a cent above the grand total, which it keeps at 296.905 less 5.94."""
+    invoice: dict[str, object] = {
+        "items": [line(1, qty=1.0, rate=249.5, amount=249.5, net_amount=244.51)],
+        "taxes": [tax(VAT_19, 19.0, 46.46)],
+        "net_total": 244.51,
+        "total_taxes_and_charges": 46.46,
+        "base_total_taxes_and_charges": 46.46,
+        "grand_total": 290.96,
+        "discount_amount": 5.94,
+    }
+    invoice.update(changes.pop("invoice", {}))
+    return records(invoice=invoice, line_codes=[codes()], **changes)
+
+
+def test_a_discount_on_the_grand_total_leaves_its_cent_in_the_rounding_amount() -> None:
+    totals = to_invoice(grand_total_discount()).totals
+    assert totals is not None
+    assert str(totals.total_without_vat) == "244.51"  # BT-109
+    assert str(totals.vat_total) == "46.46"  # BT-110
+    assert str(totals.total_with_vat) == "290.97"  # BT-112, as BR-CO-15 asks
+    assert str(totals.rounding_amount) == "-0.01"  # BT-114
+    assert str(totals.amount_due) == "290.96"  # BT-115, as ERPNext books it
+
+
+def test_skonto_on_a_grand_total_discount_has_no_base_amount() -> None:
+    # The amount due is the grand total ERPNext takes the percentage of.
+    schedule = [schedule_row(payment_amount=290.96, discount=2.0, discount_date=date(2026, 12, 8))]
+    terms = to_invoice(grand_total_discount(invoice={"payment_schedule": schedule})).payment_terms
+    assert terms == "Zahlbar innerhalb von 30 Tagen\n#SKONTO#TAGE=10#PROZENT=2.00#"
+
+
+def three_places() -> dict[str, dict[str, int]]:
+    """The precisions of a site whose currency precision is 3: every amount field's."""
+    amounts = {"net_total", "total_taxes_and_charges", "base_total_taxes_and_charges"}
+    amounts |= {"grand_total", "rounding_adjustment", "paid_amount", "change_amount"}
+    amounts |= {"write_off_amount", "discount_amount"}
+    return PRECISIONS | {
+        "invoice": {name: 3 if name in amounts else p for name, p in PRECISIONS["invoice"].items()},
+        "items": PRECISIONS["items"] | {"rate": 3, "amount": 3, "net_amount": 3},
+        "payments": {"amount": 3},
+        "advances": {"allocated_amount": 3},
+    }
+
+
+def test_amounts_of_three_places_are_stated_with_two() -> None:
+    invoice = to_invoice(records(precisions=three_places()))
+    assert invoice.totals is not None
+    assert str(invoice.totals.total_with_vat) == "261.80"  # BT-112
+    assert str(invoice.lines[0].net_amount) == "100.00"  # BT-131
+    # A price keeps its field's places.
+    assert str(invoice.lines[0].net_price) == "50.000"  # BT-146
+
+
+def test_an_amount_with_a_third_place_is_refused() -> None:
+    items = [line(1, qty=1.0, rate=261.805, amount=261.805, net_amount=261.805)]
+    with pytest.raises(MappingError) as refused:
+        to_invoice(
+            records(precisions=three_places(), invoice={"items": items}, line_codes=[codes()])
+        )
+    assert (refused.value.term, refused.value.field, refused.value.row) == (
+        "BT-131",
+        "Amount",
+        1,
+    )
+    assert "2 decimal places (261.805)" in str(refused.value)
+
+
+def test_a_grand_total_with_a_third_place_is_refused_naming_it() -> None:
+    with pytest.raises(MappingError) as refused:
+        to_invoice(records(precisions=three_places(), invoice={"grand_total": 261.805}))
+    assert (refused.value.term, refused.value.field) == ("BT-115", "Grand Total")
+
+
+def test_an_advance_converted_to_a_third_place_is_refused() -> None:
+    # 100.00 EUR at 1.5 is 66.667 USD at three places, which an e-invoice can't state.
+    invoice = {
+        "currency": "USD",
+        "conversion_rate": 1.5,
+        "party_account_currency": "EUR",
+        "advances": [{"allocated_amount": 100.0}],
+    }
+    with pytest.raises(MappingError) as refused:
+        to_invoice(records(precisions=three_places(), invoice=invoice))
+    assert (refused.value.term, refused.value.field) == (
+        "BT-113",
+        "Allocated amount (Sales Invoice Advance)",
+    )
+    assert "66.667" in str(refused.value)
+
+
+def test_an_allocated_amount_erpnext_left_unrounded_is_taken_as_it_keeps_it() -> None:
+    advances = [{"allocated_amount": 190.19999999999993}]
+    totals = to_invoice(records(invoice={"advances": advances})).totals
+    assert totals is not None
+    assert str(totals.prepaid_amount) == "190.20"  # BT-113
+
+
+def reduced(number: int, **changes: object) -> dict[str, object]:
+    """A line of 17.50 at 7 %, whose tax is 1.225."""
+    values: dict[str, object] = {
+        "qty": 1.0,
+        "rate": 17.5,
+        "amount": 17.5,
+        "net_amount": 17.5,
+        "item_tax_template": "Reduced - EX",
+        "item_tax_rate": f'{{"{VAT_19}": 7.0}}',
+    }
+    return line(number, **(values | changes))
+
+
+def half_cent(**changes: Any) -> Records:
+    """Lines of 100.00 at 19 % and 17.50 at 7 %, whose tax at 7 % is 1.225."""
+    invoice: dict[str, object] = {
+        "items": [line(1), reduced(2)],
+        "net_total": 117.5,
+    }
+    invoice.update(changes.pop("invoice", {}))
+    return records(invoice=invoice, **changes)
+
+
+def vat_per_rate(invoice: Invoice) -> tuple[str, str]:
+    """BT-117 at 19 % and at 7 %."""
+    amounts = {group.rate: str(group.tax_amount) for group in invoice.vat_breakdown}
+    return amounts[Decimal(19)], amounts[Decimal(7)]
+
+
+def taxes(total: float) -> dict[str, float]:
+    return {"total_taxes_and_charges": total, "base_total_taxes_and_charges": total}
+
+
+@pytest.mark.parametrize(
+    ("rounding", "expected"),
+    [
+        ("Banker's Rounding", "1.22"),
+        ("Commercial Rounding", "1.23"),
+        # Frappe's default, which rounds an exact half up.
+        ("Banker's Rounding (legacy)", "1.23"),
+    ],
+)
+def test_vat_per_rate_is_rounded_as_the_site_rounds_a_tax_row(rounding: str, expected: str) -> None:
+    # 17.50 at 7 % is 1.225, which ERPNext's tax row rounds by the site's method.
+    total = 19 + float(expected)
+    invoice = to_invoice(
+        half_cent(invoice=taxes(total) | {"grand_total": 117.5 + total}, rounding=rounding)
+    )
+    assert vat_per_rate(invoice) == ("19.00", expected)
+
+
+def test_a_returns_vat_per_rate_is_rounded_as_erpnext_rounds_its_negative_tax_row() -> None:
+    # The legacy method rounds ERPNext's -1.225 up, to -1.22.
+    items = [
+        line(1, qty=-2.0, amount=-100.0, net_amount=-100.0),
+        reduced(2, qty=-1.0, amount=-17.5, net_amount=-17.5),
+    ]
+    invoice = to_invoice(
+        records(
+            invoice=taxes(-20.22)
+            | {
+                "is_return": 1,
+                "return_against": "ACC-SINV-2026-00000",
+                "items": items,
+                "net_total": -117.5,
+                "grand_total": -137.72,
+                "payment_schedule": None,
+            },
+            returned_invoice={"posting_date": date(2026, 10, 30)},
+            rounding="Banker's Rounding (legacy)",
+        )
+    )
+    assert vat_per_rate(invoice) == ("19.00", "1.22")
+
+
+@pytest.mark.parametrize(("row_wise", "expected"), [(True, "2.46"), (False, "2.45")])
+def test_vat_per_rate_is_rounded_line_by_line_where_erpnext_rounds_so(
+    row_wise: bool, expected: str
+) -> None:
+    # Two lines of 17.50 at 7 %: 1.23 each, line by line; 2.45 together.
+    total = 19 + float(expected)
+    items = [line(1), reduced(2), reduced(3)]
+    invoice = to_invoice(
+        half_cent(
+            invoice=taxes(total) | {"items": items, "net_total": 135.0, "grand_total": 135 + total},
+            line_codes=[codes(), codes(), codes()],
+            round_row_wise=row_wise,
+        )
+    )
+    assert vat_per_rate(invoice) == ("19.00", expected)
