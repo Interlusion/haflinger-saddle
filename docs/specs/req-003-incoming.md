@@ -331,11 +331,11 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F023: Submitted with its e-invoice
 
-**Description**: A purchase invoice made from an intake SHALL be submitted only while its kept e-invoice is attached and matches its checksum (REQ-001-PRS-F007). The app SHALL attach the intake's e-invoice to an amendment of the purchase invoice as REQ-001-PRS-F005 says.
+**Description**: A purchase invoice made from an intake SHALL be submitted only while its kept e-invoice is attached and matches its checksum (REQ-001-PRS-F007). The app SHALL attach the intake's e-invoice to an amendment of the purchase invoice as REQ-001-PRS-F005 says. A purchase invoice that is made to amend another, as it is inserted or by a later change, SHALL be refused unless its user may read the invoice it amends; one that amends an invoice leading to an intake SHALL be refused on any save where the two aren't of the same company.
 
-**Related URS**: REQ-003-URS-F004 | **Rationale**: Through Frappe, a draft's kept e-invoice is deleted only with the draft (REQ-001-PRS-F006); outside Frappe, on the server or in the database, the e-invoice can still go missing or change. ERPNext doesn't copy it to an amendment.
+**Related URS**: REQ-003-URS-F004 | **Rationale**: Through Frappe, a draft's kept e-invoice is deleted only with the draft (REQ-001-PRS-F006); outside Frappe, on the server or in the database, the e-invoice can still go missing or change. ERPNext doesn't copy it to an amendment. Frappe checks neither that a user may read the invoice a new one says it amends, nor its company, so an amendment made through Frappe's API could otherwise take another company's e-invoice, what its intake read and the name of its amendment. Checking every amendment, not only those leading to an intake, keeps the refusal from telling which invoices came from an e-invoice.
 
-**Definition of Done**: a draft whose e-invoice went missing outside Frappe is refused at submit with the reason, and so is one whose file was changed on disk; the amendment of a cancelled one has the e-invoice attached and submits (`test_submit_with_einvoice`, in a bench).
+**Definition of Done**: a draft whose e-invoice went missing outside Frappe is refused at submit with the reason, and so is one whose file was changed on disk; the amendment of a cancelled one has the e-invoice attached and submits; an amendment, made through Frappe's API, of another company's cancelled purchase invoice, or of one of the same company the user may not read, is refused and keeps no e-invoice, and so is a saved draft made to amend one later, and an amendment whose company is changed (`test_submit_with_einvoice`, `test_an_amendment_of_an_invoice_elsewhere_is_refused`, in a bench).
 
 #### REQ-003-PRS-F024: Paid or collected already
 
