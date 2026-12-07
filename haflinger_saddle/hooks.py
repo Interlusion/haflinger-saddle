@@ -27,8 +27,11 @@ after_migrate = "haflinger_saddle.install.after_migrate"
 # what it amends (REQ-003-PRS-NF002) and who ticked "Findings checked", is submitted only with
 # the tick where a finding blocks and with its kept e-invoice, which an amendment keeps anew
 # (REQ-003-PRS-F022, REQ-003-PRS-F023), and at submit teaches its items the supplier's part
-# numbers (REQ-003-PRS-F018). An intake's files, and a draft's kept e-invoice, are deleted only
-# with their record (REQ-003-PRS-NF002, REQ-001-PRS-F006).
+# numbers (REQ-003-PRS-F018); one is made to amend another only where its user may read that
+# one, and stays in the company of one made from an intake (REQ-003-PRS-F023). An intake's
+# files, and a draft's kept e-invoice, are deleted only with their record; they, and the kept
+# e-invoice of a submitted or cancelled invoice, stay attached, private, with their bytes and
+# hash, which no other File takes (REQ-003-PRS-NF002, REQ-001-PRS-F006).
 doc_events = {
     "Sales Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
@@ -59,7 +62,7 @@ doc_events = {
     },
     "File": {
         "after_insert": "haflinger_saddle.hand_out.name_copy",
-        "validate": "haflinger_saddle.intake.refuse_file_moving",
+        "before_validate": "haflinger_saddle.intake.refuse_file_moving",
         "on_trash": "haflinger_saddle.intake.refuse_file_deletion",
     },
     "Communication": {"after_insert": "haflinger_saddle.intake.received_email"},

@@ -836,10 +836,11 @@ def _delete(files: list[str]) -> None:
         frappe.flags.haflinger_deletes_files = earlier
 
 
-def _held_by(name: str) -> str | None:
+def _held_by(name: str, *, moving: bool = False) -> str | None:
     """Why the File may only go with its record: it is a file the rows of an intake name, or
-    the kept e-invoice of a draft invoice (REQ-003-PRS-NF002, REQ-001-PRS-F006). Found by its
-    rows, wherever the File says it is attached; a record deleted takes its rows first."""
+    the kept e-invoice of a draft invoice, or, where it is `moving`, of any invoice
+    (REQ-003-PRS-NF002, REQ-001-PRS-F006). Found by its rows, wherever the File says it is
+    attached; a record deleted takes its rows first."""
     for table in ("E-Invoice Intake File", "E-Invoice Intake Held File"):
         if frappe.db.exists(table, {"file": name, "parenttype": DOCTYPE}):
             return _(
@@ -849,6 +850,8 @@ def _held_by(name: str) -> str | None:
         return _(
             "A kept e-invoice of a draft is deleted only with the draft, and stays attached to it."
         )
+    if moving and frappe.db.exists(kept.ROW, {"file": name}):
+        return _("A kept e-invoice stays attached to its document, private, with its file.")
     return None
 
 
@@ -863,15 +866,27 @@ def refuse_file_deletion(file: Document, method: str | None = None) -> None:
 
 
 def refuse_file_moving(file: Document, method: str | None = None) -> None:
-    """Frappe's `validate` of a File: such a file stays attached to its record, private, with its
-    bytes, as the app looks for it there (REQ-003-PRS-NF002, REQ-001-PRS-F006). The app moves
-    a file to an intake split off in the database alone."""
+    """Frappe's `before_validate` of a File: such a file, and the kept e-invoice of a submitted
+    or cancelled invoice, stays attached to its record, private, with its bytes and its hash, as
+    the app looks for it there, and no other File takes its hash (REQ-003-PRS-NF002,
+    REQ-001-PRS-F006); refused before Frappe's own `validate` moves a file made public on disk.
+    The app moves a file to an intake split off in the database alone."""
     before = None if file.is_new() else file.get_doc_before_save()
+    # Frappe moves every File of one hash with the one made public: none takes a held one's.
+    if file.content_hash and (before is None or before.content_hash != file.content_hash):
+        holders = frappe.get_all(
+            "File",
+            filters={"content_hash": file.content_hash, "name": ["!=", file.name or ""]},
+            pluck="name",
+        )
+        for name in holders:
+            if reason := _held_by(name, moving=True):
+                frappe.throw(reason)
     if before is None:
         return
-    fields = ("attached_to_doctype", "attached_to_name", "file_url", "is_private")
+    fields = ("attached_to_doctype", "attached_to_name", "file_url", "is_private", "content_hash")
     moved = any(file.get(field) != before.get(field) for field in fields)
-    if moved and (reason := _held_by(file.name)):
+    if moved and (reason := _held_by(file.name, moving=True)):
         frappe.throw(reason)
 
 
@@ -2055,14 +2070,24 @@ def learn_part_numbers(invoice: Document, method: str | None = None) -> None:
 
 
 def amends_the_same(invoice: Document, method: str | None = None) -> None:
-    """Frappe's `validate` of a Purchase Invoice: which invoice a saved one amends stays, where
-    that leads to an intake, as its checks at submit find the intake through it
-    (REQ-003-PRS-NF002)."""
-    if invoice.is_new():
-        return
-    before = invoice.get_doc_before_save()
-    if before is None or before.get("amended_from") == invoice.get("amended_from"):
-        return
-    if _intake_of(before) is not None:
+    """Frappe's `validate` of a Purchase Invoice: one made to amend another, as it is inserted
+    or by a later change, only where its user may read that one; one amending an invoice that
+    leads to an intake only in that invoice's company (REQ-003-PRS-F023); which invoice a saved
+    one amends stays, where that leads to an intake, as its checks at submit find the intake
+    through it (REQ-003-PRS-NF002)."""
+    amended = invoice.get("amended_from")
+    before = None if invoice.is_new() else invoice.get_doc_before_save()
+    changed = before is None or before.get("amended_from") != amended
+    if changed and before is not None and _intake_of(before) is not None:
         label = _(invoice.meta.get_label("amended_from"))
         frappe.throw(_("The app alone records the {0} of {1}").format(label, invoice.name))
+    # Frappe refuses an invoice that doesn't exist as the link's value.
+    if not amended or not frappe.db.exists(PURCHASE_INVOICE, amended):
+        return
+    note = _("This purchase invoice amends {0}, of another company or one you may not read")
+    # Every amendment, so that the refusal doesn't tell which invoices came from an intake.
+    if changed and not frappe.has_permission(PURCHASE_INVOICE, "read", doc=amended):
+        frappe.throw(note.format(amended))
+    company = frappe.db.get_value(PURCHASE_INVOICE, amended, "company")
+    if company != invoice.company and _intake_of(invoice) is not None:
+        frappe.throw(note.format(amended))
