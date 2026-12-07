@@ -85,9 +85,11 @@ def drop_copies(doc: Document, method: str | None = None) -> None:
             frappe.delete_doc("File", name, ignore_permissions=True)
 
 
-def keep(doc: Document, content: bytes, file_name: str) -> Document:
+def keep(
+    doc: Document, content: bytes, file_name: str, *, written: list[Document] | None = None
+) -> Document:
     """Attach the e-invoice to the document as a new private file, byte for byte, and record
-    its SHA-256 on the document. The File."""
+    its SHA-256 on the document. The File, added to `written` as soon as it is on disk."""
     file = write_own(
         {
             "file_name": file_name,
@@ -96,10 +98,11 @@ def keep(doc: Document, content: bytes, file_name: str) -> Document:
             "attached_to_name": doc.name,
         },
         content,
+        written=written,
     )
     # The row alone, also on a submitted document, without saving the document again.
     row = doc.append(
-        TABLE, {"file": file.name, "file_url": file.file_url, "sha256": file.content_hash}
+        TABLE, {"file": file.name, "file_url": file.file_url, "sha256": sha256(content)}
     )
     row.docstatus = doc.docstatus
     row.db_insert()
@@ -109,17 +112,23 @@ def keep(doc: Document, content: bytes, file_name: str) -> Document:
 
 
 def write_own(
-    values: dict[str, object], content: bytes, *, ignore_permissions: bool = False
+    values: dict[str, object],
+    content: bytes,
+    *,
+    ignore_permissions: bool = False,
+    written: list[Document] | None = None,
 ) -> Document:
-    """A new File of the values holding `content` in a file of its own, under its own name, whose
-    hash is the SHA-256 of the bytes and whose owner is the Administrator, so that it is read
-    through the document it is attached to alone."""
+    """A new File of the values holding `content` in a file of its own, under its own name,
+    whose hash is the SHA-256 of the bytes with its name, and whose owner is the Administrator,
+    so that it is read through the document it is attached to alone; added to `written` once it
+    is inserted, for a rollback to a savepoint, which leaves it on disk, to remove."""
     file = frappe.get_doc({"doctype": "File", **values, "content": content})
     # Frappe takes files with the same `content_hash`, an MD5, for one: it points a new record
     # at the file already there, under that file's name, and moves every such record when one is
-    # made public. So the bytes are written first to a file of their own, under the name Frappe
-    # would give them, inserting takes that file as it is, and the record's hash is their
-    # SHA-256, which no other file's MD5 is.
+    # made public, and deletes a file from disk only where no other record has its hash. So the
+    # bytes are written first to a file of their own, under the name Frappe would give them,
+    # inserting takes that file as it is, and the record's hash is their SHA-256 with the
+    # record's name, which no other file's hash is, the app's copies of the same bytes neither.
     file.set_file_name()
     # As inserting would: so that writing checks a PDF for JavaScript and refuses one with it.
     file.set_file_type()
@@ -133,8 +142,10 @@ def write_own(
         # own rollback keeps them, as another file has their MD5 until the SHA-256 replaces it.
         file.delete_file_data_content()
         raise
-    checksum = sha256(content)
-    file.db_set({"content_hash": checksum, "owner": "Administrator"}, update_modified=False)
+    if written is not None:
+        written.append(file)
+    own_hash = f"{sha256(content)}-{file.name}"
+    file.db_set({"content_hash": own_hash, "owner": "Administrator"}, update_modified=False)
     # Removed again where the transaction is rolled back, as Frappe does with a file it writes.
     frappe.db.after_rollback.add(file.on_rollback)
     return file
