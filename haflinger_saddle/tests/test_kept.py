@@ -243,9 +243,14 @@ class TestKept(IntegrationTestCase):
     def test_the_kept_e_invoices_are_on_a_tab_of_their_own_before_the_connections(self):
         for doctype in INVOICES:
             fields = [field.fieldname for field in frappe.get_meta(doctype).fields]
+            meta = frappe.get_meta(doctype)
             tab = fields.index(kept.TABLE) - 1
-            self.assertEqual(frappe.get_meta(doctype).fields[tab].fieldtype, "Tab Break", doctype)
-            self.assertEqual(fields[tab + 2], "connections_tab", doctype)
+            self.assertEqual(meta.fields[tab].fieldtype, "Tab Break", doctype)
+            # The next tab is Connections, after the tick of REQ-003-PRS-F022 on a purchase invoice.
+            following = [
+                field for field in meta.fields[tab + 1 :] if field.fieldtype == "Tab Break"
+            ]
+            self.assertEqual(following[0].fieldname, "connections_tab", doctype)
 
     def test_the_checksum_is_read_only_in_the_form(self):
         frappe.set_user(user("system-manager@example.com", "System Manager"))

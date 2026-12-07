@@ -1015,12 +1015,7 @@ def make_draft(
         return
     invoice_doc, notes = made
     notes = taxes.notes + notes
-    for row in doc.files:
-        if row.result == E_INVOICE and row.file:
-            stored = _own_file(doc, row.file)
-            file = kept.keep(invoice_doc, stored.get_content(encodings=()), stored.file_name)
-            if kept_files is not None:
-                kept_files.append(file)
+    _keep_e_invoices(doc, invoice_doc, kept_files)
     notes = _rounded(draft.reports) + notes
     # Each note escaped, as it may name what the e-invoice says.
     doc.draft_warnings = _cut("\n".join(_text(note) for note in notes), _TEXT) or None
@@ -1030,6 +1025,19 @@ def make_draft(
         invoice_doc.add_comment("Comment", "<br>".join(shown).replace("\n", "<br>"))
     doc.purchase_invoice = invoice_doc.name
     doc.status, doc.reason = DRAFT_MADE, _text(invoice_doc.name)
+
+
+def _keep_e_invoices(
+    doc: Document, invoice: Document, kept_files: list[Document] | None = None
+) -> None:
+    """The intake's e-invoice kept with the purchase invoice (REQ-001-PRS-F005), each File added
+    to `kept_files` as soon as it is written, for a rollback to remove."""
+    for row in doc.files:
+        if row.result == E_INVOICE and row.file:
+            stored = _own_file(doc, row.file)
+            file = kept.keep(invoice, stored.get_content(encodings=()), stored.file_name)
+            if kept_files is not None:
+                kept_files.append(file)
 
 
 def _rounded(reports: tuple[MappingError, ...]) -> list[str]:
@@ -1664,3 +1672,138 @@ def _html(value: object) -> str:
 
 def _label(name: str) -> str:
     return name.replace("_", " ").capitalize()
+
+
+# The reviewer's tick on a purchase invoice made from an intake, and who set it when
+# (REQ-003-PRS-F022).
+CHECKED = "haflinger_findings_checked"
+CHECKED_BY = "haflinger_findings_checked_by"
+CHECKED_ON = "haflinger_findings_checked_on"
+
+
+def record_findings_checked(invoice: Document, method: str | None = None) -> None:
+    """Frappe's `validate` of a Purchase Invoice: who ticked "Findings checked" and when, which
+    the app alone records, kept while the tick stays (REQ-003-PRS-F022). A new invoice, an
+    amendment too, starts without the tick it was copied with, as the form's Amend copies it."""
+    if invoice.is_new() and invoice.get(CHECKED_ON):
+        invoice.set(CHECKED, 0)
+    if not invoice.get(CHECKED):
+        invoice.set(CHECKED_BY, None)
+        invoice.set(CHECKED_ON, None)
+        return
+    before = None if invoice.is_new() else invoice.get_doc_before_save()
+    if before is not None and before.get(CHECKED) and before.get(CHECKED_ON):
+        invoice.set(CHECKED_BY, before.get(CHECKED_BY))
+        invoice.set(CHECKED_ON, before.get(CHECKED_ON))
+    else:
+        invoice.set(CHECKED_BY, frappe.session.user)
+        invoice.set(CHECKED_ON, now_datetime())
+
+
+def before_draft_submit(invoice: Document, method: str | None = None) -> None:
+    """Frappe's `before_submit` of a Purchase Invoice made from an intake, or amended from one:
+    refused while the e-invoice has a blocking finding and no one ticked "Findings checked"
+    (REQ-003-PRS-F022), and while its kept e-invoice isn't attached as it was kept
+    (REQ-003-PRS-F023), with every reason."""
+    found = _intake_of(invoice)
+    if found is None:
+        return
+    name = found[0]
+    problems: list[str] = []
+    blocking = frappe.db.count(
+        "E-Invoice Intake Finding",
+        {"parenttype": DOCTYPE, "parent": name, "flag": ["in", _BLOCKING]},
+    )
+    if blocking and not invoice.get(CHECKED):
+        if blocking == 1:
+            note = _("The e-invoice has 1 blocking finding: check it on {1}, then tick {2}")
+        else:
+            note = _("The e-invoice has {0} blocking findings: check them on {1}, then tick {2}")
+        problems.append(note.format(blocking, name, _("Findings checked")))
+    problems += kept.unchanged(invoice)
+    if problems:
+        frappe.throw("<br>".join(problems), title=_("Not submitted"))
+
+
+def keep_for_amendment(invoice: Document, method: str | None = None) -> None:
+    """Frappe's `on_update` of a Purchase Invoice: the amendment of one made from an intake
+    keeps the intake's e-invoice anew (REQ-001-PRS-F005, REQ-003-PRS-F023), after
+    `kept.drop_copies` dropped the copies Frappe made of the one amended."""
+    if not (invoice.flags.in_insert and invoice.get("amended_from")) or invoice.get(kept.TABLE):
+        return
+    found = _intake_of(invoice)
+    if found is None:
+        return
+    doc = frappe.get_doc(DOCTYPE, found[0])
+    # Where the intake's e-invoice is gone, the amendment is made without, and its submit is
+    # refused, saying so.
+    for row in doc.files:
+        if row.result == E_INVOICE and row.file:
+            attached = {
+                "name": row.file,
+                "attached_to_doctype": DOCTYPE,
+                "attached_to_name": doc.name,
+            }
+            if not frappe.db.exists("File", attached):
+                return
+    _keep_e_invoices(doc, invoice)
+
+
+def learn_part_numbers(invoice: Document, method: str | None = None) -> None:
+    """Frappe's `on_submit` of a Purchase Invoice made from an intake: the supplier's part
+    number each line with an item keeps, recorded on the item for the supplier, where it has
+    none for it yet, no other item has that number for the supplier and the user may edit it,
+    with a comment naming the invoice (REQ-003-PRS-F018). One that can't be recorded is logged,
+    and the submit goes on."""
+    if not invoice.supplier or _intake_of(invoice) is None:
+        return
+    items: set[str] = set()
+    part_nos: set[str] = set()
+    for line in invoice.items:
+        part_no = line.get("haflinger_supplier_part_no")
+        if not (line.item_code and part_no) or line.item_code in items or part_no in part_nos:
+            continue
+        items.add(line.item_code)
+        part_nos.add(part_no)
+        # Another item with it for the supplier keeps it alone, so that it still recognizes one.
+        holders = frappe.get_all(
+            "Item Supplier",
+            filters={
+                "parenttype": "Item",
+                "supplier": invoice.supplier,
+                "supplier_part_no": part_no,
+            },
+            pluck="parent",
+        )
+        if set(holders) - {line.item_code}:
+            continue
+        item = frappe.get_doc("Item", line.item_code)
+        rows = [row for row in item.supplier_items if row.supplier == invoice.supplier]
+        if any(row.supplier_part_no for row in rows):
+            continue
+        if not frappe.has_permission("Item", "write", doc=item):
+            continue
+        frappe.db.savepoint("haflinger_part_no")
+        shown = len(frappe.local.message_log)
+        try:
+            if rows:
+                rows[0].supplier_part_no = part_no
+            else:
+                item.append(
+                    "supplier_items", {"supplier": invoice.supplier, "supplier_part_no": part_no}
+                )
+            item.save()
+            note = _("Supplier part number {0} of {1} recorded from {2}")
+            item.add_comment(
+                "Comment", escape_html(note.format(part_no, invoice.supplier, invoice.name))
+            )
+        except Exception:  # noqa: BLE001 - the submit goes on without the number
+            # To the savepoint alone: a full rollback would undo the submit.
+            frappe.db.rollback(save_point="haflinger_part_no")
+            # The submit completes: the refusal's message isn't shown with it.
+            del frappe.local.message_log[shown:]
+            frappe.log_error(
+                title=_("Supplier part number for {0} not recorded").format(line.item_code),
+                reference_doctype=PURCHASE_INVOICE,
+                reference_name=invoice.name,
+            )

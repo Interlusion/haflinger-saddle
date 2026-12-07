@@ -291,11 +291,11 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F018: Supplier part numbers learnt
 
-**Description**: When a purchase invoice made from an intake is submitted, the app SHALL record the supplier's item number each line with an item keeps (REQ-003-PRS-F015) as that item's supplier part number for the supplier, where the item has none for it yet and the submitting user may edit the item, and SHALL note the purchase invoice on the item.
+**Description**: When a purchase invoice made from an intake is submitted, the app SHALL record the supplier's item number each line with an item keeps (REQ-003-PRS-F015) as that item's supplier part number for the supplier, where the item has none for it yet, no other item has that number for the supplier and the submitting user may edit the item, and SHALL note the purchase invoice on the item.
 
-**Related URS**: REQ-003-URS-F003 | **Rationale**: The reviewer who sets an item on a line teaches the app the supplier's number for it; the note shows where an item's part number came from.
+**Related URS**: REQ-003-URS-F003 | **Rationale**: The reviewer who sets an item on a line teaches the app the supplier's number for it; the note shows where an item's part number came from. A number two items had for one supplier would recognize neither (REQ-003-PRS-F017).
 
-**Definition of Done**: after the reviewer sets an item on a line without one and submits, the next e-invoice with that identifier recognizes it, and the item notes the purchase invoice; an item with a part number for the supplier keeps it; a user who may not edit the item submits without the number recorded (`test_part_numbers`, in a bench).
+**Definition of Done**: after the reviewer sets an item on a line without one and submits, the next e-invoice with that identifier recognizes it, and the item notes the purchase invoice; an item with a part number for the supplier keeps it; a number another item has for the supplier stays with that item alone; a user who may not edit the item submits without the number recorded (`test_part_numbers`, in a bench).
 
 #### REQ-003-PRS-F019: The IBAN warning
 

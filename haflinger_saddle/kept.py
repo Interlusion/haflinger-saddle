@@ -111,6 +111,28 @@ def keep(doc: Document, content: bytes, file_name: str) -> Document:
     return file
 
 
+def unchanged(doc: Document) -> list[str]:
+    """What keeps the document from being submitted with its kept e-invoices: none kept, one
+    gone or attached elsewhere, or one whose bytes no longer have the SHA-256 recorded
+    (REQ-003-PRS-F023). Empty where nothing does."""
+    rows = doc.get(TABLE) or []
+    if not rows:
+        return [_("{0} has no kept e-invoice").format(doc.name)]
+    problems: list[str] = []
+    for row in rows:
+        shown = escape_html(row.file_url or row.file)
+        file, content = _read(row.file)
+        if file is None or content is None:
+            problems.append(_('The kept e-invoice "{0}" is missing').format(shown))
+            continue
+        attached = (file.attached_to_doctype, file.attached_to_name) == (doc.doctype, doc.name)
+        if not attached or sha256(content) != row.sha256:
+            problems.append(
+                _('The kept e-invoice "{0}" has changed since it was kept').format(shown)
+            )
+    return problems
+
+
 def hand_out(doc: Document, file: str) -> bytes | None:
     """The bytes of a kept e-invoice of the document, to hand out. Where they no longer have
     the SHA-256 recorded when it was kept, that is reported on the document; where they are
@@ -118,11 +140,8 @@ def hand_out(doc: Document, file: str) -> bytes | None:
     row = next((row for row in doc.get(TABLE) if row.file == file), None)
     if row is None:
         frappe.throw(_("{0} is no kept e-invoice of {1}").format(escape_html(file), doc.name))
-    try:
-        kept = frappe.get_doc("File", file)
-        content = kept.get_content(encodings=())
-    except frappe.DoesNotExistError, OSError:
-        frappe.clear_last_message()
+    kept, content = _read(file)
+    if kept is None or content is None:
         _report(
             doc,
             _('The kept e-invoice "{0}" ({1}) of {2} is missing; its SHA-256 was {3}.').format(
@@ -144,6 +163,20 @@ def hand_out(doc: Document, file: str) -> bytes | None:
             keys=(row.sha256, actual),
         )
     return content
+
+
+def _read(name: str) -> tuple[Document | None, bytes | None]:
+    """The File and its bytes, each `None` where it is gone, without the message Frappe shows
+    for a record that doesn't exist."""
+    try:
+        file = frappe.get_doc("File", name)
+    except frappe.DoesNotExistError:
+        frappe.clear_last_message()
+        return None, None
+    try:
+        return file, file.get_content(encodings=())
+    except OSError:
+        return file, None
 
 
 def _report(doc: Document, report: str, *, title: str, keys: tuple[str, ...]) -> None:
