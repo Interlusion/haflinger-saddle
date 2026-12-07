@@ -2,27 +2,34 @@
 
 ERPNext keeps a number at its field's precision and hands it to Python as a float. The float's
 shortest representation, `repr`, is the decimal ERPNext keeps, for numbers of up to 15
-significant digits, which covers any amount or quantity on an invoice; a float with more is
-refused. The number goes from there to a `Decimal`, with no float arithmetic. A number is never
-rounded on the way: one with more places than its field keeps, or more digits before the
-decimal point than ERPNext's number columns hold, is refused, in either direction, naming its
-business term and field.
+significant digits, which covers any amount or quantity on an invoice. A float is taken as
+ERPNext's number columns keep it, at nine places, rounded half away from zero as the database
+rounds: so one ERPNext computed without rounding, such as an allocated advance of
+`190.19999999999993`, is `190.2`. Where more than 15 digits remain, it is refused. The number
+goes from there to a `Decimal`, with no float arithmetic. A number is never rounded beyond that:
+one with more places than its field keeps, or more digits before the decimal point than
+ERPNext's number columns hold, is refused, in either direction, naming its business term and
+field.
 """
 
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from haflinger_saddle.mapping.errors import MappingError
 
 # ERPNext's number columns, decimal(21,9), hold 12 digits before the decimal point.
 _DIGITS_BEFORE_POINT = 12
+_COLUMN_LIMIT = Decimal(10) ** _DIGITS_BEFORE_POINT
 # A float's `repr` is the decimal it was made from, for up to this many significant digits.
 _FLOAT_DIGITS = 15
+# The places ERPNext's number columns, decimal(21,9), keep after the decimal point.
+_PLACES = 9
+_COLUMN_PLACES = Decimal(1).scaleb(-_PLACES)
 
 
 def _at_precision(value: Decimal, precision: int, *, term: str, field: str) -> Decimal:
     if not value.is_finite():
         raise MappingError(f"{field} holds no number ({value})", term=term, field=field)
-    if abs(value) >= Decimal(10) ** _DIGITS_BEFORE_POINT:
+    if abs(value) >= _COLUMN_LIMIT:
         raise MappingError(
             f"{field} holds more than {_DIGITS_BEFORE_POINT} digits before the decimal point "
             f"({value})",
@@ -49,7 +56,11 @@ def from_stored(
         return None
     if isinstance(value, float):
         number = Decimal(repr(value))
-        if len(number.as_tuple().digits) > _FLOAT_DIGITS:
+        # As the column keeps it (REQ-001-PRS-NF001); a number it can't hold is refused below.
+        places = number.as_tuple().exponent
+        if isinstance(places, int) and places < -_PLACES and abs(number) < _COLUMN_LIMIT:
+            number = number.quantize(_COLUMN_PLACES, rounding=ROUND_HALF_UP)
+        if len(number.normalize().as_tuple().digits) > _FLOAT_DIGITS:
             raise MappingError(
                 f"{field} holds more than {_FLOAT_DIGITS} significant digits ({value!r})",
                 term=term,

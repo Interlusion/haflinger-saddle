@@ -17,7 +17,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from typing import NamedTuple, TypedDict, cast
 
@@ -176,6 +176,25 @@ NUMBER_FIELDS = {
     "payments": ("amount",),
     "advances": ("allocated_amount",),
 }
+# The fields of `NUMBER_FIELDS` that give amounts, which an e-invoice states with at most two
+# decimal places (CEN's BR-DEC rules); prices, quantities, rates and percentages keep theirs.
+_AMOUNTS = {
+    "invoice": {
+        "net_total",
+        "total_taxes_and_charges",
+        "base_total_taxes_and_charges",
+        "grand_total",
+        "rounding_adjustment",
+        "paid_amount",
+        "change_amount",
+        "write_off_amount",
+        "discount_amount",
+    },
+    "items": {"amount", "net_amount"},
+    "payments": {"amount"},
+    "advances": {"allocated_amount"},
+}
+_AMOUNT_PLACES = 2
 _PROFILE = "E-invoice profile"
 _PAYMENT_SCHEDULE = "Payment Schedule"
 
@@ -227,6 +246,10 @@ class Records(TypedDict):
     # The precision of each field of `NUMBER_FIELDS`, by table, as ERPNext's `precision()` gives
     # it for this invoice.
     precisions: Mapping[str, Mapping[str, int]]
+    # How ERPNext rounds each tax row (BT-117): by the site's rounding method, as System Settings
+    # names it, and line by line where Accounts Settings' "Round Tax Amount Row-wise" is on.
+    rounding: str
+    round_row_wise: bool
 
 
 def _text(
@@ -393,15 +416,16 @@ def _skonto(
         line = skonto_terms(Skonto(days=days, percent=discount))
     except InvoiceWriteError as error:
         raise refuse("discount", f"can't be stated: {error}") from None
-    if totals.total_with_vat == totals.amount_due:
+    # ERPNext takes the percentage of its grand total, as the e-invoice states it.
+    invoice = records["invoice"]
+    grand_total = _signed(
+        _number(invoice, "grand_total", precisions, "invoice", term="BT-20"),
+        _ticked(invoice, "is_return", term="BT-3"),
+    )
+    if grand_total == totals.amount_due:
         return line
-    try:
-        return skonto_terms(Skonto(days=days, percent=discount, base_amount=totals.total_with_vat))
-    except InvoiceWriteError as error:
-        label = _LABELS["grand_total"]
-        raise MappingError(
-            f"{label} can't be stated as Skonto's base amount: {error}", term="BT-20", field=label
-        ) from None
+    # Of at most two places, it is a base amount Haflinger writes.
+    return skonto_terms(Skonto(days=days, percent=discount, base_amount=grand_total))
 
 
 def _payment_terms(records: Records, *, issue_date: date | None, totals: Totals) -> str | None:
@@ -875,22 +899,46 @@ def _groups(lines: list[_Line]) -> dict[tuple[str | None, Decimal | None], list[
     return groups
 
 
+# Frappe's rounding methods, as `decimal` rounds a positive number; Frappe's default, banker's
+# rounding (legacy), rounds a half up, to the even number only at no places.
+_ROUNDINGS = {"Banker's Rounding": ROUND_HALF_EVEN, "Commercial Rounding": ROUND_HALF_UP}
+
+
+def _rounded(value: Decimal, precision: int, method: str) -> Decimal:
+    """The value rounded at the precision as Frappe's `rounded` rounds it by the method."""
+    rounding = _ROUNDINGS.get(method)
+    if rounding is None:
+        rounding = ROUND_HALF_EVEN if precision == 0 else ROUND_HALF_UP
+        # Up, toward the larger number: for a negative one, toward zero.
+        rounding = ROUND_HALF_DOWN if value < 0 and precision else rounding
+    return value.quantize(Decimal(1).scaleb(-precision), rounding=rounding)
+
+
 def _vat_breakdown(
-    lines: list[_Line], vat_total: Decimal, precision: int
+    records: Records, lines: list[_Line], vat_total: Decimal, is_return: bool
 ) -> tuple[VatBreakdown, ...]:
     """BG-23, per VAT category and rate: the lines' net amounts, the tax on them at the
-    currency's precision, the group with the largest taxable amount taking the difference to
-    ERPNext's total taxes, and the exemption reason."""
+    currency's precision, rounded as ERPNext rounds its tax rows, the group with the largest
+    taxable amount taking the difference to ERPNext's total taxes, and the exemption reason."""
     groups = _groups(lines)
     taxable = {
         key: sum((line["net_amount"] for line in group), Decimal(0))
         for key, group in groups.items()
     }
-    cent = Decimal(1).scaleb(-precision)
-    tax = {
-        key: (amount * (key[1] or 0) / 100).quantize(cent, rounding=ROUND_HALF_UP)
-        for key, amount in taxable.items()
-    }
+    precision = records["precisions"]["invoice"]["total_taxes_and_charges"]
+
+    def rounded(amount: Decimal, rate: Decimal | None) -> Decimal:
+        # As ERPNext rounds the tax on the amount it books, which for a return is negative.
+        booked = _signed(amount, is_return) * (rate or 0) / 100
+        return _signed(_rounded(booked, precision, records["rounding"]), is_return)
+
+    if records["round_row_wise"]:
+        tax = {
+            key: sum((rounded(line["net_amount"], key[1]) for line in group), Decimal(0))
+            for key, group in groups.items()
+        }
+    else:
+        tax = {key: rounded(amount, key[1]) for key, amount in taxable.items()}
     difference = vat_total - sum(tax.values(), Decimal(0))
     if not difference.is_zero():
         # A group at 0 % states no tax: the largest group with a rate takes the difference.
@@ -953,10 +1001,14 @@ def _unless_zero(value: Decimal) -> Decimal | None:
     return None if value.is_zero() else value
 
 
-def _prepaid(records: Records, is_return: bool, currency: str | None) -> Decimal:
+def _prepaid(
+    records: Records, is_return: bool, currency: str | None, grand_total_places: int
+) -> Decimal:
     """BT-113: the advances allocated, in the invoice's currency, and with "Include Payment
     (POS)" the paid amount less the change. The advances as their rows allocate them, which
-    ERPNext books: it sums "Total Advance" before it allocates them as it validates."""
+    ERPNext books: it sums "Total Advance" before it allocates them as it validates. Advances in
+    another currency are converted at the grand total field's places, `grand_total_places`, and
+    refused where that leaves more than two."""
     invoice, precisions = records["invoice"], records["precisions"]
 
     def number(name: str) -> Decimal:
@@ -975,8 +1027,18 @@ def _prepaid(records: Records, is_return: bool, currency: str | None) -> Decimal
         if rate.is_zero():
             label = _LABELS["conversion_rate"]
             raise MappingError(f"{label} is zero", term="BT-113", field=label)
-        cent = Decimal(1).scaleb(-precisions["invoice"]["grand_total"])
-        advance = (advance / rate).quantize(cent, rounding=ROUND_HALF_UP)
+        converted = (advance / rate).quantize(
+            Decimal(1).scaleb(-grand_total_places), rounding=ROUND_HALF_UP
+        )
+        advance = converted.quantize(Decimal(1).scaleb(-_AMOUNT_PLACES))
+        if advance != converted:
+            label = _TABLE_LABELS["advances"]["allocated_amount"]
+            raise MappingError(
+                f"{label} is {converted} {currency}, which an e-invoice can't state with "
+                f"{_AMOUNT_PLACES} decimal places",
+                term="BT-113",
+                field=label,
+            )
     if _ticked(invoice, "is_pos", term="BT-113"):
         advance += number("paid_amount") - number("change_amount")
     return _signed(advance, is_return)
@@ -990,23 +1052,30 @@ def _totals(
     *,
     currency: str | None,
     tax_currency: str | None,
+    grand_total_places: int,
 ) -> Totals:
-    """BG-22, BT-111 only where the invoice states a tax currency (BT-6)."""
+    """BG-22, BT-111 only where the invoice states a tax currency (BT-6); advances in another
+    currency converted at `grand_total_places`."""
     invoice, precisions = records["invoice"], records["precisions"]
 
     def number(name: str, term: str) -> Decimal:
         return _signed(_number(invoice, name, precisions, "invoice", term=term), is_return)
 
-    total_with_vat = number("grand_total", "BT-112")
-    prepaid = _prepaid(records, is_return, currency)
-    rounding = number("rounding_adjustment", "BT-114")
+    net_total = number("net_total", "BT-109")
+    vat_total = number("total_taxes_and_charges", "BT-110")
+    # BT-112 as BR-CO-15 asks: with an additional discount on the grand total, ERPNext keeps the
+    # grand total a cent off the net total plus the taxes, which BT-114 then takes.
+    total_with_vat = net_total + vat_total
+    grand_total = number("grand_total", "BT-115")
+    prepaid = _prepaid(records, is_return, currency, grand_total_places)
+    rounding = number("rounding_adjustment", "BT-114") + grand_total - total_with_vat
     return Totals(
         line_net_total=sum((line["amount"] for line in lines), Decimal(0)),  # BT-106
         allowance_total=_unless_zero(  # BT-107
             sum((allowance.amount or Decimal(0) for allowance in allowances), Decimal(0))
         ),
-        total_without_vat=number("net_total", "BT-109"),
-        vat_total=number("total_taxes_and_charges", "BT-110"),
+        total_without_vat=net_total,
+        vat_total=vat_total,
         vat_total_in_tax_currency=(  # BT-111
             number("base_total_taxes_and_charges", "BT-111") if tax_currency else None
         ),
@@ -1017,6 +1086,19 @@ def _totals(
     )
 
 
+def _amount_precisions(
+    precisions: Mapping[str, Mapping[str, int]],
+) -> dict[str, dict[str, int]]:
+    """The precisions, an amount field's at most two places."""
+    return {
+        table: {
+            name: min(precision, _AMOUNT_PLACES) if name in _AMOUNTS.get(table, ()) else precision
+            for name, precision in fields.items()
+        }
+        for table, fields in precisions.items()
+    }
+
+
 def to_invoice(records: Records) -> Invoice:
     """The sales invoice as Haflinger's `Invoice`."""
     invoice, profile = records["invoice"], records["profile"]
@@ -1025,6 +1107,9 @@ def to_invoice(records: Records) -> Invoice:
         raise MappingError(
             f"The e-invoice profile {profile!r} makes no e-invoice", term="BT-24", field=_PROFILE
         )
+    grand_total_places = records["precisions"]["invoice"]["grand_total"]
+    # An amount field of more places gives its value with two, or is refused (REQ-002-PRS-F010).
+    records = {**records, "precisions": _amount_precisions(records["precisions"])}  # pyright: ignore[reportAssignmentType]
     is_return = _ticked(invoice, "is_return", term="BT-3")
     currency = _text(invoice, "currency", term="BT-5")
     company_currency = _text(
@@ -1037,7 +1122,13 @@ def to_invoice(records: Records) -> Invoice:
     lines = _lines(records, is_return)
     allowances = _allowances(lines)
     totals = _totals(
-        records, is_return, lines, allowances, currency=currency, tax_currency=tax_currency
+        records,
+        is_return,
+        lines,
+        allowances,
+        currency=currency,
+        tax_currency=tax_currency,
+        grand_total_places=grand_total_places,
     )
     vat_total = totals.vat_total if totals.vat_total is not None else Decimal(0)
     return Invoice(
@@ -1060,9 +1151,7 @@ def to_invoice(records: Records) -> Invoice:
         payment_instructions=_payment_instructions(records),  # BG-16
         allowances=allowances,  # BG-20
         totals=totals,  # BG-22
-        vat_breakdown=_vat_breakdown(  # BG-23
-            lines, vat_total, records["precisions"]["invoice"]["total_taxes_and_charges"]
-        ),
+        vat_breakdown=_vat_breakdown(records, lines, vat_total, is_return),  # BG-23
         lines=tuple(line["line"] for line in lines),  # BG-25
     )
 
@@ -1086,8 +1175,6 @@ _INVOICE_TERMS = {
     "BT-109": "net_total",
     "BT-110": "total_taxes_and_charges",
     "BT-111": "base_total_taxes_and_charges",
-    "BT-112": "grand_total",
-    "BT-114": "rounding_adjustment",
 }
 # The terms read from one field of another record, by that field's label.
 _RECORD_TERMS = {

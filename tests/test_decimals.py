@@ -22,6 +22,9 @@ from haflinger_saddle.mapping.errors import MappingError
         (-0.0, 2, "0.00"),  # as `flt()` rounds a small negative number
         (999999999999.99, 2, "999999999999.99"),  # the largest a column of ERPNext holds
         ("19.99", 2, "19.99"),
+        # As ERPNext's number columns keep a float: at nine places, a half away from zero.
+        (1e-14, 2, "0.00"),
+        (1.0000000025, 9, "1.000000003"),
     ],
 )
 def test_a_stored_number_reaches_the_model_at_its_fields_precision(
@@ -38,12 +41,10 @@ def test_an_empty_stored_number_leaves_the_term_empty(empty: str | None) -> None
 @pytest.mark.parametrize(
     ("stored", "precision"),
     [
-        # A float's sum, not a value ERPNext rounded to the field's precision: rounding it
-        # here would be rounding on the way.
-        (0.1 + 0.2, 2),
         (3.333, 2),
         (12345678901.123456, 6),  # more digits than a float keeps exactly
         (1e12, 2),  # more than 12 digits before the decimal point
+        (1.2345678901234567e19, 2),  # more than nine places at 28 digits hold
         (float("nan"), 2),
         (float("inf"), 2),
         ("not a number", 2),
@@ -97,3 +98,9 @@ def test_a_number_the_field_cant_keep_is_reported_with_its_term_and_field(value:
 
 def test_an_empty_term_stores_nothing() -> None:
     assert to_stored(None, 2, term="BT-146", field="Rate") is None
+
+
+def test_a_float_erpnext_left_unrounded_is_taken_as_its_column_keeps_it() -> None:
+    # A float's sum, as ERPNext's allocated advances: its number column keeps nine places.
+    assert str(from_stored(0.1 + 0.2, 2, term="BT-113", field="Allocated Amount")) == "0.30"
+    assert str(from_stored(190.2 - 1e-13, 2, term="BT-113", field="Allocated Amount")) == "190.20"

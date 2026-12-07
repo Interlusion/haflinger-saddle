@@ -416,6 +416,48 @@ class TestGather(GatherTestCase):
             {("S", "19.00"), ("E", "0.00")},
         )
 
+    def set_for_the_test(self, doctype, field, value):
+        """Set a setting for the test: it is cached, which outlasts the rollback that ends it."""
+        before = frappe.db.get_single_value(doctype, field)
+        self.addCleanup(frappe.clear_cache)
+        self.addCleanup(frappe.db.set_single_value, doctype, field, before)
+        frappe.db.set_single_value(doctype, field, value)
+        frappe.clear_cache()
+
+    def assert_vat_per_rate_as_tax_rows(self, invoice):
+        """BT-117 as ERPNext's tax rows, one per rate in its German setup; their amounts."""
+        rows = sorted(row.tax_amount for row in invoice.taxes if row.tax_amount)
+        groups = self.assert_written(invoice)["EN 16931"].vat_breakdown
+        self.assertEqual(sorted(float(group.tax_amount or 0) for group in groups), rows)
+        return rows
+
+    def test_vat_per_rate_as_erpnext_rounds_its_tax_rows(self):
+        # 17.50 at 7 % is 1.225: the site's rounding method rounds it as ERPNext's tax row.
+        items = [
+            {"item_code": self.services, "qty": 2, "rate": 50, "item_tax_template": VAT_19},
+            {"item_code": self.services, "qty": 1, "rate": 17.5, "item_tax_template": VAT_7},
+        ]
+        methods = ("Banker's Rounding", "Commercial Rounding", "Banker's Rounding (legacy)")
+        for method in methods:
+            with self.subTest(method=method):
+                self.set_for_the_test("System Settings", "rounding_method", method)
+                rows = self.assert_vat_per_rate_as_tax_rows(self.sales_invoice(items=items))
+                self.assertIn(1.22 if method == "Banker's Rounding" else 1.23, rows)
+
+    def test_vat_per_rate_as_erpnext_rounds_its_tax_rows_line_by_line(self):
+        # Two lines of 17.50 at 7 %: 1.23 each, rounded line by line; 2.45 together.
+        self.set_for_the_test("System Settings", "rounding_method", "Commercial Rounding")
+        items = [
+            {"item_code": self.services, "qty": 2, "rate": 50, "item_tax_template": VAT_19},
+            {"item_code": self.services, "qty": 1, "rate": 17.5, "item_tax_template": VAT_7},
+            {"item_code": self.services, "qty": 1, "rate": 17.5, "item_tax_template": VAT_7},
+        ]
+        for row_wise in (1, 0):
+            with self.subTest(row_wise=row_wise):
+                self.set_for_the_test("Accounts Settings", "round_row_wise_tax", row_wise)
+                rows = self.assert_vat_per_rate_as_tax_rows(self.sales_invoice(items=items))
+                self.assertIn(2.46 if row_wise else 2.45, rows)
+
     def test_an_additional_discount(self):
         # 10 % of the grand total takes as much off the lines' net amounts as 10 % of the net.
         for apply_on in ("Net Total", "Grand Total"):
