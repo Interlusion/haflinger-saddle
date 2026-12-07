@@ -238,11 +238,11 @@ The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address
 
 #### REQ-001-PRS-NF001: Numbers with ERPNext's precision
 
-**Description**: A number SHALL reach the model as a `Decimal` with the value ERPNext keeps for it, at the field's precision (`19.99` as `Decimal("19.99")`, not the float's binary expansion; `2.5` in a quantity field of three places as `Decimal("2.500")`). A number from the model SHALL be stored only when the field's precision keeps its value as it is (`1.0000` is kept as `1`). A number from the model whose value the field can't keep, by its precision or by the 12 digits before the decimal point that ERPNext's number columns hold, SHALL be reported, naming the business term and the field, and SHALL NOT be stored rounded without that report.
+**Description**: A number SHALL reach the model as a `Decimal` with the value ERPNext keeps for it, at the field's precision (`19.99` as `Decimal("19.99")`, not the float's binary expansion; `2.5` in a quantity field of three places as `Decimal("2.500")`). A float SHALL be taken as ERPNext's number columns keep it, at nine places, rounded half away from zero as the database rounds them: a float ERPNext computed without rounding, such as `190.19999999999993`, as `190.2`. A number from the model SHALL be stored only when the field's precision keeps its value as it is (`1.0000` is kept as `1`). A number from the model whose value the field can't keep, by its precision or by the 12 digits before the decimal point that ERPNext's number columns hold, SHALL be reported, naming the business term and the field, and SHALL NOT be stored rounded without that report.
 
 **Related URS**: REQ-001-URS-NF001
 
-**Definition of Done**: tests map amounts such as `0.1`, `19.99` and `1234567.89` and a quantity of `2.5` to the model and compare them as strings; a unit price of `1.2345` in the model, for a rate field that keeps two places, is reported with its business term and field, and so is an amount of `1000000000000.00` (tests).
+**Definition of Done**: tests map amounts such as `0.1`, `19.99` and `1234567.89` and a quantity of `2.5` to the model and compare them as strings; a unit price of `1.2345` in the model, for a rate field that keeps two places, is reported with its business term and field, and so is an amount of `1000000000000.00`; an allocated amount of `190.19999999999993` reaches the model as `190.20`, and one of `1e-14` as `0.00`; a float of `1.2345678901234567e19` is reported, naming its business term and field (tests).
 
 #### REQ-001-PRS-NF002: Permissions
 
