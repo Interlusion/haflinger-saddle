@@ -4,18 +4,18 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-04 |
+| **Date** | 2026-12-07 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
 
-Haflinger Saddle is a Frappe app that brings e-invoicing into ERPNext: it turns sales invoices into XRechnung or ZUGFeRD e-invoices and incoming e-invoices into purchase invoice drafts, through the model of Haflinger, the library that holds the formats and the official rules.
+Haflinger Saddle is a Frappe app that brings e-invoicing into ERPNext. It turns sales invoices into XRechnung or ZUGFeRD e-invoices, and incoming e-invoices into purchase invoice drafts, through the model of Haflinger, the library that holds the formats and the official rules.
 
-This base spec holds what both directions share: the personas, stories and terms, how values and codes pass between ERPNext and the model, how Haflinger's refusals and findings are shown, how the e-invoice is kept, permissions and installing. Outgoing invoices (REQ-002) and incoming invoices (REQ-003) build on it; the [specs index](README.md) says what goes where.
+This base spec holds what both directions share: the personas, stories and terms, how values and codes pass between ERPNext and the model, how Haflinger's refusals and findings are shown, how the e-invoice is kept, permissions, and installation. Outgoing invoices (REQ-002) and incoming invoices (REQ-003) build on it; the [specs index](README.md) says what goes where.
 
 Out of scope: the formats, the official rules and the ZUGFeRD PDF's embedding (Haflinger, HAFL-ADR-001); sending and receiving through Peppol (a certified provider); bookkeeping decisions, which a person makes in ERPNext.
 
-Key constraints: a Frappe app in the bench with nothing else to host ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.md)); ERPNext 16 and Frappe 16 and the mapping in plain Python ([ADR-002](../arc42/adr/ADR-002-toolchain.md)); Haflinger's public interface only (HAFL-ADR-012); GPL-3.0 (HAFL-ADR-009).
+Key constraints: a Frappe app in the bench with nothing else to host ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.md)); ERPNext 16, Frappe 16 and the mapping in plain Python ([ADR-002](../arc42/adr/ADR-002-toolchain.md)); Haflinger's public interface only (HAFL-ADR-012); GPL-3.0 (HAFL-ADR-009).
 
 ## Personas
 
@@ -31,50 +31,50 @@ Key constraints: a Frappe app in the bench with nothing else to host ([ADR-001](
 - **Role**: Installs and updates the bench, sets up users and their rights.
 - **Expectations**: One app to install like any other, rights as ERPNext already grants them.
 - **Pain points**: An app that needs a service of its own, or leaves ERPNext broken when it is removed.
-- **Underlying fear**: Invoices, with the customers' data in them, open to users who couldn't see the invoice itself.
+- **Underlying fear**: E-invoices, with the customers' data in them, open to users who couldn't see the invoice itself.
 
 ### REQ-001-P3. The maintainer
 
 - **Role**: Keeps the app current with ERPNext and Haflinger. Usually an agent, reviewed by a person.
 - **Expectations**: Each value in an e-invoice traceable to the field it came from.
-- **Pain points**: Codes and rules buried in code, which only a reading of the code finds.
+- **Pain points**: Codes and rules buried in the code, found only by reading it.
 - **Underlying fear**: A value the app made up, which no test notices because it looks plausible.
 
 ## User Stories
 
 - REQ-001-P1-1. As the operator, I need the e-invoice to carry exactly the values of the ERPNext document, so that it says what my books say.
 - REQ-001-P1-2. As the operator, I need each problem shown on the document with the field it concerns, so that I can fix it without knowing the formats.
-- REQ-001-P1-3. As the operator, I need the e-invoice sent or received kept with its document, unchanged, so that I can show it to a tax auditor.
+- REQ-001-P1-3. As the operator, I need each e-invoice I send or receive kept unchanged with its document, so that I can show it to a tax auditor.
 - REQ-001-P1-4. As the operator, I need to know when an invoice lacks what German VAT law requires of it, so that I neither send such an invoice nor deduct input VAT from one unknowingly.
 - REQ-001-P2-1. As the administrator, I need the app to install and uninstall like any other app, and to follow the rights ERPNext grants, so that it adds no work and no exposure.
-- REQ-001-P3-1. As the maintainer, I need codes set up in ERPNext's records rather than in the code, and every value's source known, so that a wrong value leads to the field it came from.
+- REQ-001-P3-1. As the maintainer, I need codes set up in ERPNext's records rather than in the code, and the source of every value known, so that a wrong value can be traced to the field it came from.
 
 ## Requirement Rules
 
 - SHALL = mandatory · SHOULD = recommended · MAY = optional
 - Every SHALL verifiable (test / benchmark / inspection / analysis)
 - One requirement = one idea
-- The requirements of this spec apply to every spec listed in the [index](README.md); another spec may tighten them, never loosen them. An exception is made only here, by naming it and the spec it applies to.
+- The requirements of this spec apply to every spec listed in the [index](README.md). Another spec may tighten them but never loosen them; an exception is made only here, by naming the exception and the spec it applies to.
 
 ## Terms
 
 General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Haflinger's [E-Invoicing 101](https://github.com/Interlusion/haflinger/blob/main/docs/guides/e-invoicing-101.md). Business term, model and finding are used as HAFL-REQ-001 defines them.
 
-- **E-invoice**: the invoice as XML (CII, or UBL as received), or as a ZUGFeRD PDF with the XML embedded, that the app hands out for a sales invoice or receives for a purchase invoice. The readable PDF ERPNext prints is not one.
-- **Stored value**: a value ERPNext has saved, on the document or on a record it links to (company, customer, supplier, address, item, tax template, unit of measure, mode of payment), or a code linked to such a record in a code list. A value the app computes is not one.
-- **Code list**: one of the lists of codes the European Commission publishes for EN 16931, imported into ERPNext 16's Code List and known there by its canonical URI: `urn:cef.eu:names:identifier:Unit` (units), `urn:cef.eu:names:identifier:5305` (VAT categories), `urn:cef.eu:names:identifier:VATEX` (exemption reasons), `urn:cef.eu:names:identifier:Payment` (payment means). Each of its codes (Common Code) is linked to the ERPNext records it applies to. Where ERPNext holds several versions of a list, the latest version that links the record counts; a code is the code of the records whose code it is so.
-- **Refusal**: an error with a reason, given instead of a result, by Haflinger (as HAFL-REQ-001 defines it) or by the app.
+- **E-invoice**: the invoice as XML (CII, or UBL as received), or as a ZUGFeRD PDF with the XML embedded, that the app hands out for a sales invoice or receives for a purchase invoice. The readable PDF ERPNext prints is not an e-invoice.
+- **Stored value**: a value ERPNext has saved, on the document or on a record it links to (company, customer, supplier, address, item, tax template, unit of measure, mode of payment), or a code linked to such a record in a code list. A value the app computes is not a stored value.
+- **Code list**: one of the lists of codes the European Commission publishes for EN 16931, imported into ERPNext 16's Code List and known there by its canonical URI: `urn:cef.eu:names:identifier:Unit` (units), `urn:cef.eu:names:identifier:5305` (VAT categories), `urn:cef.eu:names:identifier:VATEX` (exemption reasons), `urn:cef.eu:names:identifier:Payment` (payment means). Each of its codes (Common Code) is linked to the ERPNext records it applies to. Where ERPNext holds several versions of a list, a record's codes are those of the latest version that links the record, and a code belongs to the records whose code it is by that rule.
+- **Refusal**: an error with a reason that Haflinger (as HAFL-REQ-001 defines it) or the app gives instead of a result.
 - **Mapping**: the app's rules that fill the model's business terms from stored values, and stored values from the model.
-- **Precision**: the number of decimal places ERPNext keeps for a field, from its own setting or the system's settings for currency and other numbers.
+- **Precision**: the number of decimal places ERPNext keeps for a field, taken from the field's own setting or from the system's settings for currency and other numbers.
 - **Blocking finding**: a finding Haflinger flags `fatal` or `error`. A `warning` or `information` doesn't block.
 
 ## URS — Functional
 
 #### REQ-001-URS-F001: Values from what ERPNext stores
 
-**Description**: The mapping SHALL fill a business term only from a stored value, or by a derivation the spec that owns the term names; a term with neither SHALL be left empty, never filled with a default or a guess.
+**Description**: The mapping SHALL fill a business term only from a stored value or by a derivation that the spec owning the term names. A term with neither SHALL be left empty, never filled with a default or a guess.
 
-**Related User Stories**: REQ-001-P1-1, REQ-001-P3-1 | **Rationale**: Quality goal 1, correctness ([arc42 §1](../arc42/README.md#1-introduction-and-goals)); whether an empty term is acceptable is for Haflinger's official rules to say.
+**Related User Stories**: REQ-001-P1-1, REQ-001-P3-1 | **Rationale**: Quality goal 1, correctness ([arc42 §1](../arc42/README.md#1-introduction-and-goals)); Haflinger's official rules decide whether an empty term is acceptable.
 
 #### REQ-001-URS-F002: Codes from ERPNext's records
 
@@ -84,7 +84,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 #### REQ-001-URS-F003: Problems shown in ERPNext's terms
 
-**Description**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings to the operator on the ERPNext document it concerns, with the ERPNext field it concerns where the mapping knows one.
+**Description**: The app SHALL show the operator each refusal, Haflinger's and its own, and each of Haflinger's findings on the ERPNext document concerned, with the ERPNext field concerned where the mapping knows that field.
 
 **Related User Stories**: REQ-001-P1-2
 
@@ -96,7 +96,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 #### REQ-001-URS-F005: Checked under German VAT law
 
-**Description**: Where German invoicing law governs an invoice, the app SHALL check it for what §14(4) UStG requires beyond the official rules, outgoing and incoming alike, and show what is missing.
+**Description**: Where German invoicing law governs an invoice, outgoing or incoming, the app SHALL check the invoice for what §14(4) UStG requires beyond the official rules, and show what is missing.
 
 **Related User Stories**: REQ-001-P1-4 | **Rationale**: The official rules for an invoice between businesses don't check the time of supply or the parties' city and post code; input VAT is deductible only from an invoice that meets §14 UStG (§15).
 
@@ -104,7 +104,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 #### REQ-001-URS-NF001: Exact numbers
 
-**Description**: A number SHALL pass between ERPNext and the model with the value and decimal places ERPNext keeps for it, neither rounded nor extended on the way, and a value ERPNext can't keep as it is SHALL be reported.
+**Description**: A number SHALL pass between ERPNext and the model with the value and decimal places ERPNext keeps for it, neither rounded nor extended on the way. A value ERPNext can't keep as it is SHALL be reported.
 
 **Related User Stories**: REQ-001-P1-1 | **Rationale**: ERPNext hands numbers to Python as floats; `0.1` as a float is not `0.1` as a decimal.
 
@@ -124,7 +124,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 #### REQ-001-PRS-F001: Stored values only
 
-**Description**: Each business term the mapping fills SHALL come from a stored value, unchanged apart from REQ-001-PRS-F002, REQ-001-PRS-F010 and REQ-001-PRS-NF001, or from a derivation the spec that owns the term names with its inputs. A term with neither SHALL be left empty. A number ERPNext keeps as zero is a stored value; the owning spec says where a zero leaves the term empty. The same holds the other way: a stored value the mapping sets from the model SHALL come from a business term or a derivation so named. Exception, for REQ-002: a term another app sets through REQ-002-PRS-F013 is that app's to answer for, and this requirement doesn't cover it.
+**Description**: Each business term the mapping fills SHALL come either from a stored value, unchanged except by REQ-001-PRS-F002, REQ-001-PRS-F010 and REQ-001-PRS-NF001, or from a derivation that the spec owning the term names together with its inputs. A term with neither SHALL be left empty. A number ERPNext keeps as zero is a stored value; the owning spec says where a zero leaves the term empty. The same holds in the other direction: a stored value the mapping sets from the model SHALL come from a business term or from a derivation named in the same way. Exception, for REQ-002: this requirement doesn't cover a term another app sets through REQ-002-PRS-F013; that app answers for it.
 
 **Related URS**: REQ-001-URS-F001
 
@@ -145,15 +145,15 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 | VAT category, UNTDID 5305 | BT-95, BT-102, BT-118, BT-151 | REQ-001-PRS-F003 |
 | Payment means, UNTDID 4461 | BT-81 | The code linked to the mode of payment in the code list of payment means |
 
-A record without its code SHALL stop the mapping with a refusal naming the record (unit of measure "Box" has no unit code), and so SHALL a record with several codes in the list, naming them. Where a code from the model, compared exactly, is the code of no record that isn't disabled, or of several, the mapping SHALL report it, naming the code; what follows is the owning spec's.
+A record without its code SHALL stop the mapping with a refusal naming the record (unit of measure "Box" has no unit code), and so SHALL a record with several codes in the list, naming the record and its codes. Where a code from the model, compared exactly, is the code of no enabled record, or of several enabled records, the mapping SHALL report it, naming the code; what happens next is for the owning spec to say.
 
-**Related URS**: REQ-001-URS-F002 | **Rationale**: The code lists are ERPNext's own mechanism: the operator picks a code from the official list rather than typing it, and a company that set up European e-Invoice, which reads its codes from them too, has its codes in place. The unit of measure's own Common Code field isn't read, so that each code has one place.
+**Related URS**: REQ-001-URS-F002 | **Rationale**: The code lists are ERPNext's own mechanism: the operator picks a code from the official list rather than typing it, and a company that has set up European e-Invoice, which also reads its codes from these lists, already has its codes in place. The app doesn't read the unit of measure's own Common Code field, so that each code is kept in one place.
 
-**Definition of Done**: tests map each code in each direction a spec maps it, for a record that has it; a unit of measure without a code gets the refusal naming it, and so do one whose code is only in its own Common Code field and one linked to two codes; a unit code that two units of measure carry, one that none carries, one in small letters, one only a disabled unit of measure carries, and one an older version links to a unit of measure whose code is now another, are reported with the code (tests).
+**Definition of Done**: tests map each code in each direction a spec maps it, for a record that has it; a unit of measure without a code gets the refusal naming it, and so do one whose code is only in its own Common Code field and one linked to two codes; a unit code from the model is reported, naming the code, where two units of measure carry it, where none carries it, where it is in small letters, where only a disabled unit of measure carries it, and where an older version of the list links it to a unit of measure whose code is now another (tests).
 
 #### REQ-001-PRS-F003: VAT category from the tax setup
 
-**Description**: The operator SHALL be able to link a VAT category code from the code list of VAT categories to each sales and purchase taxes and charges template and each item tax template, and an exemption reason code from the code list of exemption reasons (BT-121, with its name in the list as BT-120) to those whose category requires one. A line's VAT category (BT-151) SHALL come from its item tax template where it has one, else from the invoice's taxes and charges template; the VAT breakdown's (BT-118) and an allowance's or charge's (BT-95, BT-102) from the same setup. A template without a category, and a line with no item tax template on an invoice with no taxes and charges template, SHALL stop the mapping with a refusal naming the template or the invoice's taxes field. The rate SHALL NOT decide the category.
+**Description**: The operator SHALL be able to link to each sales and purchase taxes and charges template and each item tax template a VAT category code from the code list of VAT categories and, where the category requires one, an exemption reason code from the code list of exemption reasons (BT-121, with its name in the list as BT-120). A line's VAT category (BT-151) SHALL come from its item tax template where it has one, else from the invoice's taxes and charges template; the categories of the VAT breakdown (BT-118) and of an allowance or charge (BT-95, BT-102) from the same setup. A template without a category, and a line with no item tax template on an invoice with no taxes and charges template, SHALL stop the mapping with a refusal naming the template or the invoice's taxes field. The rate SHALL NOT decide the category.
 
 **Related URS**: REQ-001-URS-F002
 
@@ -161,11 +161,11 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 #### REQ-001-PRS-F004: Problems on the document
 
-**Description**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings on the form of the ERPNext document concerned, for an incoming e-invoice the intake (REQ-003), as a message that holds the rule ID or business term, the finding's severity, Haflinger's text, and the label of the ERPNext field and, for a line, the row number, where the mapping knows them. The mapping knows them for its own refusals, and for a finding of Haflinger's by the business terms Haflinger names it as concerning (HAFL-REQ-002-PRS-F016), where the mapping filled one of them from a field. It SHALL show the findings of Haflinger's German VAT check apart from those of the official rules, as on an XRechnung invoice both report the same KoSIT rules. It SHALL NOT show a traceback in its place. The operator SHALL be able to see the messages of the last attempt until the next one.
+**Description**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings on the form of the ERPNext document concerned (for an incoming e-invoice, the intake of REQ-003) as a message holding the rule ID or business term, the finding's severity, Haflinger's text and, where the mapping knows them, the label of the ERPNext field and, for a line, the row number. The mapping knows the field's label and the row for its own refusals. For a finding of Haflinger's, it knows them from the business terms Haflinger names the finding as concerning (HAFL-REQ-002-PRS-F016), where the mapping filled one of those terms from a field. The app SHALL show the findings of Haflinger's German VAT check separately from those of the official rules, as on an XRechnung invoice both report the same KoSIT rules. The app SHALL NOT show a traceback in place of a message. The operator SHALL be able to see the messages of the last attempt until the next one.
 
 **Related URS**: REQ-001-URS-F003
 
-**Definition of Done**: a test maps a sales invoice whose grand total isn't its net total plus its taxes and finds `BR-CO-15`, its severity and Haflinger's text in the message; a test with a missing unit code on the second line finds the field's label and row 2; a finding Haflinger names BT-110 for is shown with the label of the field the mapping filled BT-110 from; a refusal or finding from Haflinger without a term the mapping filled is shown with Haflinger's text alone; on an incoming XRechnung invoice without a delivery date, `BR-DE-TMP-32` appears once in the official rules' list and once in the German check's, each with its severity; the messages are still shown after the form is reloaded, and a new attempt replaces them (tests in a bench).
+**Definition of Done**: a test maps a sales invoice whose grand total isn't its net total plus its taxes and finds `BR-CO-15`, its severity and Haflinger's text in the message; a test with a missing unit code on the second line finds the field's label and row 2; a finding for which Haflinger names BT-110 is shown with the label of the field the mapping filled BT-110 from; a refusal or finding from Haflinger without a term the mapping filled is shown with Haflinger's text alone; on an incoming XRechnung invoice without a delivery date, `BR-DE-TMP-32` appears once in the official rules' list and once in the German check's, each with its severity; the messages are still shown after the form is reloaded, and a new attempt replaces them (tests in a bench).
 
 #### REQ-001-PRS-F005: The e-invoice kept
 
@@ -177,23 +177,23 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 #### REQ-001-PRS-F006: The kept e-invoice protected
 
-**Description**: Before its document is submitted, a kept e-invoice (REQ-001-PRS-F005) SHALL be deletable only with the document; once it is submitted, it SHALL NOT be deletable, and once the document is cancelled, only by users who may delete the document. After the submit, the app SHALL do this with Frappe's "Protect Attached Files", switched on for Sales Invoice and Purchase Invoice, which protects every attachment of a submitted invoice in this way. An administrator who switches the setting off in Customize Form takes the protection away; the app doesn't prevent it.
+**Description**: Before its document is submitted, a kept e-invoice (REQ-001-PRS-F005) SHALL be deletable only with the document. Once the document is submitted, the e-invoice SHALL NOT be deletable, except, after the document is cancelled, by users who may delete the document. From the submit on, the app SHALL provide this protection with Frappe's "Protect Attached Files", switched on for Sales Invoice and Purchase Invoice; the setting protects every attachment of a submitted invoice in this way. An administrator who switches the setting off in Customize Form takes the protection away; the app doesn't prevent it.
 
-**Related URS**: REQ-001-URS-F004 | **Rationale**: Neither ERPNext 16 nor European e-Invoice protects an invoice's attachments (read on 2026-11-20); ALYF's ERPNext Germany switches the same setting on. A document that belongs to a booked invoice stays with it. What no app can stop, access to the server or the database, the company's process documentation under GoBD covers.
+**Related URS**: REQ-001-URS-F004 | **Rationale**: Neither ERPNext 16 nor European e-Invoice protects an invoice's attachments (read on 2026-11-20); ALYF's ERPNext Germany switches the same setting on. A document that belongs to a booked invoice stays with it. The company's process documentation under GoBD covers what no app can stop: access to the server or the database.
 
-**Definition of Done**: deleting the kept e-invoice of a draft purchase invoice is refused, other than with the draft, and so is attaching it to another record (`test_files_are_deleted_only_with_their_record`); deleting the kept e-invoice of a submitted sales invoice and of a submitted purchase invoice is refused, for the Administrator too; once the sales invoice is cancelled, a user without delete permission on it is refused and one with it may delete the file (tests in a bench).
+**Definition of Done**: deleting the kept e-invoice of a draft purchase invoice is refused, except together with the draft, and so is attaching it to another record (`test_files_are_deleted_only_with_their_record`); deleting the kept e-invoice of a submitted sales invoice and of a submitted purchase invoice is refused, for the Administrator too; once the sales invoice is cancelled, a user without delete permission on it is refused and one with it may delete the file (tests in a bench).
 
 #### REQ-001-PRS-F007: The kept e-invoice's checksum
 
-**Description**: The app SHALL record the SHA-256 of each kept e-invoice (REQ-001-PRS-F005) on its document when it is kept, in a field no user can edit, in the form or through Frappe's API, and SHALL report on the document a kept e-invoice whose bytes no longer match it when the app hands the e-invoice out.
+**Description**: When the app keeps an e-invoice (REQ-001-PRS-F005), it SHALL record the e-invoice's SHA-256 on its document, in a field that no user can edit, neither in the form nor through Frappe's API. When the app hands out a kept e-invoice whose bytes no longer match the recorded SHA-256, it SHALL report this on the document.
 
 **Related URS**: REQ-001-URS-F004 | **Rationale**: "Protect Attached Files" (REQ-001-PRS-F006) stops a deletion through Frappe, not a System Manager changing the file record or the file on disk; the checksum makes such a change visible.
 
-**Definition of Done**: tests find the SHA-256 of the bytes handed out, and of the bytes received, recorded on the document, and the field read-only in the form for a System Manager; a save that changes or drops a row of it is refused; a test that changes the kept file on disk and downloads it gets the report on the document (tests in a bench).
+**Definition of Done**: tests find the SHA-256 of the bytes handed out, and of the bytes received, recorded on the document, and the field read-only in the form for a System Manager; a save that changes or drops a row of that field is refused; a test that changes the kept file on disk and downloads it gets the report on the document (tests in a bench).
 
 #### REQ-001-PRS-F008: The code lists fetched at install
 
-**Description**: Installing the app SHALL import into ERPNext the code lists REQ-001-PRS-F002 and REQ-001-PRS-F003 read (units, VAT categories, exemption reasons, payment means) from the European Commission's genericode files of the release the app names, fetched from the Commission and imported only when their SHA-256 is the one the app holds for them, each list only where ERPNext has no version of it yet. The app SHALL NOT ship the lists. Where the lists can't be fetched or their SHA-256 differs, the install SHALL complete, and the app's settings SHALL show which lists are missing and why, and offer to import them, fetched again or from the Commission's file uploaded by the administrator, under the same check. Uninstalling the app SHALL leave the lists and their links in place.
+**Description**: Installing the app SHALL import into ERPNext the code lists that REQ-001-PRS-F002 and REQ-001-PRS-F003 read (units, VAT categories, exemption reasons, payment means), each list only where ERPNext has no version of it yet, from the European Commission's genericode files of the release the app names, fetched from the Commission and imported only when their SHA-256 is the one the app holds for them. The app SHALL NOT ship the lists. Where the lists can't be fetched or their SHA-256 differs, the install SHALL complete, and the app's settings SHALL show which lists are missing and why and offer to import them under the same check, either fetched again or from the Commission's file uploaded by the administrator. Uninstalling the app SHALL leave the lists and their links in place.
 
 **Related URS**: REQ-001-URS-F002, REQ-001-URS-NF003 | **Rationale**: Without the lists the operator has nothing to pick a code from; importing them by hand is a step the administrator can be spared. The United Nations' terms allow no redistribution of their lists, so the app doesn't ship them ([ADR-003](../arc42/adr/ADR-003-licences-and-name.md)); the checksum makes the imported lists the ones the app was tested with. A list already there, from European e-Invoice or imported by hand, keeps its version and its links.
 
@@ -201,17 +201,17 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 #### REQ-001-PRS-F009: Where the German VAT check runs
 
-**Description**: The app SHALL run Haflinger's German VAT check on an outgoing invoice whose company's country is Germany, and on an incoming invoice whose seller's country (BT-40) is Germany, and on no other, and SHALL show its findings (REQ-001-PRS-F004).
+**Description**: The app SHALL run Haflinger's German VAT check on an outgoing invoice whose company's country is Germany, and on an incoming invoice whose seller's country (BT-40) is Germany, and on no other invoice, and SHALL show the check's findings (REQ-001-PRS-F004).
 
-**Related URS**: REQ-001-URS-F005 | **Rationale**: German invoicing law governs an invoice whose place of supply is in Germany, and, under reverse charge or for a supply outside the EU, the invoice of a supplier established in Germany (Art. 219a of the VAT Directive); for a German company that is nearly every invoice it writes, and a foreign supplier's reverse-charge invoice falls under its own country's law. Two cases are left out knowingly, both rare and both needing a VAT registration abroad: a German company invoicing under another country's law, and a foreign supplier charging German VAT. Selling through the One-Stop Shop is no such case: its invoices fall under the law of the country of registration.
+**Related URS**: REQ-001-URS-F005 | **Rationale**: German invoicing law governs an invoice whose place of supply is in Germany and, under reverse charge or for a supply outside the EU, the invoice of a supplier established in Germany (Art. 219a of the VAT Directive). For a German company, that is nearly every invoice it writes; a foreign supplier's reverse-charge invoice falls under the law of the supplier's own country. Two cases are left out knowingly, both rare and both needing a VAT registration abroad: a German company invoicing under another country's law, and a foreign supplier charging German VAT. Selling through the One-Stop Shop is no such case: its invoices fall under the law of the country of registration.
 
 **Definition of Done**: the check runs on an outgoing invoice of a company in Germany and not on one of a company in Austria; it runs on an incoming invoice whose BT-40 is `DE` and not on one whose BT-40 is `FR`; an outgoing invoice of more than 250 EUR without a delivery date or period shows `BR-DE-TMP-32` from the check (tests in a bench).
 
 #### REQ-001-PRS-F010: Identifiers written one way
 
-**Description**: VAT identifiers and IBANs SHALL pass between ERPNext and the model without white space and in capital letters, and SHALL be compared so. A tax ID ERPNext holds SHALL count as a VAT identifier where it then has that form: two letters, then 2 to 12 letters, digits, `+` or `*`.
+**Description**: VAT identifiers and IBANs SHALL pass between ERPNext and the model without white space and in capital letters, and SHALL be compared in that form. A tax ID that ERPNext holds SHALL count as a VAT identifier where, without white space and in capital letters, it has this form: two letters, then 2 to 12 letters, digits, `+` or `*`.
 
-**Related URS**: REQ-001-URS-F001 | **Rationale**: ERPNext stores both as typed, often with spaces, while the e-invoice and the official rules expect them without; one rule for both directions keeps an identifier the same going out and coming in. Whether the two letters are an ISO 3166-1 alpha-2 code or `EL` is for the official rules to check (BR-CO-9), so the app holds no list of countries. Ireland's older VAT identifiers, still valid, hold `+` or `*`.
+**Related URS**: REQ-001-URS-F001 | **Rationale**: ERPNext stores both as typed, often with spaces, while the e-invoice and the official rules expect them without. One rule for both directions keeps an identifier the same going out and coming in. The official rules check whether the two letters are an ISO 3166-1 alpha-2 code or `EL` (BR-CO-9), so the app holds no list of countries. Ireland's older VAT identifiers, still valid, hold `+` or `*`.
 
 **Definition of Done**: a tax ID `DE 123 456 789` and an IBAN stored in groups of four reach the model without spaces; `de123456789` and `IE1+23456X` are VAT identifiers and `12/345/67890` isn't; an incoming VAT identifier with spaces matches the same one stored without (tests).
 
@@ -230,7 +230,7 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address lacks, SHALL go into Address Line 2 after the second line and a comma, or alone where the second line is empty.
 
-**Related URS**: REQ-001-URS-F001 | **Rationale**: REQ-002 writes these addresses from ERPNext's records and REQ-003 creates a supplier's address from them; which record an address comes from is the owning spec's. Adding the third line to the second keeps an incoming address whole; ERPNext never fills it going out.
+**Related URS**: REQ-001-URS-F001 | **Rationale**: REQ-002 writes these addresses from ERPNext's records and REQ-003 creates a supplier's address from them; which record an address comes from is for the owning spec to say. Adding the third line to the second keeps an incoming address whole; ERPNext never fills the third line going out.
 
 **Definition of Done**: an address with every field set gives each term of its column, and an address read from the model gives each field back; an address with the lines `Hinterhaus` and `3. OG` gives Address Line 2 `Hinterhaus, 3. OG`; an empty field, or one of white space only, gives an empty term (tests).
 
@@ -238,7 +238,7 @@ The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address
 
 #### REQ-001-PRS-NF001: Numbers with ERPNext's precision
 
-**Description**: A number SHALL reach the model as a `Decimal` with the value ERPNext keeps for it, at the field's precision (`19.99` as `Decimal("19.99")`, not the float's binary expansion; `2.5` in a quantity field of three places as `Decimal("2.500")`). A number from the model SHALL be stored only when the field's precision keeps its value as it is (`1.0000` is kept as `1`); one whose value the field can't keep, by its precision or by the 12 digits before the decimal point that ERPNext's number columns hold, SHALL be reported, naming the business term and the field, and SHALL NOT be stored rounded without it.
+**Description**: A number SHALL reach the model as a `Decimal` with the value ERPNext keeps for it, at the field's precision (`19.99` as `Decimal("19.99")`, not the float's binary expansion; `2.5` in a quantity field of three places as `Decimal("2.500")`). A number from the model SHALL be stored only when the field's precision keeps its value as it is (`1.0000` is kept as `1`). A number from the model whose value the field can't keep, by its precision or by the 12 digits before the decimal point that ERPNext's number columns hold, SHALL be reported, naming the business term and the field, and SHALL NOT be stored rounded without that report.
 
 **Related URS**: REQ-001-URS-NF001
 
@@ -246,7 +246,7 @@ The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address
 
 #### REQ-001-PRS-NF002: Permissions
 
-**Description**: Every action the app offers on a document, such as creating, downloading or receiving an e-invoice, SHALL check the user's ERPNext permission on that document first and SHALL refuse it without that permission: reading the document to download its e-invoice, submitting a sales invoice to create one, creating a purchase invoice to receive one. The kept e-invoice is readable only through the document's permissions (REQ-001-PRS-F005).
+**Description**: Every action the app offers on a document, such as creating, downloading or receiving an e-invoice, SHALL first check the user's ERPNext permission on that document and SHALL refuse the action without that permission: reading the document to download its e-invoice, submitting a sales invoice to create one, creating a purchase invoice to receive one. The kept e-invoice is readable only through the document's permissions (REQ-001-PRS-F005).
 
 **Related URS**: REQ-001-URS-NF002
 
@@ -254,7 +254,7 @@ The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address
 
 #### REQ-001-PRS-NF003: Install and uninstall
 
-**Description**: Installing the app on a site with ERPNext SHALL change no existing document, and SHALL switch on the protection of attachments REQ-001-PRS-F006 names; that it needs nothing beside the bench is [ADR-001](../arc42/adr/ADR-001-a-frappe-app.md)'s. Uninstalling it SHALL leave ERPNext's sales and purchase invoices working, the kept e-invoices attached (REQ-001-PRS-F005) and the protection of attachments switched on.
+**Description**: Installing the app on a site with ERPNext SHALL change no existing document and SHALL switch on the protection of attachments that REQ-001-PRS-F006 names. [ADR-001](../arc42/adr/ADR-001-a-frappe-app.md) decides that the app needs nothing beside the bench. Uninstalling the app SHALL leave ERPNext's sales and purchase invoices working, the kept e-invoices attached (REQ-001-PRS-F005) and the protection of attachments switched on.
 
 **Related URS**: REQ-001-URS-NF003
 
@@ -263,23 +263,23 @@ The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address
 ## Acceptance Criteria
 
 - Every business term comes from a stored value or a derivation a spec names; none from a guess or a default. VAT identifiers and IBANs pass without spaces, and addresses field by field.
-- Currency, country, unit, VAT category and payment means codes come from ERPNext's records and the codes the operator linked to them in ERPNext's code lists, which the app imports from the Commission at install; a VAT category never from the rate.
+- Currency, country, unit, VAT category and payment means codes come from ERPNext's records and the codes the operator linked to them in ERPNext's code lists, which the app imports from the Commission at install; a VAT category never comes from the rate.
 - Haflinger's German VAT check runs on the invoices of a German company and on those of a German supplier, and its findings are shown.
 - Numbers pass with ERPNext's precision, neither rounded nor extended; what ERPNext can't keep is reported.
 - Every refusal and finding, Haflinger's and the app's, is shown on its document, with the field and row where the mapping knows them.
-- Every e-invoice handed out or received is attached to its document, private and byte for byte, never overwritten, not deletable once the invoice is submitted, and its checksum recorded, so that a change shows.
-- No user gets or creates an e-invoice for a document ERPNext doesn't let them use so.
+- Every e-invoice handed out or received is attached to its document, private and byte for byte, never overwritten, not deletable once the invoice is submitted, and has its checksum recorded, so that a change shows.
+- No user gets or creates an e-invoice for a document that ERPNext doesn't let them use in that way.
 - The app installs and uninstalls like any app, and ERPNext's invoices work after it is removed.
 
 ## Assumptions
 
-- Linking VAT categories to templates covers the companies the app serves; a company whose VAT category depends on the customer rather than the template chooses the template by ERPNext's tax category, as it already does for the rates. A company coming from European e-Invoice keeps the codes it linked to units of measure, tax templates and modes of payment; codes it linked to a tax category, an income account or a payment terms template aren't read, and it links them to the records REQ-001-PRS-F002 and REQ-001-PRS-F003 name.
-- Importing a newer version of a code list into ERPNext leaves its codes unlinked until the operator links them, so until then the mapping keeps reading the links of the older version (Terms, Code list). The app brings a list only to a site without one (REQ-001-PRS-F008), and a newer version is the administrator's choice.
-- The checks of an invoice's content under German VAT law that the official rules leave to XRechnung (§14(4) UStG), such as the time of supply (BT-72, BG-14), come from Haflinger's German VAT check, `check_german_vat`, decided in HAFL-ADR-014 and released in Haflinger 0.3.0, which the app then needs at least. It runs KoSIT's German rules on the XML, of an outgoing invoice as `write_cii` wrote it and of an incoming one beside `validate`, and returns findings as `validate` does. The app decides which invoices it runs on (REQ-001-PRS-F009), as Haflinger doesn't guess whether German law governs an invoice. The values it checks come from the mapping (REQ-002, REQ-003), and what a finding means is REQ-002's for an outgoing invoice and REQ-003's for an incoming one; the time-of-supply rule `BR-DE-TMP-32` is information only and fires on many correct invoices, so holding an invoice back on it is a choice to make knowingly.
-- Frappe's checks of an attachment apply to a kept e-invoice too (REQ-001-PRS-F005): a site that allows only some file types in its System Settings allows XML and PDF, and a site that limits the attachments of a sales or purchase invoice leaves room for its e-invoices; where it doesn't, Frappe refuses to keep the e-invoice, with its own message. Frappe refuses a PDF that holds JavaScript as unsafe; what an intake does with such a received file is REQ-003's.
-- Haflinger hands out no code lists: its official rules carry the allowed codes without their names. The operator picks the codes of REQ-001-PRS-F002 and REQ-001-PRS-F003 by name from the lists the app brings (REQ-001-PRS-F008), and the official rules still check them when Haflinger writes or validates the invoice, so that a code the profile doesn't allow reaches the operator as a finding (REQ-001-PRS-F004), on XRechnung sometimes only as a warning, as KoSIT lowers some code checks.
-- Haflinger's findings carry the rule, the severity, the place in the XML, the text and the business terms they concern, where Haflinger knows them; a finding without terms is shown without a field. The place in the XML isn't turned into a field by the app, as that would be format knowledge, so a finding on a line is shown without its row.
-- A failed submit rolls back the database, so the messages of the last attempt (REQ-001-PRS-F004) are kept in Frappe's cache, one entry per document, which the rollback leaves as it is and Frappe's clearing of its cache keeps. Where the cache server loses them, as when it restarts, they are gone until the next attempt shows them anew; the attempt can always be made again. The messages of an attempt that completed, such as the German VAT check's information on a submitted invoice, are kept for 7 days, as there is no next attempt to replace them.
+- Linking VAT categories to templates covers the companies the app serves; a company whose VAT category depends on the customer rather than the template chooses the template by ERPNext's tax category, as it already does for the rates. A company coming from European e-Invoice keeps the codes it linked to units of measure, tax templates and modes of payment; the app doesn't read codes the company linked to a tax category, an income account or a payment terms template, and the company links those codes instead to the records that REQ-001-PRS-F002 and REQ-001-PRS-F003 name.
+- Importing a newer version of a code list into ERPNext leaves its codes unlinked until the operator links them, so until then the mapping keeps reading the links of the older version (Terms, Code list). The app brings a list only to a site without one (REQ-001-PRS-F008), and importing a newer version is the administrator's choice.
+- The checks of an invoice's content under German VAT law that the official rules leave to XRechnung (§14(4) UStG), such as the time of supply (BT-72, BG-14), come from Haflinger's German VAT check, `check_german_vat`. The check was decided in HAFL-ADR-014 and released in Haflinger 0.3.0. It runs KoSIT's German rules on the XML, for an outgoing invoice as `write_cii` wrote it and for an incoming one beside `validate`, and returns findings as `validate` does. The app decides which invoices the check runs on (REQ-001-PRS-F009), as Haflinger doesn't guess whether German law governs an invoice. The values the check examines come from the mapping (REQ-002, REQ-003). REQ-002 says what a finding means for an outgoing invoice, and REQ-003 for an incoming one. The time-of-supply rule `BR-DE-TMP-32` is information only and fires on many correct invoices, so holding an invoice back on it is a choice to make knowingly.
+- Frappe's checks of an attachment apply to a kept e-invoice too (REQ-001-PRS-F005). A site that allows only some file types in its System Settings allows XML and PDF, and a site that limits the attachments of a sales or purchase invoice leaves room for its e-invoices; where a site doesn't, Frappe refuses to keep the e-invoice, with its own message. Frappe refuses a PDF that holds JavaScript as unsafe; REQ-003 says what an intake does with such a received file.
+- Haflinger hands out no code lists: its official rules carry the allowed codes without their names. The operator picks the codes of REQ-001-PRS-F002 and REQ-001-PRS-F003 by name from the lists the app brings (REQ-001-PRS-F008). The official rules still check these codes when Haflinger writes or validates the invoice, so a code the profile doesn't allow reaches the operator as a finding (REQ-001-PRS-F004); on XRechnung it is sometimes only a warning, as KoSIT lowers the severity of some code checks.
+- Haflinger's findings carry the rule, the severity, the place in the XML, the text and the business terms they concern, where Haflinger knows them; a finding without terms is shown without a field. The app doesn't turn the place in the XML into a field, as that would be format knowledge, so a finding on a line is shown without its row.
+- A failed submit rolls back the database, so the messages of the last attempt (REQ-001-PRS-F004) are kept in Frappe's cache, one entry per document. The rollback leaves these entries as they are, and Frappe's clearing of its cache keeps them. Where the cache server loses them, as when it restarts, the messages are gone until the next attempt shows them anew; the attempt can always be made again. The messages of an attempt that completed, such as the German VAT check's information on a submitted invoice, are kept for 7 days, as there is no next attempt to replace them.
 
 ## Open Questions
 
