@@ -15,8 +15,7 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
     xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
   <cbc:CustomizationID>urn:cen.eu:en16931:2017</cbc:CustomizationID>
   <cbc:ID>{number}</cbc:ID>
-  <cbc:IssueDate>2026-11-02</cbc:IssueDate>
-  <cbc:DueDate>{due_date}</cbc:DueDate>
+  <cbc:IssueDate>{issued}</cbc:IssueDate>{due_date}
   <cbc:InvoiceTypeCode>{type_code}</cbc:InvoiceTypeCode>
   <cbc:DocumentCurrencyCode>{currency}</cbc:DocumentCurrencyCode>{tax_currency}
   <cbc:BuyerReference>Einkauf</cbc:BuyerReference>{period}{corrects}{held}
@@ -50,7 +49,7 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
     <cbc:PaymentMeansCode>{means}</cbc:PaymentMeansCode>
     <cac:PayeeFinancialAccount><cbc:ID>{iban}</cbc:ID></cac:PayeeFinancialAccount>
   </cac:PaymentMeans>
-  <cac:PaymentTerms><cbc:Note>Zahlbar innerhalb von 30 Tagen</cbc:Note></cac:PaymentTerms>{dropped}\
+  <cac:PaymentTerms><cbc:Note>{terms}</cbc:Note></cac:PaymentTerms>{dropped}\
 {charge}
   <cac:TaxTotal>
     <cbc:TaxAmount currencyID="EUR">57.00</cbc:TaxAmount>
@@ -182,7 +181,7 @@ def ubl_invoice(
     buyer_vat: str | None = None,
     iban: str = "DE79000000001234567890",
     payee: str | None = None,
-    due_date: str = "2026-12-02",
+    due_date: str | None = "2026-12-02",
     type_code: str = "380",
     corrects: str | None = None,
     charge: tuple[str, str] | None = None,
@@ -199,6 +198,8 @@ def ubl_invoice(
     charge_rate: str = "19",
     tax_currency: tuple[str, str] | None = None,
     means: str = "58",
+    issued: str = "2026-11-02",
+    terms: str = "Zahlbar innerhalb von 30 Tagen",
 ) -> bytes:
     """The invoice of `seller`, as XML text, numbered `number`, with a delivery period (BG-14)
     where `period`, `prepaid` paid already (BT-113), a second BT-20 that Haflinger drops where
@@ -213,7 +214,8 @@ def ubl_invoice(
     group's category and rate (BT-151, BT-152), a second line as a category, rate and amount,
     with a VAT group of its own, and the charge's rate (BT-103), as given, whatever its totals
     and amounts say; with `tax_currency`, a currency and the VAT in it, the VAT accounting
-    currency (BT-6) and the VAT total in it (BT-111); and its payment means code (BT-81)."""
+    currency (BT-6) and the VAT total in it (BT-111); its payment means code (BT-81); its date
+    (BT-2), and its payment terms (BT-20), in which `\n` is a line feed."""
     payable = Decimal("357.00") - Decimal(prepaid)
     seller_tax = "".join(
         _TAX_SCHEME.format(id=value, scheme=scheme)
@@ -230,7 +232,9 @@ def ubl_invoice(
         buyer_tax=_TAX_SCHEME.format(id=buyer_vat, scheme="VAT") if buyer_vat else "",
         iban=iban,
         payee=_PAYEE.format(name=payee) if payee else "",
-        due_date=due_date,
+        due_date=f"\n  <cbc:DueDate>{due_date}</cbc:DueDate>" if due_date else "",
+        issued=issued,
+        terms=terms.replace("\n", "&#10;"),
         type_code=type_code,
         corrects=_CORRECTS.format(number=corrects) if corrects else "",
         means=means,

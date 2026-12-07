@@ -12,7 +12,7 @@ draft (REQ-001-PRS-NF001).
 
 import html
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import NamedTuple
 
@@ -23,6 +23,7 @@ from haflinger import (
     InvoiceReadError,
     invoice_from_data,
     is_credit_note,
+    read_skonto,
 )
 
 from haflinger_saddle.mapping.decimals import to_stored
@@ -374,3 +375,49 @@ def paid_already(invoice: Invoice) -> tuple[Decimal | None, str | None]:
     paid = prepaid if prepaid is not None and prepaid > 0 else None
     code = invoice.payment_instructions.means_code if invoice.payment_instructions else None
     return paid, code if code in _COLLECTED else None
+
+
+@dataclass(frozen=True)
+class DatedSkonto:
+    """A discount for early payment the payment terms (BT-20) state in XRechnung's form: its
+    percentage, its base amount where stated, its days, and its last day, the invoice date
+    (BT-2) plus the days, or `None` where that gives no date (REQ-003-PRS-F025)."""
+
+    percent: Decimal
+    base_amount: Decimal | None
+    days: int
+    last_day: date | None
+
+
+def skontos(invoice: Invoice) -> list[DatedSkonto]:
+    """Each discount for early payment the payment terms state, in their order."""
+    dated: list[DatedSkonto] = []
+    for skonto in read_skonto(invoice.payment_terms):
+        last_day = None
+        if invoice.issue_date is not None:
+            try:
+                last_day = invoice.issue_date + timedelta(days=skonto.days)
+            except OverflowError:
+                last_day = None
+        dated.append(DatedSkonto(skonto.percent, skonto.base_amount, skonto.days, last_day))
+    return dated
+
+
+def skonto_for_schedule(invoice: Invoice) -> DatedSkonto | None:
+    """The discount that ends first, where each has a last day and applies to the whole amount
+    due (BT-115), and that equals the grand total (BT-112), and none is 0 %: a row of ERPNext's
+    payment schedule can hold it, as a percentage of the grand total (REQ-003-PRS-F025)."""
+    dated = skontos(invoice)
+    totals = invoice.totals
+    if not dated or totals is None or totals.amount_due is None:
+        return None
+    due = totals.amount_due
+    if due != totals.total_with_vat:
+        return None
+    for skonto in dated:
+        if skonto.last_day is None or skonto.base_amount not in (None, due):
+            return None
+    # ERPNext keeps no discount date on a row without a discount.
+    if any(skonto.percent <= 0 for skonto in dated):
+        return None
+    return min(dated, key=lambda skonto: skonto.last_day or date.max)

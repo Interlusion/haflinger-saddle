@@ -25,9 +25,12 @@ from haflinger import (
 
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.purchase_invoice import (
+    DatedSkonto,
     Precisions,
     checked_totals,
     paid_already,
+    skonto_for_schedule,
+    skontos,
     to_draft,
     unknown_accounts,
 )
@@ -396,3 +399,51 @@ def test_an_invoice_collected_names_no_account_to_pay_to() -> None:
         means_code="59", credit_transfers=(CreditTransfer(account_id="DE16000000002345678901"),)
     )
     assert unknown_accounts(invoice(payment_instructions=collected), set()) == []
+
+
+def skonto_invoice(terms: str, **totals: str) -> Invoice:
+    """An invoice dated 2026-11-02 with the payment terms `terms`, its total with VAT and its
+    amount due 357.00 unless `totals` gives them."""
+    amounts = {"total_with_vat": "357.00", "amount_due": "357.00", **totals}
+    stated = Totals(**{key: Decimal(value) for key, value in amounts.items()})  # pyright: ignore[reportArgumentType]
+    return invoice(payment_terms=terms, totals=stated)
+
+
+def test_each_skonto_with_its_last_day() -> None:
+    terms = "#SKONTO#TAGE=14#PROZENT=2.00#\n#SKONTO#TAGE=8#PROZENT=3.00#BASISBETRAG=357.00#"
+    assert skontos(skonto_invoice(terms)) == [
+        DatedSkonto(Decimal("2.00"), None, 14, date(2026, 11, 16)),
+        DatedSkonto(Decimal("3.00"), Decimal("357.00"), 8, date(2026, 11, 10)),
+    ]
+    # The one ending first, which a row of the payment schedule can hold (REQ-003-PRS-F025).
+    assert skonto_for_schedule(skonto_invoice(terms)) == skontos(skonto_invoice(terms))[1]
+    assert skontos(invoice(payment_terms="Zahlbar innerhalb von 30 Tagen")) == []
+
+
+def test_a_skonto_without_a_last_day_is_shown_without_one() -> None:
+    endless = skonto_invoice("#SKONTO#TAGE=999999999#PROZENT=2.00#")
+    assert skontos(endless) == [DatedSkonto(Decimal("2.00"), None, 999999999, None)]
+    assert skonto_for_schedule(endless) is None
+    undated = dataclasses.replace(skonto_invoice("#SKONTO#TAGE=10#PROZENT=2.00#"), issue_date=None)
+    assert skontos(undated)[0].last_day is None
+
+
+@pytest.mark.parametrize(
+    ("terms", "totals"),
+    [
+        ("#SKONTO#TAGE=10#PROZENT=2.00#BASISBETRAG=300.00#", {}),
+        ("#SKONTO#TAGE=10#PROZENT=2.00#", {"prepaid_amount": "100.00", "amount_due": "257.00"}),
+        ("#SKONTO#TAGE=10#PROZENT=2.00#", {"rounding_amount": "0.40", "amount_due": "357.40"}),
+        ("#SKONTO#TAGE=10#PROZENT=2.00#\n#SKONTO#TAGE=999999999#PROZENT=1.00#", {}),
+    ],
+)
+def test_a_skonto_on_less_than_the_grand_total_is_for_the_reviewer(
+    terms: str, totals: dict[str, str]
+) -> None:
+    assert skontos(skonto_invoice(terms, **totals))
+    assert skonto_for_schedule(skonto_invoice(terms, **totals)) is None
+
+
+def test_a_skonto_of_nothing_is_for_no_row() -> None:
+    # ERPNext keeps no discount date on a row without a discount (REQ-003-PRS-F025).
+    assert skonto_for_schedule(skonto_invoice("#SKONTO#TAGE=10#PROZENT=0.00#")) is None

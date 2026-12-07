@@ -25,8 +25,10 @@ import frappe
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import PurchaseInvoice
 from erpnext.stock.get_item_details import get_item_tax_map
 from frappe.email.receive import InboundMail
+from frappe.locale import get_number_format
 from frappe.model.document import Document
-from frappe.utils import fmt_money, now_datetime
+from frappe.utils import fmt_money, formatdate, now_datetime
+from frappe.utils.number_format import NumberFormat
 from frappe.utils.response import as_raw
 from rq.timeouts import JobTimeoutException
 
@@ -1511,6 +1513,15 @@ class DraftTestCase(RecognitionTestCase):
         doc.reload()
         return doc
 
+    def notes(self, doc) -> str:
+        """What the intake's or draft's form shows of its warnings, as it loads."""
+        doc = frappe.get_doc(doc.doctype, doc.name)
+        doc.run_method("onload")
+        return " ".join(doc.get_onload().get("haflinger_notes") or [])
+
+    def seller(self) -> str:
+        return frappe.db.get_value("Supplier", {"supplier_name": SELLER})
+
 
 class TestDraft(DraftTestCase):
     def test_draft(self):
@@ -2089,15 +2100,6 @@ IBAN = "DE79000000001234567890"
 
 
 class TestWarnings(DraftTestCase):
-    def notes(self, doc) -> str:
-        """What the intake's or draft's form shows of its warnings, as it loads."""
-        doc = frappe.get_doc(doc.doctype, doc.name)
-        doc.run_method("onload")
-        return " ".join(doc.get_onload().get("haflinger_notes") or [])
-
-    def seller(self) -> str:
-        return frappe.db.get_value("Supplier", {"supplier_name": SELLER})
-
     def test_iban_warning(self):
         doc = self.intake_of(number=self.unique("R"))
         for shown in (self.notes(doc), self.notes(self.draft(doc))):
@@ -2190,3 +2192,176 @@ class TestWarnings(DraftTestCase):
         verdicts = [row.flag for row in doc.findings if row.list != "Reading"]
         self.assertEqual(verdicts, ["no verdict", "no verdict"])
         self.assertIn(self.counted(doc), self.notes(self.draft(doc)))
+
+
+TEN_DAYS = "#SKONTO#TAGE=10#PROZENT=2.00#"
+
+
+class TestSkonto(DraftTestCase):
+    def skonto(self, doc) -> str:
+        """What the intake's or purchase invoice's form shows of the e-invoice's Skonto."""
+        doc = frappe.get_doc(doc.doctype, doc.name)
+        doc.run_method("onload")
+        return " ".join(doc.get_onload().get("haflinger_skonto") or [])
+
+    def written(self, number: str) -> str:
+        """A number as the forms write the e-invoice's: as stated, with the decimal separator."""
+        return number.replace(".", get_number_format().decimal_separator or ".")
+
+    def shows(self, doc, percent: str, days: int, last_day: str | None) -> None:
+        shown = self.skonto(doc)
+        self.assertIn(f"{self.written(percent)} %", shown)
+        self.assertIn(f"{days} ", shown)
+        if last_day:
+            self.assertIn(formatdate(last_day), shown)
+
+    def warning(self, draft) -> str:
+        """The draft's warning of a Skonto its payment schedule doesn't hold, or ""."""
+        draft = frappe.get_doc(draft.doctype, draft.name)
+        draft.run_method("onload")
+        notes = draft.get_onload().get("haflinger_notes") or []
+        return " ".join(note for note in notes if "BT-20" in note)
+
+    def warns(self, draft, percent: str, last_day: str) -> None:
+        warning = self.warning(draft)
+        self.assertIn("BT-20", warning)
+        self.assertIn(f"{self.written(percent)} %", warning)
+        self.assertIn(formatdate(last_day), warning)
+
+    def supplier_terms(self, percent: int) -> str:
+        """Payment terms for the seller: due in 30 days, `percent` off within 10 days."""
+        term = {
+            "invoice_portion": 100,
+            "due_date_based_on": "Day(s) after invoice date",
+            "credit_days": 30,
+            "discount_type": "Percentage",
+            "discount": percent,
+            "discount_validity_based_on": "Day(s) after invoice date",
+            "discount_validity": 10,
+        }
+        name = frappe.get_doc(
+            {"doctype": "Payment Term", "payment_term_name": self.unique("Skonto"), **term}
+        ).insert()
+        template = frappe.get_doc(
+            {
+                "doctype": "Payment Terms Template",
+                "template_name": self.unique("Skonto"),
+                "terms": [{"payment_term": name.name, **term}],
+            }
+        ).insert()
+        frappe.db.set_value("Supplier", self.seller(), "payment_terms", template.name)
+        return template.name
+
+    def test_skonto(self):
+        for terms in (TEN_DAYS, "#SKONTO#TAGE=10#PROZENT=2.00#BASISBETRAG=357.00#"):
+            doc = self.intake_of(number=self.unique("R"), terms=terms)
+            draft = self.draft(doc)
+            for shown in (doc, draft):
+                self.shows(shown, "2.00", 10, "2026-11-12")
+            self.assertEqual([row.discount for row in draft.payment_schedule], [0])
+            self.warns(draft, "2.00", "2026-11-12")
+            self.assertNotIn("move", self.warning(draft))
+            row = draft.payment_schedule[0]
+            row.discount_type, row.discount, row.discount_date = "Percentage", 2, "2026-11-12"
+            draft.save()
+            self.assertEqual(self.warning(draft), "")
+        draft.submit()
+        self.shows(draft, "2.00", 10, "2026-11-12")
+        draft.cancel()
+        amended = frappe.copy_doc(draft)
+        amended.docstatus = 0
+        amended.amended_from = draft.name
+        amended.insert()
+        self.shows(amended, "2.00", 10, "2026-11-12")
+        self.assertEqual(self.warning(amended), "")
+        amended.payment_schedule[0].discount = 0
+        amended.save()
+        self.warns(amended, "2.00", "2026-11-12")
+
+    def test_the_schedule_made_anew_from_the_supplier_terms(self):
+        for percent in (2, 3):
+            template = self.supplier_terms(percent)
+            draft = self.draft(self.intake_of(number=self.unique("R"), terms=TEN_DAYS))
+            # As ERPNext's form does on a change of the posting date.
+            draft.payment_terms_template = template
+            draft.payment_schedule = []
+            draft.save()
+            self.assertEqual([row.discount for row in draft.payment_schedule], [percent])
+            if percent == 2:
+                self.assertEqual(self.warning(draft), "")
+            else:
+                self.warns(draft, "2.00", "2026-11-12")
+
+    def test_a_skonto_after_the_due_date_says_to_move_it(self):
+        today = frappe.utils.getdate()
+        issued = today.isoformat()
+        doc = self.intake_of(number=self.unique("R"), terms=TEN_DAYS, issued=issued, due_date=None)
+        draft = self.draft(doc)
+        last_day = frappe.utils.add_days(today, 10)
+        self.warns(draft, "2.00", last_day)
+        self.assertIn("move", self.warning(draft))
+
+    def test_of_two_the_one_ending_first(self):
+        terms = "#SKONTO#TAGE=8#PROZENT=3.00#\n#SKONTO#TAGE=14#PROZENT=2.00#"
+        draft = self.draft(self.intake_of(number=self.unique("R"), terms=terms))
+        self.shows(draft, "3.00", 8, "2026-11-10")
+        self.shows(draft, "2.00", 14, "2026-11-16")
+        self.warns(draft, "3.00", "2026-11-10")
+        self.assertNotIn(formatdate("2026-11-16"), self.warning(draft))
+
+    def test_a_skonto_the_schedule_cant_hold_shows_without_a_warning(self):
+        cases = (
+            ({"terms": "#SKONTO#TAGE=10#PROZENT=2.00#BASISBETRAG=300.00#"}, "2026-11-12"),
+            ({"terms": TEN_DAYS, "prepaid": "100.00"}, "2026-11-12"),
+            ({"terms": TEN_DAYS, "type_code": "381"}, "2026-11-12"),
+            ({"terms": "#SKONTO#TAGE=999999999#PROZENT=2.00#"}, None),
+        )
+        for invoice, last_day in cases:
+            with self.subTest(**invoice):
+                draft = self.draft(self.intake_of(number=self.unique("R"), **invoice))
+                self.shows(draft, "2.00", 999999999 if last_day is None else 10, last_day)
+                if last_day is None:
+                    self.assertNotIn(formatdate("2026-11-02")[-4:], self.skonto(draft))
+                self.assertEqual(self.warning(draft), "")
+        draft = self.draft(self.intake_of(number=self.unique("R"), terms=TEN_DAYS))
+        draft.is_paid = 1
+        draft.cash_bank_account = frappe.db.get_value(
+            "Account", {"company": draft.company, "account_type": "Cash", "is_group": 0}
+        )
+        draft.save()
+        self.shows(draft, "2.00", 10, "2026-11-12")
+        self.assertEqual(self.warning(draft), "")
+
+    def test_without_a_skonto_none_shows(self):
+        self.supplier_terms(2)
+        doc = self.intake_of(number=self.unique("R"))
+        draft = self.draft(doc)
+        self.assertEqual(draft.payment_schedule[0].discount, 2)
+        for shown in (doc, draft):
+            self.assertEqual(self.skonto(shown), "")
+            self.assertNotIn("couldn't be worked out", self.notes(shown))
+        self.assertEqual(self.warning(draft), "")
+
+    def test_a_skonto_is_shown_as_stated(self):
+        long = "1234567890123456789012345678901.50"
+        terms = f"#SKONTO#TAGE=10#PROZENT=2.50#\n#SKONTO#TAGE=10#PROZENT={long}#BASISBETRAG={long}#"
+        doc = self.intake_of(number=self.unique("R"), terms=terms)
+        shown = self.skonto(doc)
+        self.assertIn(f"{self.written(long)} %", shown)
+        self.assertIn(f"{self.written(long)} EUR", shown)
+        self.assertIn(IBAN, self.notes(doc))
+        whole = NumberFormat.from_string("#.###")
+        with patch.object(intake, "get_number_format", return_value=whole):
+            self.assertIn("2.50 %", self.skonto(doc))
+
+    def test_a_skonto_that_cant_be_worked_out_leaves_the_payment_warnings(self):
+        doc = self.intake_of(number=self.unique("R"), terms=TEN_DAYS)
+        draft = self.draft(doc)
+        with patch.object(purchase_invoice, "skontos", side_effect=RuntimeError("Example")):
+            for shown in (doc, draft):
+                notes = self.notes(shown)
+                self.assertIn(IBAN, notes)
+                self.assertIn("Example", notes)
+            draft = frappe.get_doc(PURCHASE_INVOICE, draft.name)
+            draft.run_method("onload")
+            self.assertEqual(draft.get_onload().get("haflinger_unknown_accounts"), [IBAN])
