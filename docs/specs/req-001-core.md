@@ -185,11 +185,11 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 #### REQ-001-PRS-F007: The kept e-invoice's checksum
 
-**Description**: The app SHALL record the SHA-256 of each kept e-invoice (REQ-001-PRS-F005) on its document when it is kept, in a field no user can edit in the form, and SHALL report on the document a kept e-invoice whose bytes no longer match it when the app hands the e-invoice out.
+**Description**: The app SHALL record the SHA-256 of each kept e-invoice (REQ-001-PRS-F005) on its document when it is kept, in a field no user can edit, in the form or through Frappe's API, and SHALL report on the document a kept e-invoice whose bytes no longer match it when the app hands the e-invoice out.
 
 **Related URS**: REQ-001-URS-F004 | **Rationale**: "Protect Attached Files" (REQ-001-PRS-F006) stops a deletion through Frappe, not a System Manager changing the file record or the file on disk; the checksum makes such a change visible.
 
-**Definition of Done**: tests find the SHA-256 of the bytes handed out, and of the bytes received, recorded on the document, and the field read-only in the form for a System Manager; a test that changes the kept file on disk and downloads it gets the report on the document (tests in a bench).
+**Definition of Done**: tests find the SHA-256 of the bytes handed out, and of the bytes received, recorded on the document, and the field read-only in the form for a System Manager; a save that changes or drops a row of it is refused; a test that changes the kept file on disk and downloads it gets the report on the document (tests in a bench).
 
 #### REQ-001-PRS-F008: The code lists fetched at install
 
