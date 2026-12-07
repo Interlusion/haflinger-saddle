@@ -23,6 +23,10 @@ The app needs nothing else to host ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.
 
 The ZUGFeRD PDF of an outgoing invoice needs Ghostscript on the system, as the package `ghostscript` on Debian and Ubuntu. Without it, the invoice keeps its XML as the e-invoice, and shows why there is no ZUGFeRD PDF (REQ-002-PRS-F005).
 
+## Taxes of purchase invoice drafts
+
+ERPNext's German setup keeps its purchase taxes templates at 0 % and names seven accounts in each item tax template, all at its rate, such as `19% - EX`. With "Automatically add Taxes and Charges from Item Tax Template" on in the Accounts Settings, as it is unless set, ERPNext adds a tax row for each of them to an invoice, and charges 133 % on a line at 19 %: in the form, and in the drafts the app makes, which then say so (REQ-003-PRS-F020). With that setup, switch the setting off. A setup with a purchase taxes template per rate, whose item tax templates name only the account of another rate, needs it on.
+
 ## Receiving e-invoices by e-mail
 
 Each e-mail that arrives in the mailbox becomes an intake, with one intake for each e-invoice it holds (REQ-003-PRS-F004). The app has no mail code of its own: an ERPNext e-mail account fetches the e-mails and creates the intake.
