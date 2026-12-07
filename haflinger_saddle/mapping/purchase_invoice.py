@@ -11,6 +11,7 @@ draft (REQ-001-PRS-NF001).
 """
 
 import html
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -39,6 +40,8 @@ _COLLECTED = ("49", "59", "48", "54", "55")
 # The longest text ERPNext's Data fields keep, as the supplier invoice number, a line's item name
 # and the supplier's part number.
 _DATA = 140
+# A `<` that starts a tag, as a browser reads it (REQ-003-PRS-NF004).
+_TAG = re.compile(r"<(?=[A-Za-z/!?])")
 
 
 class Precisions(NamedTuple):
@@ -110,9 +113,11 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
         raise MappingError("The e-invoice states no currency", term="BT-5", field="Currency")
     if not invoice.lines:
         raise MappingError("The e-invoice has no lines", term="BG-25", field="Items")
-    if invoice.number is not None and len(invoice.number) > _DATA:
+    bill_no = no_tags(invoice.number) if invoice.number is not None else None
+    if bill_no is not None and len(bill_no) > _DATA:
         raise MappingError(
-            f"The invoice number is longer than {_DATA} characters",
+            f"The invoice number is longer than the {_DATA} characters ERPNext keeps, with each "
+            "`<` that starts a tag written as `&lt;`",
             term="BT-1",
             field="Supplier Invoice No",
         )
@@ -153,12 +158,12 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
         invoice.vat_breakdown, key=lambda group: abs(group.taxable_amount or 0), default=None
     )
     return Draft(
-        bill_no=invoice.number,
+        bill_no=bill_no,
         bill_date=invoice.issue_date,
         due_date=invoice.due_date,
         currency=invoice.currency_code,
         is_return=is_return,
-        remarks=f"Corrects {', '.join(corrected)}" if is_return and corrected else None,
+        remarks=no_tags(f"Corrects {', '.join(corrected)}") if is_return and corrected else None,
         lines=tuple(lines),
         discount_amount=_discount(invoice, precisions, sign),
         reports=tuple(reports),
@@ -183,7 +188,20 @@ def _signed(value: Decimal, sign: Decimal) -> Decimal:
 
 
 def _cut(text: str) -> str:
+    return as_data(text)
+
+
+def as_data(text: str) -> str:
+    """Text from the e-invoice as an ERPNext Data field holds it: without tags, cut to its
+    `_DATA` characters."""
+    text = no_tags(text)
     return text if len(text) <= _DATA else text[: _DATA - 1] + "…"
+
+
+def no_tags(text: str) -> str:
+    """Text from an e-invoice as ERPNext stores it: each `<` that a browser reads as the start of
+    a tag, before a letter, `/`, `!` or `?`, written as `&lt;` (REQ-003-PRS-NF004)."""
+    return _TAG.sub("&lt;", text)
 
 
 def _html(text: str) -> str:
