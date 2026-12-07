@@ -13,7 +13,8 @@ required_apps = ["frappe/erpnext"]
 after_install = "haflinger_saddle.install.after_install"
 after_migrate = "haflinger_saddle.install.after_migrate"
 
-# A new invoice starts without kept e-invoices (REQ-001-PRS-F007); a sales invoice gets its
+# A new invoice starts without kept e-invoices, and a save changes or drops none of their rows
+# (REQ-001-PRS-F007); a sales invoice gets its
 # profile, buyer reference and delivery date (REQ-002-PRS-F001, REQ-002-PRS-F008,
 # REQ-002-PRS-F009), and at submit its e-invoice, made before the submit writes anything and
 # kept once it has (REQ-002-PRS-F003); an amendment drops the kept e-invoices Frappe copies from
@@ -22,18 +23,29 @@ after_migrate = "haflinger_saddle.install.after_migrate"
 # its kept e-invoice's bytes takes its name (REQ-002-PRS-F015). An e-mail an e-mail account
 # received for an intake has its reading queued (REQ-003-PRS-F004); a purchase invoice draft
 # deleted returns its intake to Waiting (REQ-003-PRS-F002), and its form shows where its totals
-# differ from the e-invoice's (REQ-003-PRS-F021).
+# differ from the e-invoice's (REQ-003-PRS-F021); a purchase invoice made from an intake keeps
+# what it amends (REQ-003-PRS-NF002) and who ticked "Findings checked", is submitted only with
+# the tick where a finding blocks and with its kept e-invoice, which an amendment keeps anew
+# (REQ-003-PRS-F022, REQ-003-PRS-F023), and at submit teaches its items the supplier's part
+# numbers (REQ-003-PRS-F018).
 doc_events = {
     "Sales Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
         "on_update": "haflinger_saddle.kept.drop_copies",
-        "validate": "haflinger_saddle.invoice_fields.validate",
+        "validate": [
+            "haflinger_saddle.kept.unchanged_rows",
+            "haflinger_saddle.invoice_fields.validate",
+        ],
         "before_submit": "haflinger_saddle.submit.before_submit",
         "on_submit": "haflinger_saddle.submit.on_submit",
     },
     "Purchase Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
-        "validate": "haflinger_saddle.intake.record_findings_checked",
+        "validate": [
+            "haflinger_saddle.kept.unchanged_rows",
+            "haflinger_saddle.intake.amends_the_same",
+            "haflinger_saddle.intake.record_findings_checked",
+        ],
         # The copies dropped first, then the intake's e-invoice kept anew (REQ-003-PRS-F023).
         "on_update": [
             "haflinger_saddle.kept.drop_copies",
