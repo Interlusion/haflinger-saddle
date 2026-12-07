@@ -4,6 +4,8 @@ PDF that holds no e-invoice."""
 
 import base64
 import io
+import struct
+import zlib
 from decimal import Decimal
 from xml.sax.saxutils import quoteattr
 
@@ -301,6 +303,20 @@ def ubl_invoice(
     if tax_currency:
         text = text.replace('currencyID="@TAX@"', f'currencyID="{tax_currency[0]}"')
     return text.encode()
+
+
+def plain_png() -> bytes:
+    """A PNG of one white pixel."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)
+    pixels = zlib.compress(b"\0\xff")
+    return (
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", pixels) + chunk(b"IEND", b"")
+    )
 
 
 def plain_pdf(

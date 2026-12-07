@@ -20,6 +20,7 @@ from datetime import timedelta
 from email.message import EmailMessage
 from email.utils import format_datetime
 from unittest.mock import patch
+from xml.sax.saxutils import escape
 
 import frappe
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import PurchaseInvoice
@@ -36,7 +37,7 @@ from rq.timeouts import JobTimeoutException
 from haflinger_saddle import codes, intake, kept, reading
 from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.errors import MappingError
-from haflinger_saddle.tests.received_files import plain_pdf, ubl_invoice
+from haflinger_saddle.tests.received_files import plain_pdf, plain_png, ubl_invoice
 from haflinger_saddle.tests.test_codes import (
     ITEM_TAX,
     PURCHASE,
@@ -325,6 +326,26 @@ class TestFindings(IntakeTestCase):
         self.assertEqual(self.findings(doc, "German VAT check"), [])
         self.assertEqual(doc.status, "Waiting")
 
+    def test_a_list_shows_500_findings_and_counts_the_rest(self):
+        findings = [
+            {"list": "Official rules", "flag": flag, "rule": f"R-{n}", "text": "Example"}
+            for n, flag in enumerate(["warning"] * 499 + ["error"] * 100)
+        ]
+        findings.append({"list": "German VAT check", "flag": "warning", "rule": "DE-1"})
+        read = reading.Read({"number": "R-1"}, tuple(findings))
+        with patch.object(reading, "read_file", return_value=read):
+            doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        self.assertEqual(len(doc.findings), 502)
+        self.assertEqual(doc.findings[499].rule, "R-499")
+        # The row that counts the rest follows its own list.
+        further = doc.findings[500]
+        self.assertEqual(
+            (further.list, further.flag, further.text),
+            ("Official rules", "error", "99 further findings"),
+        )
+        self.assertEqual(doc.findings[501].list, "German VAT check")
+        self.assertIn("600 findings (100 blocking)", intake._findings_note(doc.name)[0])
+
     def test_rules_without_a_verdict_say_so(self):
         with patch.object(reading, "CHECK_TIME_LIMIT", 0.001):
             doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
@@ -534,8 +555,8 @@ class TestFiles(IntakeTestCase):
         doc = self.read(self.received(("rechnung.xml", invoice), ("scan.pdf", pdf)))
         self.assertEqual(doc.status, "Waiting")
         held = self.held(doc)
-        self.assertEqual(list(held), ["evil_script_.html", "lieferschein.pdf"])
-        for name, content in (("evil_script_.html", HTML), ("lieferschein.pdf", pdf)):
+        self.assertEqual(list(held), ["evil_script_.html.bin", "lieferschein.pdf"])
+        for name, content in (("evil_script_.html.bin", HTML), ("lieferschein.pdf", pdf)):
             file = frappe.get_doc("File", held[name][0])
             self.assertEqual(held[name][1], "kept")
             self.assertEqual(
@@ -544,12 +565,83 @@ class TestFiles(IntakeTestCase):
             )
             self.assertEqual(file.get_content(encodings=()), content)
         received = {row.file_name: row.file for row in doc.files}
-        for file, content in ((received["scan.pdf"], pdf), (held["evil_script_.html"][0], HTML)):
+        for file, content in (
+            (received["scan.pdf"], pdf),
+            (held["evil_script_.html.bin"][0], HTML),
+        ):
             response = self.download(doc, file)
             self.assertEqual(response.mimetype, "application/octet-stream")
             self.assertTrue(response.headers["Content-Disposition"].startswith("attachment;"))
             self.assertEqual(response.data, content)
-        self.assertIn("filename=evil_script_.html", response.headers["Content-Disposition"])
+        self.assertIn("filename=evil_script_.html.bin", response.headers["Content-Disposition"])
+
+    def test_a_file_frappe_would_show_as_a_page_is_stored_with_bin_added(self):
+        held = (
+            ("Scan.PNG", "image/png", plain_png()),
+            ("bericht.atom", "application/atom+xml", b"<feed/>"),
+        )
+        doc = self.read(self.received(("invoice.rdf", ubl_invoice(held=held))))
+        self.assertEqual(doc.status, "Waiting")
+        self.assertEqual(list(self.held(doc)), ["Scan.PNG", "bericht.atom.bin"])
+        (row,) = doc.files
+        self.assertEqual(row.file_name, "invoice.rdf")
+        stored = frappe.get_doc("File", row.file)
+        self.assertEqual(stored.file_name, "invoice.rdf.bin")
+        self.assertTrue(stored.file_url.endswith(".bin"), stored.file_url)
+        held_file = self.held(doc)["bericht.atom.bin"][0]
+        self.assertTrue(
+            frappe.db.get_value("File", held_file, "file_url").endswith(".bin"), held_file
+        )
+
+    def test_a_file_frappe_holds_already_is_stored_as_one_of_its_own(self):
+        # As Frappe stores an e-mail's attachment with the e-mail, under the name sent.
+        invoice = ubl_invoice(held=(("bericht.atom", "application/atom+xml", b"<feed/>"),))
+        for name, content in (("invoice.rdf", invoice), ("bericht.atom", b"<feed/>")):
+            frappe.get_doc(
+                {"doctype": "File", "file_name": name, "is_private": 1, "content": content}
+            ).insert()
+        doc = self.read(self.received(("invoice.rdf", invoice)))
+        for file in (doc.files[0].file, doc.held_files[0].file):
+            stored = frappe.get_doc("File", file)
+            self.assertTrue(stored.file_url.endswith(".bin"), stored.file_url)
+
+    def test_a_long_name_with_bin_added_is_cut_to_fit(self):
+        name = "r" * 138 + ".xml_"
+        doc = self.read(self.received((name, ubl_invoice())))
+        self.assertEqual(doc.status, "Waiting")
+        stored = frappe.db.get_value("File", doc.files[0].file, "file_name")
+        self.assertTrue(stored.endswith(".bin") and len(stored) <= 134, stored)
+
+    def test_at_most_100_held_files_are_kept(self):
+        held = tuple((f"anlage-{n}.csv", "text/csv", f"{n}".encode()) for n in range(101))
+        doc = self.read(self.received(("rechnung.xml", ubl_invoice(held=held))))
+        self.assertEqual(doc.status, "Waiting")
+        rows = list(self.held(doc).items())
+        self.assertEqual(len(rows), 101)
+        self.assertTrue(all(result == "kept" for _, (_, result) in rows[:100]))
+        self.assertEqual(rows[100], ("Further files: 1", (None, "not kept: more than 100 files")))
+
+    def test_no_held_file_is_kept_once_the_jobs_time_is_up(self):
+        # The job's clock runs on by its time limit while the file is read.
+        clock = [0.0]
+        read_file = reading.read_file
+
+        def read_and_time_up(*args, **kwargs):
+            read = read_file(*args, **kwargs)
+            clock[0] += intake.JOB_TIME_LIMIT
+            return read
+
+        held = (("a.csv", "text/csv", b"a"), ("b.csv", "text/csv", b"b"))
+        doc = self.received(("rechnung.xml", ubl_invoice(held=held)))
+        with (
+            patch.object(intake.time, "monotonic", side_effect=lambda: clock[0]),
+            patch.object(reading, "read_file", side_effect=read_and_time_up),
+        ):
+            doc = self.read(doc)
+        self.assertEqual(doc.status, "Waiting")
+        self.assertEqual(
+            self.held(doc), {"Further files: 2": (None, "not kept: the reading's time is up")}
+        )
 
     def test_the_intake_links_its_files_for_download(self):
         invoice = ubl_invoice(held=((EVIL, "text/html", HTML),))
@@ -1040,6 +1132,19 @@ class TestSupplier(RecognitionTestCase):
         )
         self.assertEqual(doc.supplier, name)
 
+    def test_a_tax_number_recognizes_the_supplier_created_with_it(self):
+        number = f"12<A/{frappe.generate_hash(length=5)}"
+        seller = self.unique("Example Werkstatt")
+        name = self.supplier(seller, purchase_invoice.no_tags(number))
+        for found_by in ("tax number", "name"):
+            with self.subTest(found_by):
+                doc = self.intake_of(
+                    seller=seller if found_by == "name" else self.unique("Anders"),
+                    seller_vat=None,
+                    seller_tax_number=escape(number),
+                )
+                self.assertEqual(doc.supplier, name, doc.supplier_reason)
+
     def test_a_name_recognizes_its_supplier_and_its_vat_identifier_is_offered(self):
         seller = self.unique("Example Werkstatt")
         name = self.supplier(seller)
@@ -1184,6 +1289,38 @@ class TestSupplierFromIntake(RecognitionTestCase):
         intake.create_supplier(doc.name)
         doc.reload()
         self.assertIn("QZ", doc.warnings)
+
+    def test_a_supplier_is_created_with_its_name_as_text(self):
+        seller = f'"<svg onload=alert(1)>" {self.unique("Example")}'
+        doc = self.intake_of(seller=escape(seller), seller_vat=None)
+        name = intake.create_supplier(doc.name)
+        as_text = seller.replace("<svg", "&lt;svg")
+        self.assertEqual(frappe.db.get_value("Supplier", name, "supplier_name"), as_text)
+        self.assertNotIn("<", name + as_text.replace(">", ""))
+        (address,) = frappe.get_all(
+            "Address",
+            filters=[["Dynamic Link", "link_name", "=", name]],
+            fields=["name", "address_title", "city"],
+        )
+        self.assertNotIn(">", address.name + address.address_title)
+        self.assertEqual(address.city, "Berlin")
+
+    def test_a_long_supplier_name_with_markup_is_cut_to_fit(self):
+        seller = self.unique("Example <b>") + "e" * 130
+        doc = self.intake_of(seller=escape(seller[:140]), seller_vat=None)
+        name = intake.create_supplier(doc.name)
+        supplier_name = frappe.db.get_value("Supplier", name, "supplier_name")
+        self.assertTrue(supplier_name.startswith("Example &lt;b>"), supplier_name)
+        self.assertLessEqual(len(supplier_name), 140)
+
+    def test_a_supplier_named_by_naming_series_keeps_it(self):
+        # As Buying Settings set it; the defaults are cached, which outlasts the rollback.
+        frappe.db.set_default("supp_master_name", "Naming Series")
+        self.addCleanup(frappe.clear_cache)
+        seller = self.unique("Example > Werkstatt")
+        doc = self.intake_of(seller=escape(seller), seller_vat=None)
+        name = intake.create_supplier(doc.name)
+        self.assertNotIn("Werkstatt", name)
 
     def test_a_supplier_is_created_only_for_an_intake_waiting_for_one(self):
         doc = self.intake_of()
@@ -1484,6 +1621,15 @@ class TestKnownNumber(RecognitionTestCase):
             intake.read_again(doc.name)
         self.assertEqual(self.read(doc).reason, NO_DRAFT_YET)
 
+    def test_a_purchase_invoice_saved_with_markup_in_its_number_makes_it_known(self):
+        # As a draft made before the app wrote `&lt;` for a tag's start (REQ-003-PRS-NF004).
+        number = self.unique("R<B")
+        supplier = frappe.db.get_value("Supplier", {"supplier_name": SELLER})
+        invoice = self.purchase_invoice(supplier, number)
+        self.assertEqual(invoice.bill_no, number)
+        doc = self.intake_of(number=escape(number))
+        self.assertEqual((doc.earlier_doctype, doc.earlier), ("Purchase Invoice", invoice.name))
+
     def test_a_number_is_known_once_the_operator_chooses_the_supplier(self):
         number, seller = self.unique("R"), self.unique("Anders")
         supplier = self.supplier(self.unique("Example Werkstatt"))
@@ -1549,6 +1695,32 @@ class TestDraft(DraftTestCase):
         (kept,) = draft.haflinger_kept_e_invoices
         self.assertEqual(frappe.get_doc("File", kept.file).get_content(encodings=()), xml)
         self.assertIn(draft.name, intake.draft_html(doc))
+
+    def test_text_as_text(self):
+        number = '"<img src=x onerror=alert(1)>"'
+        xml = ubl_invoice(number=escape(number)).replace(
+            b"<cbc:Name>Sattelpflege</cbc:Name>",
+            b"<cbc:Name>Kabel &lt;b&gt;rot&lt;/b&gt;</cbc:Name>",
+        )
+        draft = self.draft(self.intake_of_bytes(xml))
+        self.assertEqual(draft.bill_no, '"&lt;img src=x onerror=alert(1)>"')
+        self.assertEqual(draft.items[0].item_name, "Kabel &lt;b>rot&lt;/b>")
+
+    def test_an_e_invoice_received_under_a_name_frappe_would_show_is_kept_with_bin_added(self):
+        xml = ubl_invoice(number=self.unique("R"))
+        draft = self.draft(self.read(self.received(("invoice.rdf", xml))))
+        (row,) = draft.haflinger_kept_e_invoices
+        file = frappe.get_doc("File", row.file)
+        # Frappe adds to the name of a copy of a file before its extension.
+        self.assertTrue(file.file_name.endswith(".bin"), file.file_name)
+        self.assertEqual(file.get_content(encodings=()), xml)
+
+    def test_a_less_than_sign_that_starts_no_tag_stays(self):
+        xml = ubl_invoice(number=self.unique("R")).replace(
+            b"<cbc:Name>Sattelpflege</cbc:Name>", b"<cbc:Name>Kabel &lt; 2 m</cbc:Name>"
+        )
+        draft = self.draft(self.intake_of_bytes(xml))
+        self.assertEqual(draft.items[0].item_name, "Kabel < 2 m")
 
     def test_a_due_date_erpnext_refuses_gives_erpnexts_with_a_warning(self):
         doc = self.intake_of(number=self.unique("R"), due_date="2020-01-31")
@@ -1784,6 +1956,16 @@ class TestItems(DraftTestCase):
             supplier_items=[{"supplier": self.seller(), "supplier_part_no": part_no}],
         )
         doc = self.intake_of(number=self.unique("R"), part_no=part_no)
+        self.assertEqual(self.draft(doc).items[0].item_code, code)
+
+    def test_a_part_number_saved_with_markup_recognizes_its_item(self):
+        # As learnt before the app wrote `&lt;` for a tag's start (REQ-003-PRS-NF004).
+        part_no = self.unique("SP<B")
+        code = self.an_item(
+            "Example Sattelpflege",
+            supplier_items=[{"supplier": self.seller(), "supplier_part_no": part_no}],
+        )
+        doc = self.intake_of(number=self.unique("R"), part_no=escape(part_no))
         self.assertEqual(self.draft(doc).items[0].item_code, code)
 
     def test_the_buyers_item_identifier_recognizes_its_item(self):

@@ -119,6 +119,36 @@ _EMAIL = ("communication", "email_sender", "email_subject", "email_date")
 # again: replaced by `_` in the name the file is stored under; the intake shows the name as sent.
 _MANGLED = re.compile(r"[<>/\\]")
 _PDF = ".pdf"
+# What Frappe refuses in a record's name.
+_UNNAMEABLE = re.compile(r"[<>]")
+# An address's title, which its name holds with its type, and a number where the name is taken.
+_ADDRESS_TITLE = 120
+# The extensions of received, held and kept files that Frappe's own links send as downloads or
+# show as a PDF, an image or text; any other name gets `.bin` added (REQ-003-PRS-F009).
+_BIN = ".bin"
+# A File's name holds 140 characters, of which Frappe takes 6 where the name is taken.
+_FILE_NAME = 134
+_SAFE_EXTENSIONS = frozenset(
+    {
+        ".pdf",
+        ".xml",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".csv",
+        ".txt",
+        ".xlsx",
+        ".ods",
+        ".docx",
+        ".odt",
+        _BIN,
+    }
+)
+# The most held files kept, and findings listed per list (REQ-003-PRS-F009, REQ-003-PRS-F006).
+_HELD_FILES = 100
+_FINDINGS = 500
+# Flags, the most severe first; the row counting the findings not listed takes the first.
+_SEVERITY = ("fatal", "error", "no verdict", "warning", "information")
 
 
 @frappe.whitelist(methods=["POST"])
@@ -154,24 +184,33 @@ def _add_file(doc: Document, file_name: str, content: bytes) -> None:
     # Frappe takes a File without content for one stored already under its name.
     if not content:
         frappe.throw(_("{0} is empty.").format(escape_html(file_name)))
-    file = frappe.get_doc(
-        {
-            "doctype": "File",
-            "file_name": _MANGLED.sub("_", file_name),
-            "attached_to_doctype": DOCTYPE,
-            "attached_to_name": doc.name,
-            "is_private": 1,
-            "content": content,
-        }
-    ).insert(ignore_permissions=True)
-    _disown(file)
+    file = _own_file_of(doc, safe_name(_MANGLED.sub("_", file_name)), content)
     doc.append("files", {"file": file.name, "file_name": _shown(file_name)})
 
 
-def _disown(file: Document) -> None:
-    """The intake's file belongs to no user who made it: Frappe lets a file's owner download it,
-    whatever the intake allows (REQ-003-PRS-NF001)."""
-    file.db_set("owner", "Administrator", update_modified=False)
+def safe_name(name: str) -> str:
+    """The name a received, held or kept file is stored under: as given where its extension is
+    one Frappe's links send as a download or show harmlessly, else with `.bin` added
+    (REQ-003-PRS-F009); cut, before its extension, so that Frappe can add to a name taken."""
+    if os.path.splitext(name)[1].lower() not in _SAFE_EXTENSIONS:
+        name += _BIN
+    if len(name) > _FILE_NAME:
+        stem, extension = os.path.splitext(name)
+        name = stem[: _FILE_NAME - len(extension)] + extension
+    return name
+
+
+def _own_file_of(doc: Document, file_name: str, content: bytes) -> Document:
+    """A private file of the intake, under its own name even where Frappe holds the bytes
+    already, as with an e-mail's attachment (REQ-003-PRS-F009); and owned by no user who made it,
+    as Frappe lets a file's owner download it, whatever the intake allows (REQ-003-PRS-NF001)."""
+    values: dict[str, object] = {
+        "file_name": file_name,
+        "attached_to_doctype": DOCTYPE,
+        "attached_to_name": doc.name,
+        "is_private": 1,
+    }
+    return kept.write_own(values, content, ignore_permissions=True)
 
 
 def received_email(email: Document, method: str | None = None) -> None:
@@ -478,12 +517,12 @@ def _read(doc: Document, kept: list[Document]) -> None:
     held = _clear(doc)
     if found:
         first, *others = _e_invoices(found)
-        _settle(doc, first, kept)
+        _settle(doc, first, kept, job_deadline)
         if others:
             # Saved first, so that the e-mail's further intakes are checked against it
             # (REQ-003-PRS-F013, REQ-003-PRS-F014).
             _save(doc, ignore_permissions=True)
-        split_off = [_split_off(doc, e_invoice, kept) for e_invoice in others]
+        split_off = [_split_off(doc, e_invoice, kept, job_deadline) for e_invoice in others]
     elif failure is not None:
         doc.status, doc.reason = "Failed", _cut(failure, _TEXT)
     else:
@@ -523,6 +562,7 @@ def _settle(
     doc: Document,
     e_invoice: list[_Found],
     kept: list[Document],
+    deadline: float,
 ) -> None:
     """What was read of one e-invoice stored on its intake, from its XML file where it came
     with a PDF; Waiting, "PDF and XML differ", where the XML the PDF holds isn't that XML file
@@ -537,7 +577,7 @@ def _settle(
         order_by="creation asc",
     )
     # A duplicate keeps no second copy of the files its e-invoice holds.
-    _store(doc, read_file, kept, keep_held=not earlier)
+    _store(doc, read_file, kept, deadline, keep_held=not earlier)
     doc.e_invoice_sha256 = sha256
     doc.differ = len({item[1].xml_sha256 for item in e_invoice}) > 1
     # A company or supplier the intake has, as one the operator chose, is kept.
@@ -596,8 +636,10 @@ def _known_number(doc: Document) -> tuple[str, str] | None:
         fields=["name", "bill_no"],
         order_by="creation asc",
     )
+    # As the draft's bill number holds it, or one made before (REQ-003-PRS-NF004).
+    numbers = {str(number), purchase_invoice.as_data(str(number))} if number else set()
     for row in invoices:
-        if number and row.bill_no == number:
+        if row.bill_no in numbers:
             return "Purchase Invoice", row.name
     return None
 
@@ -657,7 +699,7 @@ def record_tax_id(intake: str) -> None:
     if value is None:
         frappe.throw(_("There is no tax ID to record for the intake's supplier."))
     supplier = frappe.get_doc("Supplier", doc.supplier)
-    supplier.tax_id = value
+    supplier.tax_id = purchase_invoice.as_data(value)
     supplier.save()
 
 
@@ -672,7 +714,11 @@ def create_supplier(intake: str) -> str:
     seller = _seller(doc)
     if doc.status != "Waiting" or doc.supplier or not seller.get("name"):
         frappe.throw(_("The intake isn't waiting for a supplier the e-invoice names."))
-    fields = read_address_fields(seller)
+    # Text from the e-invoice without tags (REQ-003-PRS-NF004).
+    fields = {
+        name: purchase_invoice.as_data(value) if isinstance(value, str) else value
+        for name, value in read_address_fields(seller).items()
+    }
     missing = [
         _("no street") if not fields["address_line1"] else None,
         _("no city") if not fields["city"] else None,
@@ -685,16 +731,24 @@ def create_supplier(intake: str) -> str:
             missing.append(_("no country for the code {0}").format(_text(code)))
     else:
         missing.append(_("no country"))
+    name = purchase_invoice.as_data(seller["name"])
+    tax_id = seller.get("vat_id") or seller.get("tax_registration_id")
     supplier = frappe.get_doc(
         {
             "doctype": "Supplier",
-            "supplier_name": seller["name"],
+            "supplier_name": name,
             "supplier_type": "Company",
-            "tax_id": seller.get("vat_id") or seller.get("tax_registration_id"),
+            "tax_id": purchase_invoice.as_data(tax_id) if tax_id else None,
             "country": country,
         }
     )
-    supplier.insert(set_name=_free_name("Supplier", seller["name"]))
+    # Named after the supplier's name where ERPNext names suppliers so; Frappe takes no `<` or
+    # `>` in a record's name.
+    record = _UNNAMEABLE.sub("_", name)
+    set_name = None
+    if frappe.defaults.get_global_default("supp_master_name") == "Supplier Name":
+        set_name = _free_name("Supplier", record) or (record if record != name else None)
+    supplier.insert(set_name=set_name)
     if missing := [part for part in missing if part]:
         note = _("The supplier was created without an address: the e-invoice gives {0}.")
         lines = [doc.warnings, note.format(", ".join(missing))]
@@ -703,7 +757,8 @@ def create_supplier(intake: str) -> str:
         frappe.get_doc(
             {
                 "doctype": "Address",
-                "address_title": supplier.supplier_name,
+                # Frappe names the address after its title and type, in 140 characters.
+                "address_title": record[:_ADDRESS_TITLE],
                 "address_type": "Billing",
                 **fields,
                 "country": country,
@@ -719,6 +774,7 @@ def _split_off(
     doc: Document,
     e_invoice: list[_Found],
     kept: list[Document],
+    deadline: float,
 ) -> Document:
     """A further e-invoice of an e-mail: an intake of its own, with the e-mail's sender, subject
     and date, its files moved there from `doc` (REQ-003-PRS-F004)."""
@@ -738,7 +794,7 @@ def _split_off(
     for row in rows:
         frappe.db.set_value("File", row.file, "attached_to_name", new.name)
     doc.set("files", [row for row in doc.files if id(row) not in moved])
-    _settle(new, e_invoice, kept)
+    _settle(new, e_invoice, kept, deadline)
     _save(new, ignore_permissions=True)
     return new
 
@@ -852,19 +908,76 @@ def _text(value: object) -> str:
 
 
 def _store(
-    doc: Document, read_file: reading.Read, kept: list[Document], *, keep_held: bool = True
+    doc: Document,
+    read_file: reading.Read,
+    kept: list[Document],
+    deadline: float,
+    *,
+    keep_held: bool = True,
 ) -> None:
     """What was read, and its findings (REQ-003-PRS-F001, REQ-003-PRS-F006), and the files the
-    e-invoice holds where `keep_held` (REQ-003-PRS-F009)."""
+    e-invoice holds where `keep_held`, up to `_HELD_FILES` and until `deadline`
+    (REQ-003-PRS-F009)."""
     values = read_file.values
     doc.seller_name = _shown(values.get("seller", {}).get("name"))
     doc.invoice_number = _shown(values.get("number"))
     doc.invoice_date = values.get("issue_date")
     doc.read_values = json.dumps(values, ensure_ascii=False)
-    for finding in read_file.findings:
+    for finding in _listed(read_file.findings):
         doc.append("findings", _finding(finding))
-    for number, held in enumerate(read_file.held if keep_held else (), start=1):
+    held_files = read_file.held if keep_held else ()
+    stopped = None
+    for number, held in enumerate(held_files, start=1):
+        if number > _HELD_FILES:
+            stopped = _("not kept: more than {0} files").format(_HELD_FILES)
+        elif time.monotonic() >= deadline:
+            stopped = _("not kept: the reading's time is up")
+        if stopped:
+            further = len(held_files) - number + 1
+            doc.append(
+                "held_files",
+                {"file_name": _("Further files: {0}").format(further), "result": stopped},
+            )
+            break
         doc.append("held_files", _keep(doc, held, number, kept))
+
+
+def _listed(findings: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The findings, at most `_FINDINGS` of each list, each list with more followed by a finding
+    that counts the rest, and how many of them block, flagged as the most severe of them
+    (REQ-003-PRS-F006)."""
+    listed: list[dict[str, Any]] = []
+    counted: dict[object, int] = {}
+    rest: dict[object, list[object]] = {}
+    for finding in findings:
+        key = finding.get("list")
+        counted[key] = counted.get(key, 0) + 1
+        if counted[key] <= _FINDINGS:
+            listed.append(finding)
+        else:
+            rest.setdefault(key, []).append(finding.get("flag"))
+    # After the last of its list shown, from the last list on, so that the places stay.
+    last = {finding.get("list"): index for index, finding in enumerate(listed)}
+    for key in sorted(rest, key=lambda key: last[key], reverse=True):
+        flags = rest[key]
+        text = (
+            _("1 further finding")
+            if len(flags) == 1
+            else _("{0} further findings").format(len(flags))
+        )
+        further = {
+            "list": key,
+            "flag": min(flags, key=_rank),
+            "text": text,
+            "further": len(flags),
+            "further_blocking": sum(flag in _BLOCKING for flag in flags),
+        }
+        listed.insert(last[key] + 1, further)
+    return listed
+
+
+def _rank(flag: object) -> int:
+    return _SEVERITY.index(flag) if flag in _SEVERITY else len(_SEVERITY)
 
 
 def _keep(
@@ -878,22 +991,14 @@ def _keep(
     is_pdf = held.mime_code == "application/pdf" or b"%PDF-" in held.content[:1024]
     if is_pdf and not name.lower().endswith(_PDF):
         name += _PDF
+    name = safe_name(name)
     row: dict[str, object] = {"file_name": name, "media_type": _shown(held.mime_code)}
     if not held.content:
         row["result"] = _("not kept: {0}").format(_("the file is empty"))
         return row
     frappe.db.savepoint("haflinger_intake_held")
     try:
-        file = frappe.get_doc(
-            {
-                "doctype": "File",
-                "file_name": row["file_name"],
-                "attached_to_doctype": DOCTYPE,
-                "attached_to_name": doc.name,
-                "is_private": 1,
-                "content": held.content,
-            }
-        ).insert(ignore_permissions=True)
+        file = _own_file_of(doc, name, held.content)
     except BaseTimeoutException:
         # The job's own time is up: it ends the reading (ADR-004).
         raise
@@ -901,7 +1006,6 @@ def _keep(
         frappe.db.rollback(save_point="haflinger_intake_held")
         row["result"] = _("not kept: {0}").format(_text(error))
     else:
-        _disown(file)
         kept.append(file)
         row["file"], row["result"] = file.name, _("kept")
     return row
@@ -975,6 +1079,8 @@ def _finding(finding: dict[str, Any]) -> dict[str, object]:
         text = _("No verdict: {0}").format(text)
     return {
         "list": finding.get("list"),
+        "further": finding.get("further", 0),
+        "further_blocking": finding.get("further_blocking", 0),
         "flag": _shown(finding.get("flag")),
         "rule": _shown(finding.get("rule")),
         "text": _text(text or ""),
@@ -1082,7 +1188,8 @@ def _keep_e_invoices(
     for row in doc.files:
         if row.result == E_INVOICE and row.file:
             stored = _own_file(doc, row.file)
-            file = kept.keep(invoice, stored.get_content(encodings=()), stored.file_name)
+            content = stored.get_content(encodings=())
+            file = kept.keep(invoice, content, safe_name(stored.file_name))
             if kept_files is not None:
                 kept_files.append(file)
 
@@ -1219,12 +1326,15 @@ def _item(line: purchase_invoice.DraftLine, supplier: str) -> str | None:
             # The database compares names without regard to case or trailing spaces.
             found = [value] if frappe.db.get_value("Item", value, "name") == value else []
         else:
+            # A part number as the draft holds it, or as one learnt before held it
+            # (REQ-003-PRS-NF004).
+            values = {value, value.replace("&lt;", "<")}
             rows = frappe.get_all(
                 doctype,
-                filters={**filters, field: value, "parenttype": "Item"},
+                filters={**filters, field: ["in", sorted(values)], "parenttype": "Item"},
                 fields=[field, "parent"],
             )
-            found = sorted({row.parent for row in rows if row.get(field) == value})
+            found = sorted({row.parent for row in rows if row.get(field) in values})
         if not found:
             continue
         usable = frappe.get_all(
@@ -1648,17 +1758,27 @@ def _holds(row: Any, percent: Decimal, last_day: date) -> bool:
 def _findings_note(intake: str) -> list[str]:
     """That the e-invoice has findings, and how many block: `fatal`, `error` and "no verdict"
     (REQ-001, Terms; REQ-003-PRS-F006)."""
-    flags = frappe.get_all(
-        "E-Invoice Intake Finding", filters={"parenttype": DOCTYPE, "parent": intake}, pluck="flag"
-    )
-    if not flags:
+    count, blocking = _counted(intake)
+    if not count:
         return []
-    blocking = sum(flag in _BLOCKING for flag in flags)
-    if len(flags) == 1:
+    if count == 1:
         note = _("The e-invoice has 1 finding ({1} blocking): intake {2}")
     else:
         note = _("The e-invoice has {0} findings ({1} blocking): intake {2}")
-    return [note.format(len(flags), blocking, intake)]
+    return [note.format(count, blocking, intake)]
+
+
+def _counted(intake: str) -> tuple[int, int]:
+    """How many findings the intake has, and how many of them block, those its lists don't show
+    included (REQ-003-PRS-F006)."""
+    rows = frappe.get_all(
+        "E-Invoice Intake Finding",
+        filters={"parenttype": DOCTYPE, "parent": intake},
+        fields=["flag", "further", "further_blocking"],
+    )
+    count = sum(row.further or 1 for row in rows)
+    blocking = sum(row.further_blocking if row.further else row.flag in _BLOCKING for row in rows)
+    return count, blocking
 
 
 def payment_notes(model: Any, supplier: str | None) -> tuple[list[str], list[str]]:
@@ -1838,10 +1958,7 @@ def before_draft_submit(invoice: Document, method: str | None = None) -> None:
         return
     name = found[0]
     problems: list[str] = []
-    blocking = frappe.db.count(
-        "E-Invoice Intake Finding",
-        {"parenttype": DOCTYPE, "parent": name, "flag": ["in", _BLOCKING]},
-    )
+    blocking = _counted(name)[1]
     if blocking and not invoice.get(CHECKED):
         if blocking == 1:
             note = _("The e-invoice has 1 blocking finding: check it on {1}, then tick {2}")

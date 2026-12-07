@@ -88,43 +88,55 @@ def drop_copies(doc: Document, method: str | None = None) -> None:
 def keep(doc: Document, content: bytes, file_name: str) -> Document:
     """Attach the e-invoice to the document as a new private file, byte for byte, and record
     its SHA-256 on the document. The File."""
-    file = frappe.get_doc(
+    file = write_own(
         {
-            "doctype": "File",
             "file_name": file_name,
-            "content": content,
             "is_private": 1,
             "attached_to_doctype": doc.doctype,
             "attached_to_name": doc.name,
-        }
+        },
+        content,
     )
+    # The row alone, also on a submitted document, without saving the document again.
+    row = doc.append(
+        TABLE, {"file": file.name, "file_url": file.file_url, "sha256": file.content_hash}
+    )
+    row.docstatus = doc.docstatus
+    row.db_insert()
+    # A form opened before is then out of date and isn't saved over the row.
+    doc.update_modified()
+    return file
+
+
+def write_own(
+    values: dict[str, object], content: bytes, *, ignore_permissions: bool = False
+) -> Document:
+    """A new File of the values holding `content` in a file of its own, under its own name, whose
+    hash is the SHA-256 of the bytes and whose owner is the Administrator, so that it is read
+    through the document it is attached to alone."""
+    file = frappe.get_doc({"doctype": "File", **values, "content": content})
     # Frappe takes files with the same `content_hash`, an MD5, for one: it points a new record
-    # at the file already there, and moves every such record when one is made public. So the
-    # bytes are written first to a file of their own, under the name Frappe would give them,
-    # inserting takes that file as it is, and the record's hash is their SHA-256, which no
-    # other file's MD5 is.
+    # at the file already there, under that file's name, and moves every such record when one is
+    # made public. So the bytes are written first to a file of their own, under the name Frappe
+    # would give them, inserting takes that file as it is, and the record's hash is their
+    # SHA-256, which no other file's MD5 is.
     file.set_file_name()
+    # As inserting would: so that writing checks a PDF for JavaScript and refuses one with it.
+    file.set_file_type()
     file.flags.new_file = True  # nothing on disk yet to read first
     file.save_file(content=content, ignore_existing_file_check=True)
     file.flags.copy_from_existing_file = True
     try:
-        file.insert()
+        file.insert(ignore_permissions=ignore_permissions)
     except BaseException:
         # The bytes written above, a file of their own, go where the record isn't made; Frappe's
         # own rollback keeps them, as another file has their MD5 until the SHA-256 replaces it.
         file.delete_file_data_content()
         raise
     checksum = sha256(content)
-    # Read through the document's permissions alone, not also by whoever kept it.
     file.db_set({"content_hash": checksum, "owner": "Administrator"}, update_modified=False)
     # Removed again where the transaction is rolled back, as Frappe does with a file it writes.
     frappe.db.after_rollback.add(file.on_rollback)
-    # The row alone, also on a submitted document, without saving the document again.
-    row = doc.append(TABLE, {"file": file.name, "file_url": file.file_url, "sha256": checksum})
-    row.docstatus = doc.docstatus
-    row.db_insert()
-    # A form opened before is then out of date and isn't saved over the row.
-    doc.update_modified()
     return file
 
 

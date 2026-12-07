@@ -16,6 +16,7 @@ import frappe
 from frappe import _
 
 from haflinger_saddle.mapping.identifiers import compact, same
+from haflinger_saddle.mapping.purchase_invoice import as_data
 
 
 @dataclass(frozen=True)
@@ -75,9 +76,16 @@ def supplier(values: Mapping[str, Any]) -> Found:
         "Supplier", filters={"disabled": 0}, fields=["name", "supplier_name", "tax_id"]
     )
 
+    # A tax number or name as a supplier created from an e-invoice holds it (REQ-003-PRS-NF004).
+    numbers = {number, as_data(str(number))} if number else set()
+    names = {name, as_data(str(name))} if name else set()
+
+    def is_number(row: Any) -> bool:
+        return row.tax_id in numbers
+
     def contradicts(row: Any) -> bool:
         stated = vat_id or number
-        return bool(row.tax_id and stated and not same(row.tax_id, vat_id) and row.tax_id != number)
+        return bool(row.tax_id and stated and not same(row.tax_id, vat_id) and not is_number(row))
 
     steps: list[tuple[str, Callable[[Any], bool], bool]] = []
     if vat_id:
@@ -92,13 +100,17 @@ def supplier(values: Mapping[str, Any]) -> Found:
         steps.append(
             (
                 _("the seller's tax number {0}").format(number),
-                lambda row: row.tax_id == number,
+                is_number,
                 False,
             )
         )
     if name:
         steps.append(
-            (_("the seller's name {0}").format(name), lambda row: row.supplier_name == name, True)
+            (
+                _("the seller's name {0}").format(name),
+                lambda row: row.supplier_name in names,
+                True,
+            )
         )
     accounts = _accounts(values, seller)
     if accounts:
