@@ -333,9 +333,9 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 **Description**: A purchase invoice made from an intake SHALL be submitted only while its kept e-invoice is attached and matches its checksum (REQ-001-PRS-F007). The app SHALL attach the intake's e-invoice to an amendment of it as REQ-001-PRS-F005 says.
 
-**Related URS**: REQ-003-URS-F004 | **Rationale**: Before the submit, "Protect Attached Files" (REQ-001-PRS-F006) doesn't protect the draft's attachments yet, and ERPNext doesn't copy them to an amendment.
+**Related URS**: REQ-003-URS-F004 | **Rationale**: Through Frappe, a draft's kept e-invoice is deleted only with the draft (REQ-001-PRS-F006); outside it, on the server or in the database, it can still go missing or change, and ERPNext doesn't copy it to an amendment.
 
-**Definition of Done**: a draft whose e-invoice the reviewer deleted is refused at submit with the reason, and so is one whose file was changed on disk; the amendment of a cancelled one has the e-invoice attached and submits (`test_submit_with_einvoice`, in a bench).
+**Definition of Done**: a draft whose e-invoice went missing outside Frappe is refused at submit with the reason, and so is one whose file was changed on disk; the amendment of a cancelled one has the e-invoice attached and submits (`test_submit_with_einvoice`, in a bench).
 
 #### REQ-003-PRS-F024: Paid or collected already
 
@@ -372,11 +372,11 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-NF002: What was received, as the app recorded it
 
-**Description**: A user SHALL change an intake only in its company and its supplier, and the unit picked for each code while it waits; its other values and rows, as what was read, its findings, its files' rows and its purchase invoice, the app alone SHALL write. Nor SHALL a user change which purchase invoice a saved one amends, where that leads to an intake. A save, through the form or Frappe's API, that changes one of them SHALL be refused, naming it, for the Administrator too.
+**Description**: A user SHALL change an intake only in its company and its supplier, and the unit picked for each code while it waits; its other values and rows, as what was read, its findings, its files and its purchase invoice, the app alone SHALL write; the files its rows name are deleted only with the intake, or by the app as it replaces what was read, and stay attached to it. Nor SHALL a user change which purchase invoice a saved one amends, where that leads to an intake. A save, through the form or Frappe's API, that changes one of them SHALL be refused, naming it, for the Administrator too.
 
 **Related URS**: REQ-003-URS-F007, REQ-003-URS-F002 | **Rationale**: The form shows these values read-only, which Frappe doesn't enforce on the server. The purchase invoice relies on them: its findings decide whether it needs "Findings checked" (REQ-003-PRS-F022), its intake is the one that names it or the invoice it amends, and its e-invoice comes from the intake's files (REQ-003-PRS-F023).
 
-**Definition of Done**: saving an intake with its findings cleared, its purchase invoice, status or what was read changed, or a unit's code changed, is refused, naming the field, and so is a unit's pick changed once the intake doesn't wait; changing its company, supplier or a unit's pick while it waits saves, as the form sends it; clearing what an amendment of a purchase invoice made from an intake amends is refused (`test_what_was_received_is_the_apps`, in a bench).
+**Definition of Done**: saving an intake with its findings cleared, its purchase invoice, status or what was read changed, or a unit's code changed, is refused, naming the field, and so is a unit's pick changed once the intake doesn't wait, and deleting one of the files its rows name, other than with the intake, or attaching it to another record; changing its company, supplier or a unit's pick while it waits saves, as the form sends it; clearing what an amendment of a purchase invoice made from an intake amends is refused; a file a user attached to the intake beside them is deleted (`test_what_was_received_is_the_apps`, `test_files_are_deleted_only_with_their_record`, in a bench).
 
 #### REQ-003-PRS-NF003: Intakes made only by upload and e-mail
 

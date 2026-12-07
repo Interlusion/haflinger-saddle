@@ -287,7 +287,8 @@ class TestWhatTheFileSays(IntakeTestCase):
 
     def test_an_error_the_job_does_not_expect_fails_the_intake(self):
         doc = self.received(("rechnung.xml", ubl_invoice()))
-        frappe.delete_doc("File", doc.files[0].file, force=True)
+        # Gone as only the database can lose it: Frappe deletes it only with the intake.
+        frappe.db.delete("File", doc.files[0].file)
         with patch("frappe.log_error") as log_error:
             doc = self.read(doc)
         log_error.assert_called_once()
@@ -2437,7 +2438,8 @@ class TestSubmit(DraftTestCase):
     def test_submit_with_einvoice(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
         (row,) = draft.get(kept.TABLE)
-        frappe.delete_doc("File", row.file)
+        # Gone as only the database can lose it: Frappe deletes it only with the draft.
+        frappe.db.delete("File", row.file)
         self.refused(draft, "is missing")
         draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
         (row,) = draft.get(kept.TABLE)
@@ -2623,6 +2625,46 @@ class TestWhatWasReceived(DraftTestCase):
         made.flags.ignore_mandatory = True
         with self.assertRaisesRegex(frappe.ValidationError, "What was read"):
             made.insert(ignore_permissions=True)
+
+    def test_files_are_deleted_only_with_their_record(self):
+        frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
+        doc = self.intake_of(number=self.unique("R"), buyer_vat=OTHER_VAT)
+        (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
+        with self.assertRaisesRegex(frappe.ValidationError, "intake"):
+            frappe.delete_doc("File", row.file)
+        # Attached to another record, it is still the intake's, and so are its bytes.
+        with self.assertRaisesRegex(frappe.ValidationError, "intake"):
+            frappe.client.set_value("File", row.file, "attached_to_doctype", "Company")
+        frappe.db.set_value(
+            "File", row.file, {"attached_to_doctype": "ToDo", "attached_to_name": None}
+        )
+        with self.assertRaisesRegex(frappe.ValidationError, "intake"):
+            frappe.delete_doc("File", row.file)
+        frappe.db.set_value(
+            "File", row.file, {"attached_to_doctype": DOCTYPE, "attached_to_name": doc.name}
+        )
+        # A file a user attached beside the intake's is the user's to delete.
+        beside = frappe.get_doc(
+            {
+                "doctype": "File",
+                "file_name": "notiz.txt",
+                "content": b"Example",
+                "is_private": 1,
+                "attached_to_doctype": DOCTYPE,
+                "attached_to_name": doc.name,
+            }
+        ).insert()
+        frappe.delete_doc("File", beside.name)
+        frappe.delete_doc(DOCTYPE, doc.name)
+        self.assertFalse(frappe.db.exists("File", row.file))
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        (row,) = draft.get(kept.TABLE)
+        with self.assertRaisesRegex(frappe.ValidationError, "kept e-invoice"):
+            frappe.delete_doc("File", row.file)
+        with self.assertRaisesRegex(frappe.ValidationError, "kept e-invoice"):
+            frappe.client.set_value("File", row.file, "attached_to_name", "Example")
+        frappe.delete_doc(PURCHASE_INVOICE, draft.name)
+        self.assertFalse(frappe.db.exists("File", row.file))
 
     def test_what_an_amendment_amends_stays(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), period=True))

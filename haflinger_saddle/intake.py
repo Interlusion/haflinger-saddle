@@ -770,8 +770,53 @@ def _clear(doc: Document) -> list[str]:
 
 
 def _delete(files: list[str]) -> None:
-    for name in files:
-        frappe.delete_doc("File", name, ignore_permissions=True, delete_permanently=True)
+    """The intake's files deleted by the app, these alone (REQ-003-PRS-NF002)."""
+    earlier = frappe.flags.haflinger_deletes_files
+    frappe.flags.haflinger_deletes_files = set(files) | set(earlier or ())
+    try:
+        for name in files:
+            frappe.delete_doc("File", name, ignore_permissions=True, delete_permanently=True)
+    finally:
+        frappe.flags.haflinger_deletes_files = earlier
+
+
+def _held_by(name: str) -> str | None:
+    """Why the File may only go with its record: it is a file the rows of an intake name, or
+    the kept e-invoice of a draft invoice (REQ-003-PRS-NF002, REQ-001-PRS-F006). Found by its
+    rows, wherever the File says it is attached; a record deleted takes its rows first."""
+    for table in ("E-Invoice Intake File", "E-Invoice Intake Held File"):
+        if frappe.db.exists(table, {"file": name, "parenttype": DOCTYPE}):
+            return _(
+                "A file of an intake is deleted only with the intake, and stays attached to it."
+            )
+    if frappe.db.exists(kept.ROW, {"file": name, "docstatus": 0}):
+        return _(
+            "A kept e-invoice of a draft is deleted only with the draft, and stays attached to it."
+        )
+    return None
+
+
+def refuse_file_deletion(file: Document, method: str | None = None) -> None:
+    """Frappe's `on_trash` of a File: a file the rows of an intake name, and the kept e-invoice
+    of a draft invoice, are deleted only with their record, or by the app as it replaces what
+    was read. Once the invoice is submitted, "Protect Attached Files" decides."""
+    if file.name in (frappe.flags.haflinger_deletes_files or ()):
+        return
+    if reason := _held_by(file.name):
+        frappe.throw(reason)
+
+
+def refuse_file_moving(file: Document, method: str | None = None) -> None:
+    """Frappe's `validate` of a File: such a file stays attached to its record, private, with its
+    bytes, as the app looks for it there (REQ-003-PRS-NF002, REQ-001-PRS-F006). The app moves
+    a file to an intake split off in the database alone."""
+    before = None if file.is_new() else file.get_doc_before_save()
+    if before is None:
+        return
+    fields = ("attached_to_doctype", "attached_to_name", "file_url", "is_private")
+    moved = any(file.get(field) != before.get(field) for field in fields)
+    if moved and (reason := _held_by(file.name)):
+        frappe.throw(reason)
 
 
 def _own_file(doc: Document, name: str | None) -> Document:

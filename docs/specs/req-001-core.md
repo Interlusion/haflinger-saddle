@@ -177,11 +177,11 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 #### REQ-001-PRS-F006: The kept e-invoice protected
 
-**Description**: Once its document is submitted, a kept e-invoice (REQ-001-PRS-F005) SHALL NOT be deletable, and once the document is cancelled, only by users who may delete the document. The app SHALL do this with Frappe's "Protect Attached Files", switched on for Sales Invoice and Purchase Invoice, which protects every attachment of a submitted invoice in this way. An administrator who switches the setting off in Customize Form takes the protection away; the app doesn't prevent it.
+**Description**: Before its document is submitted, a kept e-invoice (REQ-001-PRS-F005) SHALL be deletable only with the document; once it is submitted, it SHALL NOT be deletable, and once the document is cancelled, only by users who may delete the document. After the submit, the app SHALL do this with Frappe's "Protect Attached Files", switched on for Sales Invoice and Purchase Invoice, which protects every attachment of a submitted invoice in this way. An administrator who switches the setting off in Customize Form takes the protection away; the app doesn't prevent it.
 
 **Related URS**: REQ-001-URS-F004 | **Rationale**: Neither ERPNext 16 nor European e-Invoice protects an invoice's attachments (read on 2026-11-20); ALYF's ERPNext Germany switches the same setting on. A document that belongs to a booked invoice stays with it. What no app can stop, access to the server or the database, the company's process documentation under GoBD covers.
 
-**Definition of Done**: deleting the kept e-invoice of a submitted sales invoice and of a submitted purchase invoice is refused, for the Administrator too; once the sales invoice is cancelled, a user without delete permission on it is refused and one with it may delete the file (tests in a bench).
+**Definition of Done**: deleting the kept e-invoice of a draft purchase invoice is refused, other than with the draft, and so is attaching it to another record (`test_files_are_deleted_only_with_their_record`); deleting the kept e-invoice of a submitted sales invoice and of a submitted purchase invoice is refused, for the Administrator too; once the sales invoice is cancelled, a user without delete permission on it is refused and one with it may delete the file (tests in a bench).
 
 #### REQ-001-PRS-F007: The kept e-invoice's checksum
 
