@@ -32,7 +32,7 @@ from frappe.utils.number_format import NumberFormat
 from frappe.utils.response import as_raw
 from rq.timeouts import JobTimeoutException
 
-from haflinger_saddle import codes, intake, reading
+from haflinger_saddle import codes, intake, kept, reading
 from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.tests.received_files import plain_pdf, ubl_invoice
@@ -2365,3 +2365,206 @@ class TestSkonto(DraftTestCase):
             draft = frappe.get_doc(PURCHASE_INVOICE, draft.name)
             draft.run_method("onload")
             self.assertEqual(draft.get_onload().get("haflinger_unknown_accounts"), [IBAN])
+
+
+ACCOUNTANT = "buchhaltung@example.com"
+
+
+class TestSubmit(DraftTestCase):
+    def blocking(self, doc) -> list[str]:
+        return [row.rule for row in doc.findings if row.flag in ("fatal", "error", "no verdict")]
+
+    def refused(self, draft, reason: str) -> None:
+        with self.assertRaisesRegex(frappe.ValidationError, reason):
+            frappe.get_doc(PURCHASE_INVOICE, draft.name).submit()
+
+    def checked(self, draft):
+        draft = frappe.get_doc(PURCHASE_INVOICE, draft.name)
+        draft.haflinger_findings_checked = 1
+        draft.save()
+        return draft
+
+    def amend(self, draft):
+        draft.cancel()
+        amended = frappe.copy_doc(draft)
+        amended.docstatus = 0
+        amended.amended_from = draft.name
+        return amended.insert()
+
+    def test_findings_checked(self):
+        # Warnings alone don't need the tick: a clean e-invoice, with a warning of the rules.
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        self.assertEqual([row.rule for row in doc.findings], [])
+        warning = {"list": "Official rules", "flag": "warning", "rule": "BR-1", "text": "Example"}
+        doc.append("findings", warning).db_insert()
+        self.assertEqual(self.blocking(frappe.get_doc(DOCTYPE, doc.name)), [])
+        self.draft(doc).submit()
+        unreadable = self.intake_of(number=self.unique("R"), period=True, due_date="kein Datum")
+        self.assertIn("HAFL-VALUE", self.blocking(unreadable))
+        with patch.object(reading, "CHECK_TIME_LIMIT", 0.001):
+            unchecked = self.intake_of(number=self.unique("R"), period=True)
+        self.assertTrue(self.blocking(unchecked))
+        for doc in (unreadable, unchecked):
+            draft = self.draft(doc)
+            self.refused(draft, "Findings checked")
+            draft = self.checked(draft)
+            self.assertEqual(draft.haflinger_findings_checked_by, "Administrator")
+            self.assertTrue(draft.haflinger_findings_checked_on)
+            draft.submit()
+        meta = frappe.get_meta(PURCHASE_INVOICE)
+        for field in ("haflinger_findings_checked_by", "haflinger_findings_checked_on"):
+            self.assertTrue(meta.get_field(field).read_only)
+        # The amendment needs the tick anew.
+        amended = self.amend(draft)
+        self.assertFalse(amended.haflinger_findings_checked)
+        self.assertFalse(amended.haflinger_findings_checked_by)
+        self.refused(amended, "Findings checked")
+        self.checked(amended).submit()
+
+    def test_the_user_and_time_are_the_apps_to_record(self):
+        draft = self.draft(self.intake_of(number=self.unique("R"), due_date="kein Datum"))
+        draft.haflinger_findings_checked = 1
+        draft.haflinger_findings_checked_by = "Guest"
+        draft.haflinger_findings_checked_on = "2026-01-01 00:00:00"
+        draft.save()
+        self.assertEqual(draft.haflinger_findings_checked_by, "Administrator")
+        self.assertNotEqual(str(draft.haflinger_findings_checked_on), "2026-01-01 00:00:00")
+        draft.haflinger_findings_checked = 0
+        draft.save()
+        self.assertFalse(draft.haflinger_findings_checked_by)
+
+    def test_submit_with_einvoice(self):
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        (row,) = draft.get(kept.TABLE)
+        frappe.delete_doc("File", row.file)
+        self.refused(draft, "is missing")
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        (row,) = draft.get(kept.TABLE)
+        with open(frappe.get_doc("File", row.file).get_full_path(), "ab") as changed:
+            changed.write(b" ")
+        self.refused(draft, "has changed since it was kept")
+        # The amendment of a cancelled one keeps the intake's e-invoice anew, and submits.
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        draft = self.draft(doc)
+        draft.submit()
+        amended = self.amend(draft)
+        (row,) = amended.get(kept.TABLE)
+        self.assertEqual(row.sha256, doc.e_invoice_sha256)
+        attached = frappe.get_doc("File", row.file)
+        self.assertEqual((attached.attached_to_name, attached.is_private), (amended.name, 1))
+        self.assertEqual(kept.sha256(attached.get_content(encodings=())), row.sha256)
+        amended.submit()
+
+    def accountant(self) -> None:
+        if not frappe.db.exists("User", ACCOUNTANT):
+            frappe.get_doc(
+                {
+                    "doctype": "User",
+                    "email": ACCOUNTANT,
+                    "first_name": "Example",
+                    "send_welcome_email": 0,
+                    "roles": [{"role": "Accounts User"}],
+                }
+            ).insert(ignore_permissions=True)
+        frappe.set_user(ACCOUNTANT)
+        self.addCleanup(frappe.set_user, "Administrator")
+
+    def test_part_numbers(self):
+        part_no = self.unique("SP")
+        code = item(self.unique("Example Sattelseife"), "Nos")
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True, part_no=part_no))
+        self.assertFalse(draft.items[0].item_code)
+        draft.items[0].item_code = code
+        draft.save()
+        draft.submit()
+        rows = frappe.get_doc("Item", code).supplier_items
+        self.assertEqual(
+            [(row.supplier, row.supplier_part_no) for row in rows], [(self.seller(), part_no)]
+        )
+        comments = frappe.get_all(
+            "Comment",
+            filters={"reference_doctype": "Item", "reference_name": code},
+            pluck="content",
+        )
+        self.assertTrue(any(draft.name in comment and part_no in comment for comment in comments))
+        doc = self.intake_of(number=self.unique("R"), period=True, part_no=part_no)
+        self.assertEqual(self.draft(doc).items[0].item_code, code)
+        # An item with a part number for the supplier keeps it.
+        draft = self.draft(
+            self.intake_of(number=self.unique("R"), period=True, part_no="SP-ANDERS")
+        )
+        draft.items[0].item_code = code
+        draft.save()
+        draft.submit()
+        rows = frappe.get_doc("Item", code).supplier_items
+        self.assertEqual([row.supplier_part_no for row in rows], [part_no])
+
+    def test_a_user_who_may_not_edit_the_item_submits_without_recording(self):
+        code = item(self.unique("Example Sattelseife"), "Nos")
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True, part_no="SP-1"))
+        draft.items[0].item_code = code
+        draft.save()
+        self.accountant()
+        frappe.get_doc(PURCHASE_INVOICE, draft.name).submit()
+        frappe.set_user("Administrator")
+        self.assertEqual(frappe.get_doc("Item", code).supplier_items, [])
+
+    def test_each_file_kept_is_known_at_once(self):
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        invoice = self.draft(doc)
+        (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
+        doc.append("files", {"file": row.file, "result": intake.E_INVOICE})
+        kept_files = []
+        real = kept.keep
+        calls = iter((real, None))
+
+        def keep_once(*args, **kwargs):
+            if next(calls) is None:
+                raise RuntimeError("Example")
+            return real(*args, **kwargs)
+
+        with patch.object(kept, "keep", side_effect=keep_once), self.assertRaises(RuntimeError):
+            intake._keep_e_invoices(doc, invoice, kept_files)
+        self.assertEqual(len(kept_files), 1)
+
+    def test_a_part_number_another_item_has_stays_with_it(self):
+        part_no = self.unique("SP")
+        first = item(self.unique("Example Sattelseife"), "Nos")
+        holder = frappe.get_doc("Item", first)
+        holder.append("supplier_items", {"supplier": self.seller(), "supplier_part_no": part_no})
+        holder.save()
+        second = item(self.unique("Example Sattelfett"), "Nos")
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True, part_no=part_no))
+        self.assertEqual(draft.items[0].item_code, first)
+        draft.items[0].item_code = second
+        draft.save()
+        draft.submit()
+        self.assertEqual(frappe.get_doc("Item", second).supplier_items, [])
+        doc = self.intake_of(number=self.unique("R"), period=True, part_no=part_no)
+        self.assertEqual(self.draft(doc).items[0].item_code, first)
+
+    def test_a_part_number_not_recorded_leaves_no_message(self):
+        code = item(self.unique("Example Sattelseife"), "Nos")
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True, part_no="SP-2"))
+        draft.items[0].item_code = code
+        draft.save()
+        frappe.clear_messages()
+
+        def refuse(*args, **kwargs):
+            frappe.throw("Example refusal")
+
+        with patch("erpnext.stock.doctype.item.item.Item.validate", refuse):
+            draft.submit()
+        self.assertEqual(draft.docstatus, 1)
+        self.assertNotIn("Example refusal", json.dumps(frappe.local.message_log, default=str))
+        self.assertEqual(frappe.get_doc("Item", code).supplier_items, [])
+
+    def test_an_amendment_without_the_intakes_e_invoice_is_refused_at_submit(self):
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        draft = self.draft(doc)
+        draft.submit()
+        (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
+        frappe.db.delete("File", row.file)
+        amended = self.amend(draft)
+        self.assertEqual(amended.get(kept.TABLE), [])
+        self.refused(amended, "has no kept e-invoice")
