@@ -24,6 +24,7 @@ from unittest.mock import patch
 import frappe
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import PurchaseInvoice
 from erpnext.stock.get_item_details import get_item_tax_map
+from frappe.desk.form.save import savedocs
 from frappe.email.receive import InboundMail
 from frappe.locale import get_number_format
 from frappe.model.document import Document
@@ -2568,3 +2569,74 @@ class TestSubmit(DraftTestCase):
         amended = self.amend(draft)
         self.assertEqual(amended.get(kept.TABLE), [])
         self.refused(amended, "has no kept e-invoice")
+
+
+class TestWhatWasReceived(DraftTestCase):
+    def refused(self, name: str, change, label: str) -> None:
+        doc = frappe.get_doc(DOCTYPE, name)
+        change(doc)
+        with self.assertRaisesRegex(frappe.ValidationError, label):
+            doc.save()
+
+    def test_what_was_received_is_the_apps(self):
+        drafted = self.intake_of(number=self.unique("R"), period=True, due_date="kein Datum")
+        self.assertTrue(drafted.findings and drafted.purchase_invoice)
+        changes = (
+            (lambda doc: doc.set("findings", []), "Findings"),
+            (lambda doc: setattr(doc.findings[0], "flag", "warning"), "Findings"),
+            (lambda doc: doc.set("purchase_invoice", None), "Purchase invoice"),
+            (lambda doc: doc.set("status", "Closed"), "Status"),
+            (lambda doc: doc.set("read_values", "{}"), "What was read"),
+            (lambda doc: doc.set("files", []), "Files"),
+        )
+        for change, label in changes:
+            with self.subTest(label):
+                self.refused(drafted.name, change, label)
+        if not frappe.db.exists("UOM", "Stk"):
+            frappe.get_doc({"doctype": "UOM", "uom_name": "Stk"}).insert()
+        make_list(codes.UNITS, "2026-12-01", {"H87": [("UOM", "Nos"), ("UOM", "Stk")]})
+        waiting = self.intake_of(number=self.unique("R"))
+        self.assertEqual([unit.unit_code for unit in waiting.units], ["H87"])
+        self.refused(waiting.name, lambda doc: setattr(doc.units[0], "unit_code", "C62"), "Units")
+        self.refused(waiting.name, lambda doc: doc.set("units", []), "Units")
+        # What the user decides saves, sent as the form sends it, its dates as text.
+        sent = json.loads(frappe.as_json(frappe.get_doc(DOCTYPE, waiting.name).as_dict()))
+        sent["units"][0]["uom"] = "Stk"
+        sent["supplier"] = self.supplier(self.unique("Example Werkstatt"))
+        savedocs(json.dumps(sent), "Save")
+        self.assertEqual(frappe.get_doc(DOCTYPE, waiting.name).units[0].uom, "Stk")
+        frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
+        unknown = self.intake_of(number=self.unique("R"), buyer_vat=OTHER_VAT)
+        self.assertIsNone(unknown.company)
+        sent = json.loads(frappe.as_json(frappe.get_doc(DOCTYPE, unknown.name).as_dict()))
+        sent["company"] = COMPANY
+        savedocs(json.dumps(sent), "Save")
+        self.assertEqual(frappe.get_doc(DOCTYPE, unknown.name).company, COMPANY)
+        # Once it doesn't wait, the pick is the app's too.
+        intake.close(waiting.name)
+        self.refused(waiting.name, lambda doc: setattr(doc.units[0], "uom", "Nos"), "Units")
+        # Intakes are made by upload and e-mail alone (REQ-003-PRS-NF003).
+        with self.assertRaises(frappe.ValidationError):
+            frappe.get_doc({"doctype": DOCTYPE, "status": "Received"}).insert()
+        made = frappe.get_doc({"doctype": DOCTYPE, "email_sender": "lieferant@example.com"})
+        made.read_values = "{}"
+        made.flags.ignore_mandatory = True
+        with self.assertRaisesRegex(frappe.ValidationError, "What was read"):
+            made.insert(ignore_permissions=True)
+
+    def test_what_an_amendment_amends_stays(self):
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        draft.submit()
+        draft.cancel()
+        amended = frappe.copy_doc(draft)
+        amended.docstatus = 0
+        amended.amended_from = draft.name
+        amended.insert()
+        with self.assertRaisesRegex(frappe.ValidationError, "Amended From"):
+            frappe.client.set_value(PURCHASE_INVOICE, amended.name, "amended_from", "")
+
+    def test_the_drafts_kept_rows_are_the_apps(self):
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        draft.get(kept.TABLE)[0].sha256 = "0" * 64
+        with self.assertRaisesRegex(frappe.ValidationError, "Kept e-invoices"):
+            draft.save()
