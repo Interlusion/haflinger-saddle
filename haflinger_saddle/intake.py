@@ -56,6 +56,7 @@ from erpnext.controllers.accounts_controller import _get_taxes_and_charges
 from erpnext.stock.get_item_details import get_item_tax_map
 from frappe import _
 from frappe.locale import get_number_format
+from frappe.model import no_value_fields, table_fields
 from frappe.model.document import Document
 from frappe.model.meta import get_field_precision
 from frappe.utils import (
@@ -140,10 +141,10 @@ def upload() -> str:
 def create(files: Iterable[tuple[str, bytes]]) -> Document:
     """A new intake of the files, each kept as a private file, Received, with its reading queued
     for once the transaction is committed (REQ-003-PRS-F005)."""
-    doc = frappe.get_doc({"doctype": DOCTYPE, "status": "Received"}).insert()
+    doc = _insert(frappe.get_doc({"doctype": DOCTYPE, "status": "Received"}))
     for file_name, content in files:
         _add_file(doc, file_name, content)
-    doc.save()
+    _save(doc)
     _queue(doc.name)
     return doc
 
@@ -218,7 +219,7 @@ def receive(communication: str, intake: str | None = None) -> None:
         frappe.log_error(title=_("Receiving the e-mail {0} stopped").format(communication))
         doc = _intake_for(email, intake)
         doc.status, doc.reason = "Failed", READING_STOPPED
-        doc.save(ignore_permissions=True)
+        _save(doc, ignore_permissions=True)
         return
     if name:
         _queue(name)
@@ -238,7 +239,7 @@ def _take(email: Document, intake: str | None) -> str | None:
         content = frappe.get_doc("File", file.name).get_content(encodings=())
         if content:
             _add_file(doc, file.file_name, content)
-    doc.save(ignore_permissions=True)
+    _save(doc, ignore_permissions=True)
     return doc.name
 
 
@@ -252,7 +253,7 @@ def _intake_for(email: Document, intake: str | None) -> Document:
     if doc is None:
         doc = frappe.get_doc({"doctype": DOCTYPE, "status": "Received"})
         doc.email_sender = email.sender
-        doc.insert(ignore_permissions=True)
+        _insert(doc, ignore_permissions=True)
         if email.reference_doctype == DOCTYPE:
             email.db_set("reference_name", doc.name, update_modified=False)
     doc.communication, doc.email_sender = email.name, email.sender
@@ -288,7 +289,7 @@ def close(intake: str) -> None:
     if doc.status == "Closed":
         frappe.throw(_("The intake is closed already."))
     doc.status, doc.reason = "Closed", _("closed by {0}").format(frappe.session.user)
-    doc.save()
+    _save(doc)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -315,7 +316,7 @@ def read_again(intake: str) -> None:
         row.result = None
     if email:
         doc.communication = None
-    doc.save()
+    _save(doc)
     _delete(held)
     if email:
         _queue_take(email, doc.name)
@@ -481,7 +482,7 @@ def _read(doc: Document, kept: list[Document]) -> None:
         if others:
             # Saved first, so that the e-mail's further intakes are checked against it
             # (REQ-003-PRS-F013, REQ-003-PRS-F014).
-            doc.save(ignore_permissions=True)
+            _save(doc, ignore_permissions=True)
         split_off = [_split_off(doc, e_invoice, kept) for e_invoice in others]
     elif failure is not None:
         doc.status, doc.reason = "Failed", _cut(failure, _TEXT)
@@ -489,7 +490,7 @@ def _read(doc: Document, kept: list[Document]) -> None:
         doc.status = "Not an e-invoice"
         doc.reason = _cut("; ".join(no_e_invoice), _TEXT) or _("no XML file and no PDF")
     doc.reading_started = None
-    doc.save(ignore_permissions=True)
+    _save(doc, ignore_permissions=True)
     _delete(held)
     # Once all is read and saved, so that an error in a draft costs no more than that draft.
     for each in (doc, *split_off):
@@ -710,7 +711,7 @@ def create_supplier(intake: str) -> str:
             }
         ).insert()
     doc.supplier = supplier.name
-    doc.save()
+    _save(doc)
     return supplier.name
 
 
@@ -732,12 +733,13 @@ def _split_off(
                 {"file": row.file, "file_name": row.file_name, "result": row.result} for row in rows
             ],
         }
-    ).insert(ignore_permissions=True)
+    )
+    _insert(new, ignore_permissions=True)
     for row in rows:
         frappe.db.set_value("File", row.file, "attached_to_name", new.name)
     doc.set("files", [row for row in doc.files if id(row) not in moved])
     _settle(new, e_invoice, kept)
-    new.save(ignore_permissions=True)
+    _save(new, ignore_permissions=True)
     return new
 
 
@@ -954,7 +956,7 @@ def _draft_at_once(doc: Document) -> None:
     kept_files: list[Document] = []
     try:
         make_draft(doc, kept_files=kept_files)
-        doc.save(ignore_permissions=True)
+        _save(doc, ignore_permissions=True)
     except BaseTimeoutException:
         raise
     except Exception:  # noqa: BLE001 - the e-invoice read is kept (REQ-003-PRS-F002)
@@ -966,7 +968,7 @@ def _draft_at_once(doc: Document) -> None:
         fresh = frappe.get_doc(DOCTYPE, doc.name)
         fresh.flags.from_reading = True
         _wait_for_draft(fresh, _("the draft couldn't be made; the error log says why"))
-        fresh.save(ignore_permissions=True)
+        _save(fresh, ignore_permissions=True)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -979,7 +981,7 @@ def create_draft(intake: str) -> None:
     if doc.status != "Waiting" or not doc.company or not doc.supplier or not doc.read_values:
         frappe.throw(_("A draft is made only of an intake waiting with its company and supplier."))
     make_draft(doc, by_operator=True)
-    doc.save()
+    _save(doc)
 
 
 # More rates rounded than this are said in one line.
@@ -1038,6 +1040,87 @@ def _keep_e_invoices(
             file = kept.keep(invoice, stored.get_content(encodings=()), stored.file_name)
             if kept_files is not None:
                 kept_files.append(file)
+
+
+def _save(doc: Document, **kwargs: Any) -> Document:
+    """The intake saved by the app, which alone writes what it recorded (REQ-003-PRS-NF002)."""
+    doc.flags.by_app = True
+    try:
+        return doc.save(**kwargs)
+    finally:
+        doc.flags.by_app = False
+
+
+def _insert(doc: Document, **kwargs: Any) -> Document:
+    """The intake made by the app, from an upload or an e-mail (REQ-003-PRS-NF002)."""
+    doc.flags.by_app = True
+    try:
+        return doc.insert(**kwargs)
+    finally:
+        doc.flags.by_app = False
+
+
+def what_was_received(doc: Document) -> None:
+    """A save not by the app changes no value, row or table of the intake that the form shows
+    read-only, for the Administrator too, the units' picks too once the intake doesn't wait
+    (REQ-003-PRS-NF002), and no intake is made other than by upload and e-mail
+    (REQ-003-PRS-NF003): refused, naming what it changes. Before the intake's own `validate`,
+    which works out values of its own from the user's choice."""
+    if doc.flags.by_app:
+        return
+    if doc.is_new():
+        # Frappe makes the intake of an e-mail it receives (`email_append_to`) with these flags,
+        # which no insert through the form or the API sets, and with its sender and subject
+        # alone; a web form or an import sets them too, and may set more.
+        if not (doc.flags.ignore_mandatory and doc.flags.ignore_permissions):
+            frappe.throw(_("Intakes are made by upload and by e-mail."))
+        besides = ("email_sender", "email_subject")
+        _refuse_changes(doc, frappe.new_doc(DOCTYPE), waiting=False, besides=besides)
+        return
+    before = doc.get_doc_before_save()
+    if before is not None:
+        _refuse_changes(doc, before, waiting=before.status == "Waiting")
+
+
+def _refuse_changes(
+    doc: Document, before: Document, *, waiting: bool, besides: Iterable[str] = ()
+) -> None:
+    """Refused, naming each field, where the intake differs from `before` in what the app
+    alone writes, other than the fields `besides`."""
+    changed = [
+        _(df.label or df.fieldname)
+        for df in doc.meta.fields
+        # Frappe counts a table among the fields without a value of their own.
+        if (df.fieldtype in table_fields or df.fieldtype not in no_value_fields)
+        and df.fieldname not in besides
+        and _recorded(doc, df, waiting) != _recorded(before, df, waiting)
+    ]
+    if changed:
+        note = _("The app alone records these values of the intake: {0}")
+        frappe.throw(note.format(", ".join(changed)))
+
+
+def _recorded(doc: Document, df: Any, waiting: bool) -> object:
+    """What of the field the app alone writes: a read-only field's value; of a table, each
+    row's values, or, where the user picks in it while the intake waits, its read-only ones."""
+    if df.fieldtype in table_fields:
+        child = frappe.get_meta(df.options)
+        columns = [
+            field.fieldname
+            for field in child.fields
+            if field.fieldtype not in no_value_fields
+            and (df.read_only or field.read_only or not waiting)
+        ]
+        return [_values(row, columns) for row in doc.get(df.fieldname) or []]
+    return _values(doc, [df.fieldname]) if df.read_only else None
+
+
+def _values(doc: Document, fields: list[str]) -> tuple:
+    """The fields' values as stored, an empty one as `None`."""
+    stored = doc.get_valid_dict(convert_dates_to_str=True)
+    return tuple(
+        stored.get(field) if stored.get(field) not in ("", None) else None for field in fields
+    )
 
 
 def _rounded(reports: tuple[MappingError, ...]) -> list[str]:
@@ -1381,7 +1464,7 @@ def draft_deleted(invoice: Document, method: str | None = None) -> None:
         doc.purchase_invoice = doc.draft_warnings = None
         doc.flags.from_reading = True
         _wait_for_draft(doc, _("draft deleted"))
-        doc.save(ignore_permissions=True)
+        _save(doc, ignore_permissions=True)
 
 
 def draft_onload(invoice: Document, method: str | None = None) -> None:
@@ -1807,3 +1890,17 @@ def learn_part_numbers(invoice: Document, method: str | None = None) -> None:
                 reference_doctype=PURCHASE_INVOICE,
                 reference_name=invoice.name,
             )
+
+
+def amends_the_same(invoice: Document, method: str | None = None) -> None:
+    """Frappe's `validate` of a Purchase Invoice: which invoice a saved one amends stays, where
+    that leads to an intake, as its checks at submit find the intake through it
+    (REQ-003-PRS-NF002)."""
+    if invoice.is_new():
+        return
+    before = invoice.get_doc_before_save()
+    if before is None or before.get("amended_from") == invoice.get("amended_from"):
+        return
+    if _intake_of(before) is not None:
+        label = _(invoice.meta.get_label("amended_from"))
+        frappe.throw(_("The app alone records the {0} of {1}").format(label, invoice.name))

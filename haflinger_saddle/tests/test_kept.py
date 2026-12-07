@@ -252,6 +252,20 @@ class TestKept(IntegrationTestCase):
             ]
             self.assertEqual(following[0].fieldname, "connections_tab", doctype)
 
+    def test_the_rows_are_the_apps(self):
+        invoice = sales_invoice()
+        kept.keep(invoice, HANDED_OUT, "invoice.xml")
+        for change in (
+            lambda doc: setattr(doc.get(kept.TABLE)[0], "sha256", "0" * 64),
+            lambda doc: doc.set(kept.TABLE, []),
+        ):
+            doc = frappe.get_doc(invoice.doctype, invoice.name)
+            change(doc)
+            with self.assertRaisesRegex(frappe.ValidationError, "Kept e-invoices"):
+                doc.save()
+        # A save that leaves them as they are goes through.
+        frappe.get_doc(invoice.doctype, invoice.name).save()
+
     def test_the_checksum_is_read_only_in_the_form(self):
         frappe.set_user(user("system-manager@example.com", "System Manager"))
         for doctype in INVOICES:

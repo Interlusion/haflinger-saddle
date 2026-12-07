@@ -370,6 +370,22 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 **Definition of Done**: a user without that permission can neither list nor open an intake nor download its files; deleting an intake whose purchase invoice exists is refused, for the Administrator too (`test_intake_permissions`, `TestDraft`, in a bench).
 
+#### REQ-003-PRS-NF002: What was received, as the app recorded it
+
+**Description**: A user SHALL change an intake only in its company and its supplier, and the unit picked for each code while it waits; its other values and rows, as what was read, its findings, its files' rows and its purchase invoice, the app alone SHALL write. Nor SHALL a user change which purchase invoice a saved one amends, where that leads to an intake. A save, through the form or Frappe's API, that changes one of them SHALL be refused, naming it, for the Administrator too.
+
+**Related URS**: REQ-003-URS-F007, REQ-003-URS-F002 | **Rationale**: The form shows these values read-only, which Frappe doesn't enforce on the server. The purchase invoice relies on them: its findings decide whether it needs "Findings checked" (REQ-003-PRS-F022), its intake is the one that names it or the invoice it amends, and its e-invoice comes from the intake's files (REQ-003-PRS-F023).
+
+**Definition of Done**: saving an intake with its findings cleared, its purchase invoice, status or what was read changed, or a unit's code changed, is refused, naming the field, and so is a unit's pick changed once the intake doesn't wait; changing its company, supplier or a unit's pick while it waits saves, as the form sends it; clearing what an amendment of a purchase invoice made from an intake amends is refused (`test_what_was_received_is_the_apps`, in a bench).
+
+#### REQ-003-PRS-NF003: Intakes made only by upload and e-mail
+
+**Description**: An intake SHALL be made only by upload (REQ-003-PRS-F003) and by e-mail (REQ-003-PRS-F004); an insert through Frappe's API, a web form or an import SHALL be refused.
+
+**Related URS**: REQ-003-URS-F001 | **Rationale**: An intake made otherwise would hold values the app never read, and could name a purchase invoice as its own (REQ-003-PRS-NF002).
+
+**Definition of Done**: inserting an intake through the API is refused, and so is one with the flags Frappe's e-mail intake sets that holds a value the app records, other than the sender and the subject (`test_what_was_received_is_the_apps`, in a bench).
+
 ## Acceptance Criteria
 
 - An e-invoice uploaded or received by e-mail, as CII, UBL or ZUGFeRD PDF, becomes an intake, and a draft where its company and supplier are recognized.

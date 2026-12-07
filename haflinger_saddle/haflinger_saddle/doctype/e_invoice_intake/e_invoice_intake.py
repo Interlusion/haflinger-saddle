@@ -30,6 +30,8 @@ class EInvoiceIntake(Document):
             self.set_onload("haflinger_skonto", notes.skonto)
 
     def validate(self) -> None:
+        # What the app recorded, as the user sent it, before the intake works out its own.
+        intake.what_was_received(self)
         intake.validate(self)
 
     def on_trash(self) -> None:

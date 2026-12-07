@@ -33,6 +33,23 @@ def start_empty(doc: Document, method: str | None = None) -> None:
     doc.set(TABLE, [])
 
 
+def unchanged_rows(doc: Document, method: str | None = None) -> None:
+    """Frappe's `validate` of an invoice: a save changes or drops no row of its kept e-invoices,
+    which the app alone records, as `keep` writes them without saving the invoice; refused
+    where it does (REQ-001-PRS-F007). A new invoice starts without (`start_empty`)."""
+    if doc.is_new():
+        return
+    stored = frappe.get_all(
+        ROW,
+        filters={"parenttype": doc.doctype, "parent": doc.name, "parentfield": TABLE},
+        fields=["file", "file_url", "sha256"],
+        order_by="idx",
+    )
+    sent = [(row.file, row.file_url, row.sha256) for row in doc.get(TABLE) or []]
+    if [(row.file, row.file_url, row.sha256) for row in stored] != sent:
+        frappe.throw(_("The app alone records the {0}").format(_("Kept e-invoices")))
+
+
 def drop_copies(doc: Document, method: str | None = None) -> None:
     """An amendment has none of the kept e-invoices of the invoice it amends. Frappe's insert
     copies every attachment of that invoice to it, after `after_insert`, each as a new file of
