@@ -39,6 +39,43 @@ CUSTOM_FIELDS = {
             "module": MODULE,
         },
     ],
+    # REQ-003-PRS-F022: the reviewer's tick, and who set it when, which the app alone records;
+    # shown on a purchase invoice made from an intake.
+    "Purchase Invoice": [
+        {
+            "fieldname": "haflinger_findings_checked",
+            "fieldtype": "Check",
+            "label": "Findings checked",
+            "insert_after": kept.TABLE,
+            "depends_on": "eval:doc.__onload && doc.__onload.haflinger_intake",
+            "no_copy": 1,
+            "print_hide": 1,
+            "module": MODULE,
+        },
+        {
+            "fieldname": "haflinger_findings_checked_by",
+            "fieldtype": "Link",
+            "options": "User",
+            "label": "Findings checked by",
+            "insert_after": "haflinger_findings_checked",
+            "depends_on": "haflinger_findings_checked",
+            "read_only": 1,
+            "no_copy": 1,
+            "print_hide": 1,
+            "module": MODULE,
+        },
+        {
+            "fieldname": "haflinger_findings_checked_on",
+            "fieldtype": "Datetime",
+            "label": "Findings checked on",
+            "insert_after": "haflinger_findings_checked_by",
+            "depends_on": "haflinger_findings_checked",
+            "read_only": 1,
+            "no_copy": 1,
+            "print_hide": 1,
+            "module": MODULE,
+        },
+    ],
     # REQ-003-PRS-F015: ERPNext's purchase invoice line has no field for the supplier's part
     # number (BT-155).
     "Purchase Invoice Item": [
@@ -54,8 +91,9 @@ CUSTOM_FIELDS = {
 
 
 def custom_fields() -> dict:
-    """The app's custom fields, each with its module: the kept e-invoices, the supplier's part
-    number on a purchase invoice line (REQ-003-PRS-F015) and the fields of REQ-002
+    """The app's custom fields, each with its module: the kept e-invoices, the reviewer's tick
+    (REQ-003-PRS-F022), the supplier's part number on a purchase invoice line
+    (REQ-003-PRS-F015) and the fields of REQ-002
     (`haflinger_saddle.invoice_fields`)."""
     return {
         **CUSTOM_FIELDS,

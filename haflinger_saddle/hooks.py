@@ -33,7 +33,14 @@ doc_events = {
     },
     "Purchase Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
-        "on_update": "haflinger_saddle.kept.drop_copies",
+        "validate": "haflinger_saddle.intake.record_findings_checked",
+        # The copies dropped first, then the intake's e-invoice kept anew (REQ-003-PRS-F023).
+        "on_update": [
+            "haflinger_saddle.kept.drop_copies",
+            "haflinger_saddle.intake.keep_for_amendment",
+        ],
+        "before_submit": "haflinger_saddle.intake.before_draft_submit",
+        "on_submit": "haflinger_saddle.intake.learn_part_numbers",
         "after_delete": "haflinger_saddle.intake.draft_deleted",
         "onload": "haflinger_saddle.intake.draft_onload",
     },
