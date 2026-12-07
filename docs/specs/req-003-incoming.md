@@ -4,12 +4,12 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-06 |
+| **Date** | 2026-12-07 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
 
-The app receives e-invoices, uploaded by hand or by e-mail, reads them through Haflinger in the background, shows what they say and what is wrong with them, and turns each into a purchase invoice draft that a person reviews and submits. Incoming invoices come from anyone: they are read only through Haflinger, in a background job, with a size limit, and the app never shows them inside ERPNext's pages. Read [REQ-001](req-001-core.md) first.
+The app receives e-invoices by upload or by e-mail and reads them through Haflinger in the background. It shows what they say and what is wrong with them, and turns each into a purchase invoice draft that a person reviews and submits. Incoming invoices come from anyone: they are read only through Haflinger, in a background job, with a size limit, and the app never shows them inside ERPNext's pages. Read [REQ-001](req-001-core.md) first.
 
 Out of scope: receiving through Peppol or a provider's interface; scanning for viruses, which the infrastructure does; linking to purchase orders and purchase receipts; linking a credit note to the purchase invoice it corrects; Skonto in a form other than XRechnung's (HAFL-REQ-001-PRS-F008), such as free text in the payment terms (BT-20), which the reviewer reads in the terms the intake shows; rendering the received XML as a readable invoice (HAFL-ITEM-005); answering or rejecting an invoice towards its supplier.
 
@@ -20,8 +20,8 @@ Key constraints: Haflinger reads CII, UBL and ZUGFeRD PDFs (HAFL-REQ-003), in th
 The personas are REQ-001's.
 
 - REQ-003-P1-1. As the operator, I need e-invoices that arrive by e-mail or that I upload to become purchase invoice drafts, so that I don't type them.
-- REQ-003-P1-2. As the operator, I need every file that arrives to be visible with its state, also when it can't be read or isn't an e-invoice, so that no invoice gets lost in the mailbox.
-- REQ-003-P1-3. As the operator, I need the supplier, our company and the items recognized, and never guessed, so that a draft books to the right accounts.
+- REQ-003-P1-2. As the operator, I need every file that arrives to be visible with its state, even when it can't be read or isn't an e-invoice, so that no invoice gets lost in the mailbox.
+- REQ-003-P1-3. As the operator, I need the supplier, our company and the items recognized, never guessed, so that a draft books to the right accounts.
 - REQ-003-P1-4. As the operator, I need to be warned of an invoice I already have and of bank details the supplier hasn't used before, so that I neither pay twice nor pay a fraudster.
 - REQ-003-P1-5. As the operator, I need to see what is wrong with an e-invoice, and to confirm that I checked it before I book one with errors, so that input VAT isn't claimed from an invoice unknowingly.
 - REQ-003-P2-1. As the administrator, I need received files handled so that none of them can harm the system or a user.
@@ -34,12 +34,12 @@ The personas are REQ-001's.
 
 ## Terms
 
-- **Intake**: the app's record of one received e-invoice, or of one e-mail or upload in which none was found, holding the received files, the intake's status, what Haflinger read, its findings and the purchase invoice draft made from it.
+- **Intake**: the app's record of one received e-invoice, or of one e-mail or upload in which none was found. It holds the received files, the intake's status, what Haflinger read, its findings and the purchase invoice draft made from it.
 - **Received file**: a file uploaded to an intake or attached to the e-mail it came from.
-- **XML file, PDF**: a received file whose content starts, after an optional byte order mark and white space, with `<?xml` or with `<` and a letter, but not with `<html` in any case of letters; a received file whose first 1,024 bytes hold `%PDF-`. Its name doesn't count.
+- **XML file, PDF**: an XML file is a received file whose content starts, after an optional byte order mark and white space, with `<?xml` or with `<` and a letter, but not with `<html` in any letter case; a PDF is a received file whose first 1,024 bytes hold `%PDF-`. A file's name doesn't count.
 - **E-invoice file**: the XML file, or the PDF holding an XML, that an intake's e-invoice is read from.
 - **Reading**: Haflinger's `read_invoice` and `validate` on an XML file or a PDF, and its German VAT check where REQ-001-PRS-F009 says; for a PDF, the rules and the check run on the XML it holds.
-- **Recognized**: found by a rule of this spec as exactly one ERPNext record that isn't disabled; several or none is not recognized. VAT identifiers and IBANs are compared as REQ-001-PRS-F010 says, tax numbers and names exactly as they are stored.
+- **Recognized**: found by a rule of this spec as exactly one ERPNext record that isn't disabled; a rule that finds several or none hasn't recognized one. VAT identifiers and IBANs are compared as REQ-001-PRS-F010 says, tax numbers and names exactly as they are stored.
 - **Reviewer**: the operator checking a draft before submitting it.
 - **MB**: 1,048,576 bytes, as Frappe counts its own file size limit.
 
@@ -47,13 +47,13 @@ The personas are REQ-001's.
 
 #### REQ-003-URS-F001: Received by upload and by e-mail
 
-**Description**: The app SHALL take e-invoices that the operator uploads and that arrive in a mailbox ERPNext reads, as CII, UBL or ZUGFeRD PDF.
+**Description**: The app SHALL take e-invoices as CII, UBL or ZUGFeRD PDF, both those the operator uploads and those that arrive in a mailbox ERPNext reads.
 
 **Related User Stories**: REQ-003-P1-1 | **Rationale**: Since 2025 every business in Germany must be able to receive e-invoices, and e-mail is an accepted and common way to send them; uploading covers the rest, such as a supplier's portal.
 
 #### REQ-003-URS-F002: Nothing lost
 
-**Description**: The app SHALL show every received e-invoice and every e-mail or upload without one as an intake with its status, the files it couldn't read or wouldn't read included, and SHALL leave no intake in a status the operator can't move it out of, other than Closed and Draft made.
+**Description**: The app SHALL show every received e-invoice, and every e-mail or upload without one, as an intake with its status, including the files it couldn't or wouldn't read. It SHALL leave no intake in a status the operator can't move it out of, other than Closed and Draft made.
 
 **Related User Stories**: REQ-003-P1-2
 
@@ -65,13 +65,13 @@ The personas are REQ-001's.
 
 #### REQ-003-URS-F004: A draft to review
 
-**Description**: The app SHALL turn a read e-invoice into a purchase invoice draft that holds its values and the e-invoice itself, and SHALL NOT submit it.
+**Description**: The app SHALL turn a read e-invoice into a purchase invoice draft that holds the e-invoice's values and the e-invoice itself, and SHALL NOT submit the draft.
 
 **Related User Stories**: REQ-003-P1-1 | **Rationale**: A person decides what is booked and paid.
 
 #### REQ-003-URS-F005: Not paid twice
 
-**Description**: The app SHALL NOT make a draft from an e-invoice it already has, and SHALL warn where a supplier's invoice number is already known or the invoice is paid or collected already.
+**Description**: The app SHALL NOT make a draft from an e-invoice it already has, and SHALL warn where a supplier's invoice number is already known or where the invoice is already paid or collected.
 
 **Related User Stories**: REQ-003-P1-4
 
@@ -83,9 +83,9 @@ The personas are REQ-001's.
 
 #### REQ-003-URS-F007: Findings shown and confirmed
 
-**Description**: The app SHALL show what Haflinger finds in an e-invoice, and SHALL let a purchase invoice from an e-invoice with a blocking finding be submitted only once the reviewer confirmed checking them.
+**Description**: The app SHALL show what Haflinger finds in an e-invoice, and SHALL let a purchase invoice from an e-invoice with a blocking finding be submitted only once the reviewer has confirmed checking the findings.
 
-**Related User Stories**: REQ-003-P1-5 | **Rationale**: Input VAT is deductible only from an invoice that meets §14 UStG (§15 UStG); an error of the official rules doesn't always mean it doesn't, so a person decides, and the confirmation records who.
+**Related User Stories**: REQ-003-P1-5 | **Rationale**: Input VAT is deductible only from an invoice that meets §14 UStG (§15 UStG); an error of the official rules doesn't always mean the invoice falls short of it, so a person decides, and the confirmation records who.
 
 #### REQ-003-URS-F008: Totals agree
 
@@ -114,30 +114,30 @@ The personas are REQ-001's.
 **Description**: The app SHALL add an intake record with one of these statuses, each shown with its reason:
 
 - **Received**: not read yet.
-- **Draft made**: a purchase invoice draft was made from it, linked.
+- **Draft made**: a purchase invoice draft was made from it, and is linked.
 - **Waiting**: read, and waiting for the operator, with the reason: company or supplier not recognized, a known invoice number, a type of document the app doesn't make a draft of, a PDF and an XML file that differ, a unit to pick, a code or value the draft can't take, or the draft deleted.
-- **Duplicate**: its e-invoice file is identical to another intake's (REQ-003-PRS-F013), linked.
-- **Failed**: no e-invoice was read, and an XML file, a PDF, or the XML a PDF holds, was refused by Haflinger, as a PDF it can't read or take the invoice out of, with Haflinger's reason; or an XML file or PDF, or the invoice a PDF holds, was too large or over the time limit, its own or Haflinger's, or the reading stopped.
-- **Not an e-invoice**: no XML file, and no PDF that holds an invoice under a name the standards give it, with Haflinger's reason for each PDF.
+- **Duplicate**: its e-invoice file is identical to another intake's (REQ-003-PRS-F013), with a link to that intake.
+- **Failed**: no e-invoice was read, for one of these causes: Haflinger refused an XML file, a PDF or the XML a PDF holds, as a PDF it can't read or can't take the invoice out of, with Haflinger's reason; an XML file or PDF, or the invoice a PDF holds, was too large or over the time limit, its own or Haflinger's; or the reading stopped.
+- **Not an e-invoice**: the intake has no XML file, and no PDF that holds an invoice under a name the standards give it; Haflinger's reason is shown for each PDF.
 - **Closed**: closed by the operator.
 
-It SHALL show its received files, the files the e-invoice holds (BT-125), the e-mail's sender, subject and date where it came by e-mail, every business term Haflinger read, in the groups of EN 16931 (among them the parties, the invoice number, dates and type, the delivery date or period, the buyer reference and order, the lines, the totals, the amount due, the payment terms and instructions, the notes and the invoices a credit note corrects), the findings (REQ-003-PRS-F006) and a link to the draft.
+The intake SHALL show: its received files; the files the e-invoice holds (BT-125); the e-mail's sender, subject and date, where it came by e-mail; every business term Haflinger read, in the groups of EN 16931 (among them the parties, the invoice number, dates and type, the delivery date or period, the buyer reference and order, the lines, the totals, the amount due, the payment terms and instructions, the notes and the invoices a credit note corrects); the findings (REQ-003-PRS-F006); and a link to the draft.
 
 **Related URS**: REQ-003-URS-F002 | **Rationale**: For an e-invoice sent as XML alone, the intake is the only readable form of it until rendering comes (HAFL-ITEM-005).
 
-**Definition of Done**: each status is reached through its cause and shows its reason; an e-invoice with a payment term, a delivery period and a prepaid amount shows each on the intake, and for an e-mail its sender and subject (`test_intake`, in a bench).
+**Definition of Done**: each status is reached through its cause and shows its reason; an e-invoice with a payment term, a delivery period and a prepaid amount shows each on the intake, and an intake from an e-mail shows the e-mail's sender and subject (`test_intake`, in a bench).
 
 #### REQ-003-PRS-F002: No intake stuck
 
-**Description**: The operator SHALL be able to close an intake in any status but Draft made, and a closed intake stays listed. The operator SHALL be able to read again an intake that has no draft, which replaces what was read and found, but keeps the company and supplier the intake has. While an intake is being read, within the time its job may take, it can be neither closed nor read again. Deleting an intake's draft SHALL return the intake to Waiting, "draft deleted". An intake whose reading started and neither ended nor failed, as when the worker is stopped for lack of memory, SHALL get Failed, "reading stopped", within 15 minutes of the start, unless an e-invoice was read, which then goes on as REQ-003-PRS-F015 says.
+**Description**: The operator SHALL be able to close an intake in any status but Draft made; a closed intake stays listed. The operator SHALL be able to read again an intake that has no draft; reading it again replaces what was read and found, but keeps the intake's company and supplier. While an intake is being read, within the time its job may take, it can be neither closed nor read again. Deleting an intake's draft SHALL return the intake to Waiting, "draft deleted". An intake whose reading started but neither ended nor failed, as when the worker is stopped for lack of memory, SHALL get Failed, "reading stopped", within 15 minutes of the start, unless an e-invoice was read; that intake then goes on as REQ-003-PRS-F015 says.
 
-**Related URS**: REQ-003-URS-F002 | **Rationale**: Every status has a way out: a reading can fail for a passing cause, and a Haflinger update can read what an older version couldn't. A reading may take its job's 6 minutes (REQ-003-PRS-F005), and Frappe's scheduler looks every 4 minutes by default, so 15 minutes leave room for both.
+**Related URS**: REQ-003-URS-F002 | **Rationale**: Every status has a way out: a reading can fail for a passing cause, and a Haflinger update can read what an older version couldn't. A reading may take its job's 6 minutes (REQ-003-PRS-F005), and Frappe's scheduler checks every 4 minutes by default, so 15 minutes leave room for both.
 
-**Definition of Done**: an intake in Waiting, Failed and Not an e-invoice can each be closed, one in Draft made can't; reading a Failed intake again with the cause removed reaches Draft made; deleting a draft gives Waiting, "draft deleted", and "Create draft" makes a new one; an intake in Received can be closed and read again, but not while it is being read; an intake marked as reading 16 minutes ago with no job running gets Failed, "reading stopped", and one marked a minute ago stays as it is (`test_intake_lifecycle`, `TestDraft`, in a bench).
+**Definition of Done**: an intake in Waiting, Failed and Not an e-invoice can each be closed, and one in Draft made can't; reading a Failed intake again with the cause removed reaches Draft made; deleting a draft gives Waiting, "draft deleted", and "Create draft" makes a new one; an intake in Received can be closed and read again, but not while it is being read; an intake marked as reading 16 minutes ago with no job running gets Failed, "reading stopped", and one marked a minute ago stays as it is (`test_intake_lifecycle`, `TestDraft`, in a bench).
 
 #### REQ-003-PRS-F003: Upload
 
-**Description**: The operator SHALL be able to create an intake by uploading a file, kept as a private file; it is read as REQ-003-PRS-F005 says.
+**Description**: The operator SHALL be able to create an intake by uploading a file, which is kept as a private file and read as REQ-003-PRS-F005 says.
 
 **Related URS**: REQ-003-URS-F001
 
@@ -145,23 +145,23 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F004: E-mail
 
-**Description**: The intake SHALL be selectable as the record an ERPNext e-mail account creates for each incoming e-mail ("Append To"), with the e-mail's attachments as its received files, kept as private files. Reading (REQ-003-PRS-F005) SHALL split it into one intake per e-invoice found, each holding its file; a PDF and an XML file with the same seller and invoice number (BT-1) count as one e-invoice, read from the XML file, both kept on its intake; any further file with that number is an e-invoice of its own. Where the XML the PDF holds isn't the XML file byte for byte, that intake SHALL wait, "PDF and XML differ". Attachments that are no e-invoice, and XML files Haflinger refuses beside one that was read, named with Haflinger's reason, SHALL stay on the first of the e-mail's intakes. An e-mail that Frappe adds to an existing intake, as a reply or by its subject, or files under another document, as a reply to a purchase order, SHALL give intakes of its own, as a new e-mail does, and an e-mail added to an intake SHALL be shown on its own intakes. Reading an intake of an e-mail again where it holds no files, as when taking the e-mail failed, SHALL take the e-mail's attachments again. An empty attachment holds nothing to read and is left out.
+**Description**: The intake SHALL be selectable as the record an ERPNext e-mail account creates for each incoming e-mail ("Append To"), with the e-mail's attachments as its received files, kept as private files. Reading (REQ-003-PRS-F005) SHALL split the intake into one intake per e-invoice found, each holding its file. A PDF and an XML file with the same seller and invoice number (BT-1) count as one e-invoice: it is read from the XML file, and both files are kept on its intake. Any further file with that number is an e-invoice of its own. Where the XML the PDF holds isn't the XML file byte for byte, that intake SHALL wait, "PDF and XML differ". Attachments that are no e-invoice, and XML files that Haflinger refuses beside one that was read, SHALL stay on the first of the e-mail's intakes, the refused XML files named with Haflinger's reason. An e-mail that Frappe adds to an existing intake (as a reply, or by its subject) or files under another document (as a reply to a purchase order) SHALL give intakes of its own, as a new e-mail does. An e-mail added to an intake SHALL be shown on its own intakes. Where an intake of an e-mail holds no files, as when taking the e-mail failed, reading it again SHALL take the e-mail's attachments again. An empty attachment holds nothing to read and is left out.
 
-**Related URS**: REQ-003-URS-F001, REQ-003-URS-F002 | **Rationale**: Frappe reads the mailbox, and the app needs no mail code of its own; but Frappe adds a reply to the record the first e-mail made, and a supplier's monthly invoice can arrive as one.
+**Related URS**: REQ-003-URS-F001, REQ-003-URS-F002 | **Rationale**: Frappe reads the mailbox, and the app needs no mail code of its own; but Frappe adds a reply to the record the first e-mail made, and a supplier's monthly invoice can arrive as such a reply.
 
-**Definition of Done**: an e-mail with two XML invoices gives two intakes; one with a ZUGFeRD PDF and its XML gives one intake holding both; one whose PDF holds an XML other than the attached one gives Waiting, "PDF and XML differ"; one with a plain PDF gives one intake Not an e-invoice; one with an XML and a terms-and-conditions PDF gives one intake holding both; one with an XML invoice and an XML Haflinger refuses gives one intake, Draft made or Waiting, naming the refused file; an `ATT00001.htm` beside an invoice stays unread; a reply to an earlier e-mail, with a new invoice attached, gives a new intake and leaves the earlier one as it was; two XML files with one number give two intakes; an intake whose take failed is Failed, and reading it again takes the e-mail (`test_email`, in a bench).
+**Definition of Done**: an e-mail with two XML invoices gives two intakes; one with a ZUGFeRD PDF and its XML gives one intake holding both; one whose PDF holds an XML other than the attached one gives Waiting, "PDF and XML differ"; one with a plain PDF gives one intake Not an e-invoice; one with an XML and a terms-and-conditions PDF gives one intake holding both; one with an XML invoice and an XML Haflinger refuses gives one intake, Draft made or Waiting, naming the refused file; an `ATT00001.htm` beside an invoice stays unread; a reply to an earlier e-mail, with a new invoice attached, gives a new intake and leaves the earlier one as it was; two XML files with one number give two intakes; an intake whose taking of the e-mail failed is Failed, and reading it again takes the e-mail (`test_email`, in a bench).
 
 #### REQ-003-PRS-F005: Reading in the background
 
-**Description**: The app SHALL read an intake's received files in one background job, never while they are uploaded or while the e-mail is received, and store what Haflinger read and found on the intake. It SHALL read XML files and PDFs only, and only through Haflinger; other received files stay unread. The job SHALL end within 6 minutes; files it hasn't read by then stay unread, named so on the intake.
+**Description**: The app SHALL read an intake's received files in one background job, never while they are uploaded or while the e-mail is received, and store on the intake what Haflinger read and found. It SHALL read XML files and PDFs only, and only through Haflinger; other received files stay unread. The job SHALL end within 6 minutes; files it hasn't read by then stay unread, and the intake names them as such.
 
 **Related URS**: REQ-003-URS-NF001
 
-**Definition of Done**: with the queue not run, an uploaded intake stays Received, and after the job ran it is Draft made or Waiting; a `.docx` attached beside an XML invoice stays unread on its intake; with the job's limit lowered in a test, an e-mail with four XML files ends with the files not read named (`test_reading`, in a bench); the app's code opens no received file with an XML or PDF parser of its own (inspection).
+**Definition of Done**: with the queue not run, an uploaded intake stays Received, and after the job ran it is Draft made or Waiting; a `.docx` attached beside an XML invoice stays unread on its intake; with the job's limit lowered in a test, an e-mail with four XML files ends with the unread files named (`test_reading`, in a bench); the app's code opens no received file with an XML or PDF parser of its own (inspection).
 
 #### REQ-003-PRS-F006: The findings
 
-**Description**: The intake SHALL show the findings of reading, of the official rules and of the German VAT check, each as its own list, with the purchase invoice field's label and row where the mapping knows them (REQ-001-PRS-F004). Where the official rules or the German check give no verdict, as when they pass their time limit (REQ-003-PRS-F008), their list SHALL say so, and that counts as a blocking finding. The draft SHALL show that the e-invoice has findings, how many are blocking, and a link to the intake.
+**Description**: The intake SHALL show the findings of reading, of the official rules and of the German VAT check, each in a list of its own, with the purchase invoice field's label and row where the mapping knows them (REQ-001-PRS-F004). Where the official rules or the German check give no verdict, as when they pass their time limit (REQ-003-PRS-F008), their list SHALL say so, and the missing verdict counts as a blocking finding. The draft SHALL show that the e-invoice has findings, how many are blocking, and a link to the intake.
 
 **Related URS**: REQ-003-URS-F007
 
@@ -169,7 +169,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F007: Size limit
 
-**Description**: The app SHALL pass an XML file or a PDF to Haflinger only up to 20 MB, and Haflinger SHALL read an invoice a PDF holds only up to 20 MB once unpacked. A larger one SHALL stay unread: on an intake with no other e-invoice it SHALL give Failed, "too large"; beside an e-invoice it stays on that one's intake, named as too large, with Haflinger's reason where Haflinger found it so.
+**Description**: The app SHALL pass an XML file or a PDF to Haflinger only up to 20 MB, and Haflinger SHALL read an invoice a PDF holds only up to 20 MB once unpacked. A larger file or invoice SHALL stay unread. On an intake with no other e-invoice, it SHALL give Failed, "too large"; beside an e-invoice, it stays on that e-invoice's intake, named as too large, with Haflinger's reason where Haflinger found it too large.
 
 **Related URS**: REQ-003-URS-NF001 | **Rationale**: Haflinger's default of 100 MB is for files of any origin; 20 MB is several times a large invoice with attachments, and a crafted XML takes many times its size in memory ([ITEM-001](../backlog/item-001-invoices-in-erpnext.md)).
 
@@ -177,15 +177,15 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F008: Time limit
 
-**Description**: Reading a file SHALL end within 2 minutes, its official rules and German check included, each of which SHALL end within 45 seconds. Where reading as a whole doesn't end in time, or Haflinger stops looking for the invoice in a PDF for its own time limit, the intake SHALL get Failed, "time limit", with Haflinger's reason where it gave one, and keep no partial result; where only the rules or the check don't, REQ-003-PRS-F006's "no verdict" applies.
+**Description**: Reading a file, its official rules and German check included, SHALL end within 2 minutes; the rules and the check SHALL each end within 45 seconds. Where the reading as a whole doesn't end in time, or Haflinger stops looking for the invoice in a PDF because of its own time limit, the intake SHALL get Failed, "time limit", with Haflinger's reason where it gave one, and keep no partial result. Where only the rules or the check don't end in time, REQ-003-PRS-F006's "no verdict" applies.
 
-**Related URS**: REQ-003-URS-NF001 | **Rationale**: Haflinger's rules end within their own limit (HAFL-REQ-002-PRS-NF004), its reading doesn't; 2 minutes is many times a normal reading and keeps a worker free for the rest.
+**Related URS**: REQ-003-URS-NF001 | **Rationale**: Haflinger's rules end within their own limit (HAFL-REQ-002-PRS-NF004), but its reading doesn't; 2 minutes is many times a normal reading and keeps a worker free for the rest.
 
 **Definition of Done**: with the reading's limit lowered to a fraction of a second in a test, the intake gets Failed, "time limit", without read values (`test_reading_time_limit`, in a bench); a PDF Haflinger stops looking in for its time gives "time limit", with Haflinger's reason on its file (`test_a_pdf_haflinger_stops_looking_in_for_its_time_is_out_of_time`; `TestTimeLimit`, in a bench).
 
 #### REQ-003-PRS-F009: Files only for download
 
-**Description**: The links the intake and the draft offer to received files, and to the files an e-invoice holds (BT-125), SHALL send them as attachments with the content type `application/octet-stream`. The app SHALL store the files an e-invoice holds as private files of the intake, with names of ASCII letters, digits, `.`, `-` and `_` only, and SHALL show no received or held file in a page of its own. A held file Frappe refuses to store SHALL be listed on the intake as not kept, with Frappe's reason; the intake is read all the same.
+**Description**: The links the intake and the draft offer to received files, and to the files an e-invoice holds (BT-125), SHALL send them as attachments with the content type `application/octet-stream`. The app SHALL store the files an e-invoice holds as private files of the intake, with names made only of ASCII letters, digits, `.`, `-` and `_`, and SHALL show no received or held file in a page of its own. A held file Frappe refuses to store SHALL be listed on the intake as not kept, with Frappe's reason; the intake is still read.
 
 **Related URS**: REQ-003-URS-NF002
 
@@ -193,7 +193,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F010: Our company recognized
 
-**Description**: The app SHALL recognize the company the e-invoice is for. Where it states a buyer VAT identifier (BT-48), by that against the companies' tax IDs. Where it states none, by the buyer's name (BT-44) against the companies' names; else, on a site with one company, that company, with a warning on the intake and the draft that names the buyer. Otherwise the intake SHALL wait for the operator to choose one, also where BT-48 matches no company.
+**Description**: The app SHALL recognize the company the e-invoice is for. Where the e-invoice states a buyer VAT identifier (BT-48), the company is recognized by it, against the companies' tax IDs. Where it states none, the company is recognized by the buyer's name (BT-44) against the companies' names; failing that, on a site with one company, it is that company, with a warning on the intake and the draft that names the buyer. Otherwise, and also where BT-48 matches no company, the intake SHALL wait for the operator to choose one.
 
 **Related URS**: REQ-003-URS-F003 | **Rationale**: A buyer VAT identifier that isn't ours marks an invoice sent to the wrong address, or a forged one, even on a site with one company.
 
@@ -201,7 +201,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F011: The supplier recognized
 
-**Description**: The app SHALL recognize the supplier by these steps in order, going to the next only where a step finds none: the seller's VAT identifier (BT-31) against the suppliers' tax IDs; the seller's tax number (BT-32) against the same; the seller's name (BT-27) against the suppliers' names; the account (BT-84) of each credit transfer against the suppliers' bank accounts that aren't disabled, where the e-invoice names no payee (BG-10) other than the seller. A step that finds several, a supplier found by name or account whose tax ID is set and is neither BT-31 nor BT-32 where the e-invoice states one, and no supplier found, SHALL each make the intake wait, with the reason; the operator SHALL be able to choose an existing supplier on it. Where the supplier recognized or chosen has no tax ID, the intake SHALL offer to record the e-invoice's BT-31, else BT-32, as its tax ID. The e-mail's sender SHALL NOT count.
+**Description**: The app SHALL recognize the supplier by these steps in order, going to the next only where a step finds none: the seller's VAT identifier (BT-31) against the suppliers' tax IDs; the seller's tax number (BT-32) against the same; the seller's name (BT-27) against the suppliers' names; the account (BT-84) of each credit transfer against the suppliers' bank accounts that aren't disabled, where the e-invoice names no payee (BG-10) other than the seller. Each of these SHALL make the intake wait, with the reason: a step that finds several suppliers; a supplier found by name or account whose tax ID is set and is neither BT-31 nor BT-32, where the e-invoice states either; no supplier found. The operator SHALL be able to choose an existing supplier on the waiting intake. Where the supplier recognized or chosen has no tax ID, the intake SHALL offer to record the e-invoice's BT-31, else BT-32, as its tax ID. The e-mail's sender SHALL NOT count.
 
 **Related URS**: REQ-003-URS-F003 | **Rationale**: An e-mail's sender is easily forged; a stated identifier that contradicts the supplier found marks a forged invoice or a second supplier of the same name.
 
@@ -209,7 +209,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F012: A supplier created by the operator
 
-**Description**: The app SHALL NOT create a supplier itself. An intake waiting for its supplier SHALL offer the operator to create one from the e-invoice, with its name (BT-27), its address (BG-5) and as tax ID its VAT identifier (BT-31), else its tax number (BT-32), and no bank account. Where the address lacks a part ERPNext requires of one, its first line (BT-35), city (BT-37) or country (BT-40), or has a country code REQ-001-PRS-F002 reports, the supplier SHALL be created without it, and the intake SHALL say what is missing, for the operator to add the address.
+**Description**: The app SHALL NOT create a supplier itself. An intake waiting for its supplier SHALL offer the operator to create one from the e-invoice: with the seller's name (BT-27) and address (BG-5), the seller's VAT identifier (BT-31), else tax number (BT-32), as tax ID, and no bank account. Where the address lacks a part ERPNext requires of one — its first line (BT-35), city (BT-37) or country (BT-40) — or has a country code that REQ-001-PRS-F002 reports, the supplier SHALL be created without the address, and the intake SHALL say what is missing, so that the operator can add the address.
 
 **Related URS**: REQ-003-URS-F003 | **Rationale**: A bank account taken from an invoice would silence REQ-003-PRS-F019 for the supplier's next forged one.
 
@@ -225,7 +225,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F014: A known invoice number
 
-**Description**: An e-invoice whose invoice number (BT-1) an intake read earlier and in Draft made or Waiting, or a purchase invoice that isn't cancelled, of the same supplier already has SHALL give Waiting with a warning linking it, also where the operator chooses the supplier; the operator MAY make the draft all the same.
+**Description**: An e-invoice SHALL give Waiting, with a warning linking to the earlier record, where its invoice number (BT-1) is already held by an intake of the same supplier that was read earlier and is in Draft made or Waiting, or by a purchase invoice of the same supplier that isn't cancelled. This holds also where the operator chooses the supplier; the operator MAY make the draft all the same.
 
 **Related URS**: REQ-003-URS-F005 | **Rationale**: A second file with a known number may be a correction; only the operator can tell. ERPNext's own check of supplier invoice numbers is off by default; switched on, it refuses such a draft too, and REQ-003-PRS-F016 applies.
 
@@ -233,7 +233,7 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 
 #### REQ-003-PRS-F015: The draft
 
-**Description**: Where an intake is read, its company and supplier are recognized and nothing else makes it wait, the app SHALL make the purchase invoice draft at once; otherwise once the operator resolves the reason and clicks "Create draft". The draft SHALL hold these values, as REQ-001-PRS-F001 and REQ-001-PRS-NF001 say, and the e-invoice files read, kept as REQ-001-PRS-F005 says:
+**Description**: Where an intake is read, its company and supplier are recognized and nothing else makes it wait, the app SHALL make the purchase invoice draft at once, and otherwise once the operator has resolved the reason and clicked "Create draft". The draft SHALL hold the e-invoice files read, kept as REQ-001-PRS-F005 says, and these values, as REQ-001-PRS-F001 and REQ-001-PRS-NF001 say:
 
 | Purchase invoice | From | Where the term is absent |
 | :- | :- | :- |
@@ -255,20 +255,20 @@ It SHALL show its received files, the files the e-invoice holds (BT-125), the e-
 | Additional discount | The sum of the document allowances (BT-107), on the net total | None |
 | Taxes | REQ-003-PRS-F020 | — |
 
-The unit of measure SHALL be the one that carries the unit code in the code list; where several do, the one among them that is the recognized item's stock unit or one of its conversion units. Where none or still several are left, the intake SHALL wait, and the operator SHALL be able to pick the unit for that code on it.
+The unit of measure SHALL be the one that carries the unit code in the code list; where several do, the one among them that is the recognized item's stock unit or one of its conversion units. Where none is left, or several still are, the intake SHALL wait, and the operator SHALL be able to pick the unit for that code on the intake.
 
-The rate SHALL be the net price (BT-146) divided by its base quantity (BT-149, else 1) where that times the quantity gives the line's net amount (BT-131); else the net amount divided by the quantity, at the rate field's precision, reported as REQ-001-PRS-NF001 says where it had to be rounded. Any other code REQ-001-PRS-F002 reports SHALL make the intake wait, naming the code and the line.
+The rate SHALL be the net price (BT-146) divided by its base quantity (BT-149, else 1), where that rate times the quantity gives the line's net amount (BT-131); otherwise, the net amount divided by the quantity, at the rate field's precision, and reported as REQ-001-PRS-NF001 says where it had to be rounded. Any other code that REQ-001-PRS-F002 reports, other than a unit code, SHALL make the intake wait, naming the code and the line.
 
-An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit note SHALL give a return against no purchase invoice, its quantities and its additional discount negative, as ERPNext stores them; a credit note is one whose type code Haflinger reports as a credit note (HAFL-REQ-001-PRS-F007). An e-invoice of type `380` or `384` whose net total (BT-109) is negative SHALL give such a return too, its quantities as stated. Any other type code SHALL make the intake wait, naming it; the operator MAY make the draft all the same, as an invoice. The app SHALL NOT submit the draft.
+An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit note, that is an e-invoice whose type code Haflinger reports as a credit note (HAFL-REQ-001-PRS-F007), SHALL give a return against no purchase invoice, with its quantities and its additional discount negative, as ERPNext stores them. An e-invoice of type `380` or `384` whose net total (BT-109) is negative SHALL also give such a return, with its quantities as stated. Any other type code SHALL make the intake wait, naming the code; the operator MAY make the draft all the same, as an invoice. The app SHALL NOT submit the draft.
 
-**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext refuses a return against an invoice whose items, quantities or exchange rate differ, as a credit note for a price reduction does; the corrected invoice's number in the remarks lets the reviewer find it. German suppliers often correct an invoice with a negative one rather than a credit note. The company's "Default Cost of Goods Sold Account" gives a line without an item the account ERPNext requires; the reviewer corrects it. Which codes mean a credit note is format knowledge, which belongs in Haflinger.
+**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext refuses a return against an invoice whose items, quantities or exchange rate differ, as they do for a credit note for a price reduction; the corrected invoice's number in the remarks lets the reviewer find that invoice. German suppliers often correct an invoice with a negative one rather than a credit note. The company's "Default Cost of Goods Sold Account" gives a line without an item the account ERPNext requires; the reviewer corrects it. Which codes mean a credit note is format knowledge, which belongs in Haflinger.
 
 **Definition of Done**:
 
 - For each row, a test reads an e-invoice that states the term and finds it on the draft, and with the term absent finds what the third column says.
 - A line of 3 at a net price of 250.00 per 100, net amount 7.50, gives the rate 2.50; a line of 3 at 3.33, net amount 10.00, gives the rate 3.33 and the report naming BT-131 and the field.
-- With "Nos" and "Stk" both carrying `H87`, a line of an item whose stock unit is "Stk" gets "Stk", and a line without an item gives Waiting, where the operator's pick of "Nos" makes the draft.
-- A credit note `381` naming invoice `RE-1001` gives a return against no purchase invoice, with negative quantities and `RE-1001` in its remarks; an invoice `384` with a negative net total gives a return; one `384` with a positive net total gives Waiting naming it.
+- With "Nos" and "Stk" both carrying `H87`, a line of an item whose stock unit is "Stk" gets "Stk", and a line without an item gives Waiting; the operator's pick of "Nos" then makes the draft.
+- A credit note `381` naming invoice `RE-1001` gives a return against no purchase invoice, with negative quantities and `RE-1001` in its remarks; an invoice `384` with a negative net total gives a return; one `384` with a positive net total gives Waiting naming the code.
 - A due date later than the supplier's payment terms allow gives ERPNext's due date and the warning naming BT-9.
 - A freight charge gives a line named after its reason, in the Default Stock UOM, with the company's Default Cost of Goods Sold Account.
 - The draft has the e-invoice attached; no draft is ever submitted by the app (`test_draft`, in a bench).
@@ -277,13 +277,13 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 **Description**: Where ERPNext refuses to save a draft the app makes, the intake SHALL wait with ERPNext's message, and no draft SHALL remain.
 
-**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext checks more than this spec lists, such as a missing expense account and its own check of invoice numbers; it saves a draft with a negative line among positive ones, which the totals check and the reviewer see (read in ERPNext 16 on 2026-12-06). Where the cause is in ERPNext, the operator fixes it and creates the draft again; where it is in the e-invoice, the operator enters the invoice by hand and closes the intake.
+**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext checks more than this spec lists, such as a missing expense account and its own check of invoice numbers. It does save a draft with a negative line among positive ones; the totals check and the reviewer see that line (read in ERPNext 16 on 2026-12-06). Where the cause is in ERPNext, the operator fixes it and creates the draft again; where it is in the e-invoice, the operator enters the invoice by hand and closes the intake.
 
-**Definition of Done**: a company without a Default Cost of Goods Sold Account for a line without an item, and with ERPNext's check of supplier invoice numbers switched on, a known invoice number the operator makes the draft of, each give Waiting with ERPNext's message and no draft (`test_erpnext_refuses`, in a bench).
+**Definition of Done**: each of these gives Waiting with ERPNext's message and no draft: a line without an item for a company without a Default Cost of Goods Sold Account; and, with ERPNext's check of supplier invoice numbers switched on, a known invoice number the operator makes the draft of (`test_erpnext_refuses`, in a bench).
 
 #### REQ-003-PRS-F017: The items recognized
 
-**Description**: The app SHALL recognize a line's item by these steps in order, going to the next only where a step finds none: the seller's item identifier (BT-155) against the item's supplier part numbers for that supplier; the buyer's item identifier (BT-156) against the item codes; the standard identifier (BT-157) against the items' barcodes, each compared exactly. An item that is disabled, isn't a purchase item or has variants doesn't count. A line without a recognized item SHALL have none. A line with one SHALL keep the e-invoice's rate, whatever ERPNext's price lists and pricing rules say.
+**Description**: The app SHALL recognize a line's item by these steps in order, going to the next only where a step finds none: the seller's item identifier (BT-155) against the items' supplier part numbers for that supplier; the buyer's item identifier (BT-156) against the item codes; the standard identifier (BT-157) against the items' barcodes, each compared exactly. An item that is disabled, isn't a purchase item or has variants doesn't count. A line without a recognized item SHALL have none. A line with a recognized item SHALL keep the e-invoice's rate, whatever ERPNext's price lists and pricing rules say.
 
 **Related URS**: REQ-003-URS-F003
 
@@ -291,7 +291,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F018: Supplier part numbers learnt
 
-**Description**: When a purchase invoice made from an intake is submitted, the app SHALL record the supplier's item number each line with an item keeps (REQ-003-PRS-F015) as that item's supplier part number for the supplier, where the item has none for it yet, no other item has that number for the supplier and the submitting user may edit the item, and SHALL note the purchase invoice on the item.
+**Description**: When a purchase invoice made from an intake is submitted, the app SHALL record the supplier's item number that each line with an item keeps (REQ-003-PRS-F015) as that item's supplier part number for the supplier, where the item has none for the supplier yet, no other item has that number for the supplier, and the submitting user may edit the item; where it records one, it SHALL note the purchase invoice on the item.
 
 **Related URS**: REQ-003-URS-F003 | **Rationale**: The reviewer who sets an item on a line teaches the app the supplier's number for it; the note shows where an item's part number came from. A number two items had for one supplier would recognize neither (REQ-003-PRS-F017).
 
@@ -299,7 +299,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F019: The IBAN warning
 
-**Description**: Where an e-invoice asks for payment by credit transfer to an account (BT-84) that none of the supplier's bank accounts that aren't disabled holds, as IBAN or account number, and its payment means isn't one REQ-003-PRS-F024 names, the intake and the draft SHALL show a warning naming the account, and the payee (BG-10) where it isn't the seller. The warning SHALL offer the operator to add the account to the supplier, which ends it for this and later e-invoices.
+**Description**: Where an e-invoice asks for payment by credit transfer to an account (BT-84) that none of the supplier's bank accounts that aren't disabled holds, as IBAN or account number, and its payment means isn't one that REQ-003-PRS-F024 names, the intake and the draft SHALL show a warning naming the account, and naming the payee (BG-10) where the payee isn't the seller. The warning SHALL offer the operator to add the account to the supplier; adding it ends the warning for this and later e-invoices.
 
 **Related URS**: REQ-003-URS-F006
 
@@ -307,15 +307,15 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F020: The taxes
 
-**Description**: The draft's purchase taxes and charges template SHALL be the company's template linked (REQ-001-PRS-F003) to the VAT category of the VAT breakdown group (BG-23) with the largest taxable amount (BT-116), the first in the e-invoice's order among equal ones; where several are linked, for the category `S`, the one holding its rate (BT-119). Each line and charge whose category (BT-151, BT-102) differs from that group, or, within `S`, whose rate (BT-152, BT-103) that template doesn't hold, SHALL get the company's item tax template linked to its category and, within `S`, holding its rate. A line in `AE` or `K`, whose VAT the buyer owes at a rate the e-invoice doesn't state, SHALL get no item tax template where the purchase template holds no rate but 0, and the intake and the draft SHALL say that the reviewer chooses it. Where no template fits, or several, the field SHALL stay empty, and the intake and the draft SHALL say why, naming the category and rate. Disabled templates don't count.
+**Description**: The draft's purchase taxes and charges template SHALL be the company's template linked (REQ-001-PRS-F003) to the VAT category of the VAT breakdown group (BG-23) with the largest taxable amount (BT-116), the first in the e-invoice's order among groups with equal amounts; where several templates are linked and the category is `S`, the one holding the group's rate (BT-119). Each line and charge whose category (BT-151, BT-102) differs from that group's, or, within `S`, whose rate (BT-152, BT-103) that template doesn't hold, SHALL get the company's item tax template that is linked to its category and, within `S`, holds its rate. A line in `AE` or `K`, whose VAT the buyer owes at a rate the e-invoice doesn't state, SHALL get no item tax template where the purchase template holds no rate other than 0; the intake and the draft SHALL then say that the reviewer chooses the item tax template. Where no template fits, or several do, the field SHALL stay empty, and the intake and the draft SHALL say why, naming the category and rate. Disabled templates don't count.
 
 **Related URS**: REQ-003-URS-F004 | **Rationale**: The same links the outgoing direction reads (REQ-001-PRS-F003), read the other way. The rate decides only within `S`: a reverse-charge invoice (`AE`) states 0 %, while the buyer's templates hold 19 % and −19 %. ERPNext's German setup keeps its rates in item tax templates and its purchase templates at 0 % (read in ERPNext 16 on 2026-12-06); other setups have a purchase template per rate; both fit.
 
-**Definition of Done**: with ERPNext's German setup, an e-invoice at 19 % `S` gets the purchase template linked to `S` and on its line the item tax template linked to `S` holding 19 %, and ERPNext computes its VAT; with a purchase template holding 19 %, one with lines at 19 % and 7 % gets that template, and only the 7 % line and a 7 % charge the item tax template holding 7 %; one at 0 % `AE` gets the template linked to `AE` and, with ERPNext's German setup, the note that the reviewer chooses the item tax template; one at `Z` with no linked template gets none and the reason, on the intake and the draft (`test_taxes`, in a bench).
+**Definition of Done**: with ERPNext's German setup, an e-invoice at 19 % `S` gets the purchase template linked to `S` and on its line the item tax template linked to `S` holding 19 %, and ERPNext computes its VAT; with a purchase template holding 19 %, one with lines at 19 % and 7 % gets that template, and only the 7 % line and a 7 % charge get the item tax template holding 7 %; one at 0 % `AE` gets the template linked to `AE` and, with ERPNext's German setup, the note that the reviewer chooses the item tax template; one at `Z` with no linked template gets none and the reason, on the intake and the draft (`test_taxes`, in a bench).
 
 #### REQ-003-PRS-F021: The totals check
 
-**Description**: Once ERPNext has computed the draft, the app SHALL compare its net total, total taxes and grand total with BT-109, BT-110 and BT-112, for a return in the signs ERPNext stores, and, where the e-invoice states its VAT in the company's currency (BT-6, BT-111), the total taxes in the company's currency with BT-111, and show each difference on the draft with both values, until it is submitted.
+**Description**: Once ERPNext has computed the draft, the app SHALL compare the following and show each difference on the draft with both values, until the draft is submitted: the draft's net total, total taxes and grand total with BT-109, BT-110 and BT-112, for a return in the signs ERPNext stores; and, where the e-invoice states its VAT in the company's currency (BT-6, BT-111), the draft's total taxes in the company's currency with BT-111.
 
 **Related URS**: REQ-003-URS-F008 | **Rationale**: In another currency ERPNext converts at its own exchange rate, while the VAT the supplier owes and the buyer deducts is the one BT-111 states.
 
@@ -323,7 +323,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F022: Findings confirmed before submit
 
-**Description**: A purchase invoice made from an intake with a blocking finding, in any of REQ-003-PRS-F006's lists, SHALL be submitted only once a user ticked "Findings checked" on it; the app SHALL record that user and the time, read-only. An amendment of it SHALL need the tick again.
+**Description**: A purchase invoice made from an intake with a blocking finding, in any of REQ-003-PRS-F006's lists, SHALL be submitted only once a user has ticked "Findings checked" on it; the app SHALL record that user and the time, read-only. An amendment of such a purchase invoice SHALL need the tick again.
 
 **Related URS**: REQ-003-URS-F007
 
@@ -331,9 +331,9 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F023: Submitted with its e-invoice
 
-**Description**: A purchase invoice made from an intake SHALL be submitted only while its kept e-invoice is attached and matches its checksum (REQ-001-PRS-F007). The app SHALL attach the intake's e-invoice to an amendment of it as REQ-001-PRS-F005 says.
+**Description**: A purchase invoice made from an intake SHALL be submitted only while its kept e-invoice is attached and matches its checksum (REQ-001-PRS-F007). The app SHALL attach the intake's e-invoice to an amendment of the purchase invoice as REQ-001-PRS-F005 says.
 
-**Related URS**: REQ-003-URS-F004 | **Rationale**: Through Frappe, a draft's kept e-invoice is deleted only with the draft (REQ-001-PRS-F006); outside it, on the server or in the database, it can still go missing or change, and ERPNext doesn't copy it to an amendment.
+**Related URS**: REQ-003-URS-F004 | **Rationale**: Through Frappe, a draft's kept e-invoice is deleted only with the draft (REQ-001-PRS-F006); outside Frappe, on the server or in the database, the e-invoice can still go missing or change. ERPNext doesn't copy it to an amendment.
 
 **Definition of Done**: a draft whose e-invoice went missing outside Frappe is refused at submit with the reason, and so is one whose file was changed on disk; the amendment of a cancelled one has the e-invoice attached and submits (`test_submit_with_einvoice`, in a bench).
 
@@ -347,36 +347,36 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F025: Skonto
 
-**Description**: Where the payment terms (BT-20) state a discount for early payment in XRechnung's form, as Haflinger reads it (HAFL-REQ-001-PRS-F008), the intake and the purchase invoice made from it SHALL show each such discount: its percentage, its base amount where stated, its days and its last day, the invoice date (BT-2) plus the days, where that gives a date. Where each such discount has a last day, a percentage above 0 and no base amount or one equal to the amount due (BT-115), and the amount due equals the grand total (BT-112), the draft, also the amendment of a cancelled one, SHALL show a warning naming BT-20 and the percentage and last day of the discount that ends first, until it is submitted, while it isn't marked as paid and has a payment schedule and no row of it has the discount type "Percentage", that percentage as the discount and that day as the discount date; where no row is due on that day or later, the warning SHALL also say to move a row's due date there. The app SHALL NOT set a discount on the payment schedule itself.
+**Description**: Where the payment terms (BT-20) state a discount for early payment in XRechnung's form, as Haflinger reads it (HAFL-REQ-001-PRS-F008), the intake and the purchase invoice made from it SHALL show each such discount: its percentage, its base amount where stated, its days, and, where the invoice date (BT-2) plus the days gives a date, that date as its last day. The draft, including the amendment of a cancelled purchase invoice, SHALL show a warning until it is submitted, naming BT-20 and the percentage and last day of the discount that ends first, while all of these hold: each such discount has a last day, a percentage above 0, and no base amount or one equal to the amount due (BT-115); the amount due equals the grand total (BT-112); the draft isn't marked as paid and has a payment schedule; and no row of the schedule has the discount type "Percentage", that percentage as the discount and that day as the discount date. Where no row is due on that day or later, the warning SHALL also say to move a row's due date there. The app SHALL NOT set a discount on the payment schedule itself.
 
-**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext takes a schedule row's discount off a payment made from the invoice by the row's discount date, as a percentage of the grand total. That is the supplier's Skonto only where it applies to the whole amount due and nothing was paid in advance (BT-113) or rounded off; other discounts the reviewer takes at payment, from what the purchase invoice shows. A row holds one discount, so of several the warning names the first; ERPNext keeps no discount date on a row whose discount is 0. The reviewer sees whether it fits and enters it, as for an invoice entered by hand; the warning keeps a Skonto from being forgotten, also where ERPNext's form makes the schedule anew after a change of dates or payment terms. ERPNext refuses a discount date after the row's due date, which is the posting date where neither BT-9 nor the supplier's payment terms give one. A return and an opening purchase invoice have no schedule; one marked as paid has one that ERPNext makes anew, without a discount, each time it is saved (read in ERPNext 16.55.0 on 2026-12-06).
+**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext takes a schedule row's discount off a payment made from the invoice by the row's discount date, as a percentage of the grand total. That discount is the supplier's Skonto only where the Skonto applies to the whole amount due and nothing was paid in advance (BT-113) or rounded off; the reviewer takes other discounts at payment, from what the purchase invoice shows. A row holds one discount, so where there are several, the warning names the first; ERPNext keeps no discount date on a row whose discount is 0. The reviewer sees whether the discount fits and enters it, as for an invoice entered by hand; the warning keeps a Skonto from being forgotten, even where ERPNext's form makes the schedule anew after a change of dates or payment terms. ERPNext refuses a discount date after the row's due date, which is the posting date where neither BT-9 nor the supplier's payment terms give one. A return and an opening purchase invoice have no schedule; a purchase invoice marked as paid has a schedule that ERPNext makes anew, without a discount, each time it is saved (read in ERPNext 16.55.0 on 2026-12-06).
 
 **Definition of Done**:
 
-- An e-invoice dated 2026-11-02, due 2026-12-02, with `#SKONTO#TAGE=10#PROZENT=2.00#` shows 2 %, 10 days and 2026-11-12 on the intake and the draft; the draft's schedule has no discount, and the draft shows the warning naming BT-20, 2 % and 2026-11-12; once the reviewer enters "Percentage", 2 and 2026-11-12 on the row, the warning is gone, and the submitted purchase invoice and its amendment show the Skonto; with `#BASISBETRAG=` the amount due, the same.
+- An e-invoice dated 2026-11-02, due 2026-12-02, with `#SKONTO#TAGE=10#PROZENT=2.00#` shows 2 %, 10 days and 2026-11-12 on the intake and the draft; the draft's schedule has no discount, and the draft shows the warning naming BT-20, 2 % and 2026-11-12; once the reviewer enters "Percentage", 2 and 2026-11-12 on the row, the warning is gone, and the submitted purchase invoice and its amendment show the Skonto; with `#BASISBETRAG=` set to the amount due, the same.
 - With the supplier's payment terms template, once the schedule is replaced by the template's rows, as ERPNext's form does on a change of the posting date, the warning is back, unless the template's rows give 2 % and 2026-11-12; where they give 3 %, the warning shows.
 - One dated today, without BT-9, from a supplier without payment terms, shows the warning saying to move the due date.
 - One with `#SKONTO#TAGE=8#PROZENT=3.00#` and `#SKONTO#TAGE=14#PROZENT=2.00#` shows both, and the warning names 3 % and the eighth day.
 - Each of these shows its discounts and no warning: a base amount less than the amount due; an amount paid in advance; a credit note; a draft marked as paid; `TAGE=999999999`, shown without a last day.
-- One without such a line shows no Skonto and no warning, also where the supplier's payment terms give a discount (`test_skonto`, in a bench).
+- One without such a line shows no Skonto and no warning, even where the supplier's payment terms give a discount (`test_skonto`, in a bench).
 
 ## PRS — Non-Functional
 
 #### REQ-003-PRS-NF001: Who sees intakes
 
-**Description**: An intake, its files and its findings SHALL be visible only to users who may create purchase invoices for its company, or for at least one company while it has none. An intake SHALL be deletable only by users who may delete purchase invoices of its company, and not while a purchase invoice made from it exists.
+**Description**: An intake, its files and its findings SHALL be visible only to users who may create purchase invoices for its company, or, while the intake has no company, for at least one company. An intake SHALL be deletable only by users who may delete purchase invoices of its company, and not while a purchase invoice made from it exists.
 
-**Related URS**: REQ-001-URS-NF002 | **Rationale**: An intake holds a supplier's invoice before it is a purchase invoice; its readers are those of the purchase invoice it becomes, and it is kept as long as one.
+**Related URS**: REQ-001-URS-NF002 | **Rationale**: An intake holds a supplier's invoice before it is a purchase invoice; its readers are those of the purchase invoice it becomes, and it is kept as long as a purchase invoice made from it exists.
 
 **Definition of Done**: a user without that permission can neither list nor open an intake nor download its files; deleting an intake whose purchase invoice exists is refused, for the Administrator too (`test_intake_permissions`, `TestDraft`, in a bench).
 
 #### REQ-003-PRS-NF002: What was received, as the app recorded it
 
-**Description**: A user SHALL change an intake only in its company and its supplier, and the unit picked for each code while it waits; its other values and rows, as what was read, its findings, its files and its purchase invoice, the app alone SHALL write; the files its rows name are deleted only with the intake, or by the app as it replaces what was read, and stay attached to it. Nor SHALL a user change which purchase invoice a saved one amends, where that leads to an intake. A save, through the form or Frappe's API, that changes one of them SHALL be refused, naming it, for the Administrator too.
+**Description**: A user SHALL change an intake only while it waits, and then only in its company, its supplier and the unit picked for each code. The app alone SHALL write the intake's other values and rows, such as what was read, its findings, its files and its purchase invoice. The files its rows name are deleted only with the intake, or by the app as it replaces what was read, and stay attached to the intake. Nor SHALL a user change which purchase invoice a saved purchase invoice amends, where that leads to an intake. A save, through the form or Frappe's API, that changes any of these SHALL be refused, naming what it changes, for the Administrator too.
 
-**Related URS**: REQ-003-URS-F007, REQ-003-URS-F002 | **Rationale**: The form shows these values read-only, which Frappe doesn't enforce on the server. The purchase invoice relies on them: its findings decide whether it needs "Findings checked" (REQ-003-PRS-F022), its intake is the one that names it or the invoice it amends, and its e-invoice comes from the intake's files (REQ-003-PRS-F023).
+**Related URS**: REQ-003-URS-F007, REQ-003-URS-F002 | **Rationale**: The form shows these values read-only, but Frappe doesn't enforce that on the server. The purchase invoice relies on them: its findings decide whether it needs "Findings checked" (REQ-003-PRS-F022), its intake is the one that names it or the invoice it amends, and its e-invoice comes from the intake's files (REQ-003-PRS-F023).
 
-**Definition of Done**: saving an intake with its findings cleared, its purchase invoice, status or what was read changed, or a unit's code changed, is refused, naming the field, and so is a unit's pick changed once the intake doesn't wait, and deleting one of the files its rows name, other than with the intake, or attaching it to another record; changing its company, supplier or a unit's pick while it waits saves, as the form sends it; clearing what an amendment of a purchase invoice made from an intake amends is refused; a file a user attached to the intake beside them is deleted (`test_what_was_received_is_the_apps`, `test_files_are_deleted_only_with_their_record`, in a bench).
+**Definition of Done**: saving an intake with its findings cleared, its purchase invoice, status or what was read changed, or a unit's code changed, is refused, naming the field; so are changing a unit's pick once the intake doesn't wait, and deleting one of the files its rows name, other than with the intake, or attaching such a file to another record; changing its company, supplier or a unit's pick while it waits saves, as the form sends it; clearing what an amendment of a purchase invoice made from an intake amends is refused; a file a user attached to the intake beside them can be deleted (`test_what_was_received_is_the_apps`, `test_files_are_deleted_only_with_their_record`, in a bench).
 
 #### REQ-003-PRS-NF003: Intakes made only by upload and e-mail
 
@@ -384,7 +384,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 **Related URS**: REQ-003-URS-F001 | **Rationale**: An intake made otherwise would hold values the app never read, and could name a purchase invoice as its own (REQ-003-PRS-NF002).
 
-**Definition of Done**: inserting an intake through the API is refused, and so is one with the flags Frappe's e-mail intake sets that holds a value the app records, other than the sender and the subject (`test_what_was_received_is_the_apps`, in a bench).
+**Definition of Done**: inserting an intake through the API is refused, and so is inserting one that carries the flags Frappe's e-mail intake sets and holds a value the app records, other than the sender and the subject (`test_what_was_received_is_the_apps`, in a bench).
 
 ## Acceptance Criteria
 
@@ -394,7 +394,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 - Our company, the supplier and the items are recognized by the stated rules or left for the operator; no supplier is created without the operator.
 - Duplicates make no draft; a known invoice number waits with a warning; a credit note becomes a return naming the invoice it corrects.
 - The draft's taxes come from the templates linked to the e-invoice's VAT categories, or are left empty with the reason.
-- Bank details the supplier hasn't got, an invoice paid or collected already, and totals that differ from the e-invoice's, show as warnings on the draft.
+- Bank details the supplier hasn't got, an invoice paid or collected already, and totals that differ from the e-invoice's show as warnings on the draft.
 - A Skonto the e-invoice states in XRechnung's form shows on the intake and the purchase invoice; where ERPNext's payment schedule can hold it, the draft warns until it does.
 - The findings show in three lists; a purchase invoice from an e-invoice with a blocking finding is submitted only after "Findings checked" and with its e-invoice attached, and the app never submits one itself.
 - Only users who may create purchase invoices for the company see its intakes.
@@ -402,18 +402,18 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 ## Assumptions
 
 - An ERPNext e-mail account can create a record of the app's doctype per incoming e-mail ("Append To"); Frappe attaches the e-mail's attachments to the e-mail, from where the app takes them (read in Frappe 16).
-- The mailbox is read only by ERPNext, or its e-mail account fetches all e-mails; Frappe's default fetches only unread ones, so that an e-mail read in a mail client first is never fetched. The [install guide](../guides/install.md) requires one of the two.
-- Frappe drops an e-mail attachment larger than the e-mail account's attachment limit or the site's "Max File Size", 25 MB unless set, without a trace, and refuses such an upload; such an e-mail shows as Not an e-invoice. The install guide sets both limits to at least 20 MB, so that REQ-003-PRS-F007 decides.
-- Frappe reads every PDF it saves, at upload, when it fetches an e-mail and as the app stores a file an e-invoice holds, without a size or time limit of its own, and refuses one holding JavaScript; from an e-mail, such an attachment is dropped with only an entry in the error log, so that the e-mail shows as Not an e-invoice. REQ-003-URS-F002 doesn't hold for it.
-- Frappe refuses an e-mail whose sender's address its check doesn't take, as one with a domain of other than ASCII letters, and keeps it as an Unhandled Email, with an entry in the error log; REQ-003-URS-F002 doesn't hold for it.
-- A mail program may send an XML file with other line endings than the ones it had; a ZUGFeRD PDF and such an XML file then wait, "PDF and XML differ", and the operator compares them.
-- Two workers reading the same e-invoice file, or two with one supplier and invoice number, at the same moment may each pass REQ-003-PRS-F013 and REQ-003-PRS-F014, as neither sees the other's reading before it ends; the same invoice would have to arrive by two ways within seconds.
+- Either the mailbox is read only by ERPNext, or its e-mail account fetches all e-mails: Frappe's default fetches only unread ones, so an e-mail first read in a mail client is never fetched. The [install guide](../guides/install.md) requires one of the two.
+- Frappe drops, without a trace, an e-mail attachment larger than the e-mail account's attachment limit or the site's "Max File Size" (25 MB unless set), and refuses such an upload; such an e-mail shows as Not an e-invoice. The install guide sets both limits to at least 20 MB, so that REQ-003-PRS-F007 decides.
+- Frappe reads every PDF it saves (at upload, when it fetches an e-mail, and as the app stores a file an e-invoice holds) without a size or time limit of its own, and refuses one holding JavaScript. From an e-mail, such an attachment is dropped with only an entry in the error log, so the e-mail shows as Not an e-invoice; REQ-003-URS-F002 doesn't hold for it.
+- Frappe refuses an e-mail whose sender's address fails its check, such as one with a domain of other than ASCII letters, and keeps it as an Unhandled Email, with an entry in the error log; REQ-003-URS-F002 doesn't hold for it.
+- A mail program may send an XML file with line endings other than those it had; a ZUGFeRD PDF and such an XML file then wait, "PDF and XML differ", and the operator compares them.
+- Two workers that read, at the same moment, the same e-invoice file, or two files with one supplier and invoice number, may each pass REQ-003-PRS-F013 and REQ-003-PRS-F014, as neither sees the other's reading before it ends. For that to happen, the same invoice would have to arrive by two ways within seconds.
 - ERPNext's purchase invoice line has no field for the supplier's part number (read in ERPNext 16 on 2026-12-06); the app adds one.
 - Frappe's own links to a file, in a form's sidebar or the file's own form, can show a PDF in the browser's PDF viewer; they send HTML, SVG and XML files as downloads. The app doesn't change them; received files are private, so only users with access reach them.
 - ERPNext spreads the additional discount over the lines in proportion to their amounts, and replaces an item tax template with the item's own where the item or its group has taxes; where the supplier's e-invoice differs, the totals check shows it (REQ-003-PRS-F021).
 - The mail server or the infrastructure scans incoming e-mails for viruses; the install guide recommends it.
 - XRechnung doesn't say from which date Skonto's days count; the app counts them from the invoice date (BT-2), as it does for outgoing invoices (REQ-002).
-- ERPNext books the Skonto of a payment, received or granted, to the company's one "Default Payment Discount Account", without which a payment with a discount can't be saved; charts of accounts such as SKR03 and SKR04 keep the two apart, which ERPNext doesn't. Only with "Book tax loss on early payment discount", off unless set, does ERPNext correct the VAT on the discount (§17 UStG); it then takes the loss on the lines from the total before the additional discount, and the loss on each tax row alike, also on one that deducts, as reverse charge has, so that a payment with a discount from an invoice with an additional discount or such a row can't be submitted (read in ERPNext 16.55.0 on 2026-12-05). The install guide says so and leaves the setting to the accountant.
+- ERPNext books the Skonto of a payment, received or granted, to the company's single "Default Payment Discount Account", without which a payment with a discount can't be saved; charts of accounts such as SKR03 and SKR04 keep received and granted Skonto apart, but ERPNext doesn't. ERPNext corrects the VAT on the discount (§17 UStG) only with "Book tax loss on early payment discount", which is off unless set. It then takes the loss on the lines from the total before the additional discount, and the loss on each tax row alike, also on a row that deducts, as reverse charge has. So a payment with a discount from an invoice with an additional discount or such a row can't be submitted (read in ERPNext 16.55.0 on 2026-12-05). The install guide says so and leaves the setting to the accountant.
 
 ## Open Questions
 
