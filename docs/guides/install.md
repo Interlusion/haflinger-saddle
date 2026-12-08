@@ -26,7 +26,7 @@ Installing the app also sets up what the whole site then has:
 
 ### Memory
 
-Haflinger checks each e-invoice with the official rules in Saxon, which runs in a process of its own beside the process that asked, and stays while that process lives (HAFL-ADR-010): about 220 MB, measured on 2026-12-07. Each web worker that made an e-invoice at a submit keeps one, so a bench with four web workers needs up to about 900 MB more than without the app. Received files are read in a child process for each file, which ends with it (ADR-004).
+Haflinger checks each e-invoice with the official rules in Saxon, which runs in a process of its own beside the process that asked (HAFL-ADR-010): about 220 MB, measured on 2026-12-07. It ends after 5 minutes without a check, and the next check starts it again, which takes less than a second. So a web worker holds it only while it makes e-invoices: a bench with four web workers needs up to about 900 MB more than without the app while all four submit at once. The environment variable `HAFLINGER_WORKER_IDLE`, set in the bench's environment, gives the seconds instead, and `0` keeps the process as long as the worker lives. Received files are read in a child process for each file, which ends with it (ADR-004).
 
 ### The ZUGFeRD PDF
 
@@ -106,6 +106,14 @@ Upload e-invoices from the E-Invoice Intake list (REQ-003-PRS-F003). Purchase In
 ### Viruses
 
 The app reads received files only through Haflinger, in a separate process, and offers them only for download (ADR-004, REQ-003-PRS-F009). It doesn't scan them for viruses: let the mail server or the infrastructure do that, as for any other mailbox.
+
+## Updating
+
+```bash
+bench update --apps haflinger_saddle
+```
+
+An update that brings a newer Haflinger may read more of an e-invoice, as Haflinger 0.7 reads the payment terms, delivery notes and logistics charges of a CII. An intake read before keeps what was read then: read again each intake that still waits, before making its draft, so that the draft has what the newer Haflinger reads.
 
 ## Uninstalling
 
