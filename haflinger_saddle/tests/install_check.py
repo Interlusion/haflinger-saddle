@@ -186,8 +186,13 @@ def uninstalled() -> None:
         frappe.delete_doc("File", state["file"])
     except frappe.ValidationError as error:
         frappe.db.rollback()
+        # Frappe's message, before version 16.60 and since.
+        protected = (
+            _("This file is attached to a protected document and cannot be deleted."),
+            _("This file is attached to a protected document and cannot be changed or deleted."),
+        )
         _check(
-            str(error) == _("This file is attached to a protected document and cannot be deleted."),
+            str(error) in protected,
             f"deleting the kept e-invoice was refused, not as protected: {error}",
         )
     else:

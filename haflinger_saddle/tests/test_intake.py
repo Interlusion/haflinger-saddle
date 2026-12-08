@@ -16,6 +16,7 @@ made yet"; those of the draft do."""
 import dataclasses
 import json
 import os
+import sys
 from contextlib import ExitStack
 from datetime import timedelta
 from email.message import EmailMessage
@@ -822,14 +823,35 @@ class TestFiles(IntakeTestCase):
 
     def test_a_database_error_while_a_held_file_is_stored_ends_the_reading(self):
         invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
-        doc = self.received(("rechnung.xml", invoice))
-        with (
-            patch.object(intake, "_own_file_of", side_effect=frappe.QueryDeadlockError("Example")),
-            patch("frappe.log_error"),
-        ):
-            doc = self.read(doc)
-        self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
-        self.assertEqual(doc.held_files, [])
+        # Frappe's for a deadlock, and the driver's, whichever Frappe uses.
+        driver = sys.modules[frappe.db.OperationalError.__module__]
+        errors = (
+            frappe.QueryDeadlockError("Example"),
+            frappe.db.OperationalError(2013),
+            driver.IntegrityError(1048),
+        )
+        for error in errors:
+            with self.subTest(type(error).__name__):
+                doc = self.received(("rechnung.xml", invoice))
+                with (
+                    patch.object(intake, "_own_file_of", side_effect=error),
+                    patch("frappe.log_error"),
+                ):
+                    doc = self.read(doc)
+                self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
+                self.assertEqual(doc.held_files, [])
+
+    def test_the_file_records_are_found_by_an_index(self):
+        # Each change of a File looks for the rows that name it, and for the Files of its hash.
+        columns = (
+            ("E-Invoice Intake File", "file"),
+            ("E-Invoice Intake Held File", "file"),
+            (kept.ROW, "file"),
+            ("File", "content_hash"),
+        )
+        for doctype, column in columns:
+            with self.subTest(doctype):
+                self.assertTrue(frappe.db.get_column_index(f"tab{doctype}", column, unique=False))
 
     def test_the_jobs_timeout_while_a_held_file_is_stored_ends_the_reading(self):
         invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
@@ -3251,13 +3273,19 @@ class TestWhatWasReceived(DraftTestCase):
             ("file_url", other_row.file_url),
             ("content_hash", frappe.db.get_value("File", other_row.file, "content_hash")),
         )
-        for stage in ("submitted", "cancelled"):
+        meta = frappe.get_meta(PURCHASE_INVOICE)
+        # Since version 16.60, Frappe refuses it first for a submitted invoice that protects its
+        # attachments; the app also where an administrator switched that off.
+        for stage in ("submitted", "unprotected", "cancelled"):
             if stage == "cancelled":
                 draft.cancel()
+            protected = 0 if stage == "unprotected" else meta.protect_attached_files
+            refused = "kept e-invoice" if stage == "unprotected" else "kept e-invoice|protected"
             for field, value in changes:
                 with (
                     self.subTest(stage=stage, field=field),
-                    self.assertRaisesRegex(frappe.ValidationError, "kept e-invoice"),
+                    patch.object(meta, "protect_attached_files", protected),
+                    self.assertRaisesRegex(frappe.ValidationError, refused),
                 ):
                     # As the form sends it, a 0 too.
                     frappe.client.set_value("File", row.file, {field: value})
