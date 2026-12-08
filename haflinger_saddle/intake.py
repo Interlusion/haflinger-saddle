@@ -344,14 +344,137 @@ def _untouched(intake: str | None) -> Document | None:
 
 
 @frappe.whitelist(methods=["POST"])
-def close(intake: str) -> None:
-    """The intake Closed by the operator, unless it has a draft or is being read
-    (REQ-003-PRS-F002)."""
+def close(intake: str, reason: str | None = None) -> None:
+    """The intake Closed by the operator, with the reason, also in its timeline, as when the
+    invoice is rejected, unless it has a draft or is being read (REQ-003-PRS-F002); one holding
+    an e-invoice it read is marked so, for good (REQ-003-PRS-NF001)."""
     doc = _changeable(intake)
     if doc.status == "Closed":
         frappe.throw(_("The intake is closed already."))
-    doc.status, doc.reason = "Closed", _("closed by {0}").format(frappe.session.user)
+    if not (reason or "").strip():
+        frappe.throw(
+            _("Give the reason for closing the intake, such as why the invoice is rejected.")
+        )
+    # Cut before it is escaped, by `_text`, so that no escape is split.
+    closed = _("closed by {0}: {1}").format(frappe.session.user, _text((reason or "").strip()))
+    doc.status, doc.reason = "Closed", closed
+    if doc.read_values:
+        doc.closed_with_e_invoice = 1
     _save(doc)
+    doc.add_comment("Comment", closed)
+
+
+def next_step(doc: Document, *, may_change: bool, may_create_supplier: bool) -> str | None:
+    """What the operator does next with the intake, for its status and reason, without a step
+    the user may not take (REQ-003-PRS-F001); none for a closed one, nor once its purchase
+    invoice is submitted."""
+    if doc.status == "Received":
+        return _(
+            "The intake waits for its reading, which takes a few minutes. Where every new intake "
+            "stays Received, no worker for the long queue runs: tell the administrator."
+        )
+    if doc.status == "Draft made":
+        return _invoice_step(doc.purchase_invoice, may_change=may_change)
+    if not may_change:
+        return None
+    if doc.status == "Failed":
+        return _(
+            "Where the cause is gone, click Read again; to reject the file, close the intake with "
+            "the reason."
+        )
+    if doc.status == "Not an e-invoice":
+        return _(
+            "The files hold no e-invoice: enter the purchase invoice by hand from them, then "
+            "close the intake."
+        )
+    if doc.status == "Duplicate":
+        if frappe.db.get_value(DOCTYPE, doc.earlier, "status") in _ACTIVE:
+            return _("The same e-invoice file came before as {0}: close this intake.").format(
+                doc.earlier
+            )
+        return _(
+            "{0}, which had the same e-invoice file, is closed or gone: click Read again to read "
+            "this intake on its own, or close it."
+        ).format(doc.earlier)
+    if doc.status != "Waiting":
+        return None
+    if not doc.company:
+        return _("Choose the company, save, then click Create draft.")
+    if not doc.supplier and may_create_supplier:
+        return _(
+            "Choose the supplier, or click Create supplier where it is a new one; save, then "
+            "click Create draft."
+        )
+    if not doc.supplier:
+        return _(
+            "Choose the supplier, save, then click Create draft; where it is a new one, ask "
+            "someone who may create suppliers."
+        )
+    if doc.differ:
+        return _(
+            "Compare the PDF and the XML file: where the XML file is the invoice, click Create "
+            "draft, which takes it; else close the intake."
+        )
+    if doc.earlier:
+        return _(
+            "Check {0}: where this is another invoice with the same number, click Create draft; "
+            "where it is the same invoice, close this intake."
+        ).format(doc.earlier)
+    return _draft_step(doc)
+
+
+def _draft_step(doc: Document) -> str:
+    """What the operator does about the reason the draft waits for, or makes the draft."""
+    reason = doc.draft_reason
+    if not reason:
+        return _("Click Create draft.")
+    if reason.startswith(_text(_unit_reason(""))) and any(not row.uom for row in doc.units):
+        return _(
+            "Pick the unit of measure for each code under Units, save, then click Create draft."
+        )
+    if reason == _text(_("draft deleted")):
+        return _(
+            "Click Create draft for a new draft; to reject the invoice, close the intake with the "
+            "reason."
+        )
+    if reason == _text(_draft_stopped()):
+        return _(
+            "Click Create draft to try again; where it fails again, tell the administrator, who "
+            "finds why in the Error Log."
+        )
+    return _(
+        "Resolve what the reason names, then click Create draft. Where the draft can't take the "
+        "e-invoice, as a credit note with a negative net total, enter the purchase invoice by "
+        "hand from it, then close the intake."
+    )
+
+
+def _invoice_step(name: str, *, may_change: bool) -> str | None:
+    """What the operator does with the intake's purchase invoice, or the last amendment of it:
+    review and submit a draft, amend or delete a cancelled one; nothing once it is submitted."""
+    invoice = name
+    while (docstatus := frappe.db.get_value(PURCHASE_INVOICE, invoice, "docstatus")) == 2:
+        amended = frappe.db.get_value(PURCHASE_INVOICE, {"amended_from": invoice}, "name")
+        if not amended:
+            break
+        invoice = amended
+    if docstatus == 0:
+        step = _("Review the purchase invoice draft {0} and submit it.").format(invoice)
+        if invoice == name and may_change:
+            step += " " + _(
+                "To reject the invoice, delete the draft, then close the intake with the reason."
+            )
+        return step
+    if docstatus == 2:
+        step = _("The purchase invoice {0} is cancelled: amend it to book the invoice.")
+        step = step.format(invoice)
+        if may_change:
+            step += " " + _(
+                "To reject the invoice, delete it, which returns the intake to Waiting, then close "
+                "the intake with the reason."
+            )
+        return step
+    return None
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1253,9 +1376,14 @@ def _draft_at_once(doc: Document) -> None:
         _remove(kept_files)
         _roll_back("haflinger_intake_draft_step")
         frappe.log_error(title=_("Making the draft of {0} stopped").format(doc.name))
-        _wait_after_error(doc.name, _("the draft couldn't be made; the error log says why"))
+        _wait_after_error(doc.name, _draft_stopped())
         if isinstance(error, BaseTimeoutException):
             raise
+
+
+def _draft_stopped() -> str:
+    """The reason an intake waits whose draft step ended in an error."""
+    return _("the draft couldn't be made; an administrator finds why in the Error Log")
 
 
 def _wait_after_error(intake: str, reason: str) -> None:
@@ -1313,7 +1441,7 @@ def make_draft(
         return
     invoice_doc, notes = made
     notes += _taxes_erpnext_changed(invoice_doc, taxes, doc.read_values or "{}")
-    notes = taxes.notes + notes
+    notes = taxes.notes + notes + _without_items(invoice_doc)
     if draft.schedule_warning:
         notes.append(draft.schedule_warning)
     _keep_e_invoices(doc, invoice_doc, kept_files)
@@ -1326,6 +1454,21 @@ def make_draft(
         invoice_doc.add_comment("Comment", "<br>".join(shown).replace("\n", "<br>"))
     doc.purchase_invoice = invoice_doc.name
     doc.status, doc.reason = DRAFT_MADE, _text(invoice_doc.name)
+
+
+def _without_items(invoice: Document) -> list[str]:
+    """A note naming the lines without an item, and the account ERPNext books them to, for the
+    reviewer to set an item or another account (REQ-003-PRS-F015)."""
+    rows = [row for row in invoice.items if not row.item_code]
+    if not rows:
+        return []
+    numbers = ", ".join(str(row.idx) for row in rows)
+    accounts = ", ".join(sorted({row.expense_account or "-" for row in rows}))
+    if len(rows) == 1:
+        note = _("line {0} has no item: ERPNext books it to {1}; set an item or another account")
+    else:
+        note = _("lines {0} have no item: ERPNext books them to {1}; set items or other accounts")
+    return [note.format(numbers, accounts)]
 
 
 def _taxes_erpnext_changed(invoice: Document, taxes: _Taxes, read_values: str) -> list[str]:
@@ -1573,8 +1716,13 @@ def _units(
         f"{code}: {', '.join(candidates) if candidates else _('no unit carries it')}"
         for code, candidates in unresolved.items()
     )
-    _wait_for_draft(doc, _("a unit to pick for {0}").format(named))
+    _wait_for_draft(doc, _unit_reason(named))
     return None
+
+
+def _unit_reason(named: str) -> str:
+    """The reason an intake waits for units to pick, naming the codes and their units."""
+    return _("a unit to pick for {0}").format(named)
 
 
 def _item_units(item_code: str) -> set[str]:
@@ -2117,12 +2265,19 @@ def _total_differences(invoice: Document, read_values: str) -> list[str]:
 
 
 def refuse_deletion(doc: Document) -> None:
-    """No intake is deleted while its purchase invoice exists (REQ-003-PRS-NF001)."""
+    """No intake is deleted while its purchase invoice exists, nor once it was closed holding an
+    e-invoice it read, also after it is read again, as a rejected invoice stays on record
+    (REQ-003-PRS-NF001)."""
     if doc.purchase_invoice and frappe.db.exists(PURCHASE_INVOICE, doc.purchase_invoice):
         frappe.throw(
             _("The intake can't be deleted while its purchase invoice {0} exists.").format(
                 escape_html(doc.purchase_invoice)
             )
+        )
+    # An intake closed before the mark was recorded counts while it is closed.
+    if doc.closed_with_e_invoice or (doc.status == "Closed" and doc.read_values):
+        frappe.throw(
+            _("A closed intake that holds an e-invoice stays on record, as a rejected invoice.")
         )
 
 

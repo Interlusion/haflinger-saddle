@@ -33,7 +33,8 @@ frappe.ui.form.on("Purchase Invoice", {
 });
 
 // Each account the e-invoice asks to be paid to that the supplier doesn't hold, offered to be
-// added as the saved supplier's bank account, where the user may make one (REQ-003-PRS-F019).
+// added as the saved supplier's bank account, where the user may make one, once confirmed
+// (REQ-003-PRS-F019).
 function offer_bank_accounts(frm, accounts) {
 	if (!frm.doc.supplier || !frappe.model.can_create("Bank Account")) {
 		return;
@@ -46,12 +47,18 @@ function offer_bank_accounts(frm, accounts) {
 				frappe.msgprint(__("Save the form first."));
 				return;
 			}
-			frappe.new_doc("Bank Account", {
-				account_name: account,
-				party_type: "Supplier",
-				party: frm.doc.supplier,
-				iban: account,
-			});
+			const warning = __(
+				"An invoice that asks for payment to an account the supplier never gave you is a common fraud. Add {0} only after checking it with the supplier by other means, such as a phone number you already have.",
+				[frappe.utils.escape_html(account)],
+			);
+			frappe.confirm(warning, () =>
+				frappe.new_doc("Bank Account", {
+					account_name: account,
+					party_type: "Supplier",
+					party: frm.doc.supplier,
+					iban: account,
+				}),
+			);
 		});
 	}
 }
