@@ -85,3 +85,22 @@ def test_every_requirement_the_repository_cites_exists() -> None:
     }
     assert defined
     assert cited == set()
+
+
+def test_every_test_a_definition_of_done_names_exists() -> None:
+    """A test named in a spec's Definition of Done, by its function, class or module."""
+    texts = tracked_text()
+    tests = "\n".join(
+        text for name, text in texts.items() if "tests/" in name and name.endswith(".py")
+    )
+    known = set(re.findall(r"^\s*(?:def|class) (\w+)", tests, re.M))
+    known |= {Path(name).stem for name in texts if "tests/" in name and name.endswith(".py")}
+    missing = {
+        f"{spec.name}: {name}"
+        for spec in SPECS.glob("req-*.md")
+        for line in spec.read_text(encoding="utf-8").splitlines()
+        if line.startswith("**Definition of Done**") or line.startswith("- ")
+        for name in re.findall(r"`((?:test_|Test)\w+)`", line)
+        if name not in known
+    }
+    assert missing == set()
