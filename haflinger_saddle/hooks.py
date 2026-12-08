@@ -78,7 +78,9 @@ doctype_js = {
 persistent_cache_keys = ["haflinger_saddle:last_attempt:*"]
 
 # An intake whose reading stopped without a trace, as by a worker the system ended, is found at
-# each of the scheduler's looks and gets Failed, "reading stopped" (REQ-003-PRS-F002).
+# each of the scheduler's looks and gets Failed, "reading stopped"; one whose reading never
+# started, and whose job neither waits nor runs, is queued again, once, then gets Failed,
+# "reading not started" (REQ-003-PRS-F002).
 scheduler_events = {"all": ["haflinger_saddle.intake.find_stopped"]}
 
 # An intake and its files are seen only by who may create purchase invoices for its company, and

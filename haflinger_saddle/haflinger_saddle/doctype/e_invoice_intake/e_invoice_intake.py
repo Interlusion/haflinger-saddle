@@ -19,7 +19,7 @@ class EInvoiceIntake(Document):
         self.set_onload("tax_id_offer", intake.tax_id_offer(self))
         # Whether it is being read, for the form to offer Close and Read again otherwise
         # (REQ-003-PRS-F002).
-        self.set_onload("being_read", intake.being_read(self.status, self.reading_started))
+        self.set_onload("being_read", intake.being_read(self.reading_started))
         # The warnings of an account the supplier doesn't hold, and of what is paid already, the
         # accounts to offer adding, and the Skonto (REQ-003-PRS-F019, REQ-003-PRS-F024,
         # REQ-003-PRS-F025).

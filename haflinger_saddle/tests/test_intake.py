@@ -16,6 +16,7 @@ made yet"; those of the draft do."""
 import dataclasses
 import json
 import os
+from contextlib import ExitStack
 from datetime import timedelta
 from email.message import EmailMessage
 from email.utils import format_datetime
@@ -512,6 +513,70 @@ class TestIntakeLifecycle(IntakeTestCase):
         self.assertEqual(running.status, "Received")
         self.assertIsNotNone(running.reading_started)
 
+    def ago(self, doc, minutes: float) -> None:
+        """The intake as last changed `minutes` ago."""
+        changed = frappe.utils.now_datetime() - timedelta(minutes=minutes)
+        frappe.db.set_value(DOCTYPE, doc.name, "modified", changed, update_modified=False)
+
+    def test_a_reading_never_started_is_queued_again(self):
+        lost = self.received(("rechnung.xml", ubl_invoice()))
+        recent = self.received(("rechnung.xml", ubl_invoice()))
+        self.ago(lost, 11)
+        self.ago(recent, 9)
+        with patch("frappe.enqueue") as enqueue:
+            intake.find_stopped()
+        self.assertEqual([call.kwargs["intake"] for call in enqueue.call_args_list], [lost.name])
+        lost.reload()
+        self.assertEqual(lost.status, "Received")
+        # Queued again, and still not started 11 minutes later.
+        self.ago(lost, 11)
+        with patch("frappe.enqueue") as enqueue:
+            intake.find_stopped()
+        enqueue.assert_not_called()
+        lost.reload()
+        self.assertEqual((lost.status, lost.reason), ("Failed", "reading not started"))
+        self.assertEqual(self.results(lost), {"rechnung.xml": "not read: reading not started"})
+        self.assertEqual(frappe.db.get_value(DOCTYPE, recent.name, "status"), "Received")
+
+    def test_a_job_still_queued_is_left_to_run(self):
+        doc = self.received(("rechnung.xml", ubl_invoice()))
+        self.ago(doc, 11)
+        with patch("frappe.enqueue") as enqueue:
+            intake.find_stopped()
+        # Queued by a job ID of its own, once.
+        kwargs = enqueue.call_args.kwargs
+        self.assertTrue(kwargs["deduplicate"])
+        self.assertIn(doc.name, kwargs["job_id"])
+        # The queue is busy, as at a month's end: 11 minutes later, the job still waits.
+        self.ago(doc, 11)
+        with (
+            patch("frappe.enqueue") as enqueue,
+            patch.object(intake, "is_job_enqueued", return_value=True),
+        ):
+            intake.find_stopped()
+        enqueue.assert_not_called()
+        self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Received")
+
+    def test_one_failing_check_leaves_the_others(self):
+        failing = self.received(("rechnung.xml", ubl_invoice()))
+        lost = self.received(("rechnung.xml", ubl_invoice()))
+        stopped = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=16)
+        self.ago(failing, 11)
+        self.ago(lost, 11)
+        queued = []
+
+        def queue(name):
+            if name == failing.name:
+                raise RuntimeError("Example")
+            queued.append(name)
+
+        with patch.object(intake, "_queue", queue), patch("frappe.log_error") as log_error:
+            intake.find_stopped()
+        log_error.assert_called_once()
+        self.assertIn(lost.name, queued)
+        self.assertIsNone(frappe.db.get_value(DOCTYPE, failing.name, "reason"))
+        self.assertEqual(frappe.db.get_value(DOCTYPE, stopped.name, "status"), "Failed")
+
     def test_the_check_for_a_stopped_reading_is_scheduled(self):
         scheduled = frappe.get_hooks("scheduler_events")
         self.assertIn("haflinger_saddle.intake.find_stopped", scheduled.get("all", []))
@@ -667,6 +732,14 @@ class TestFiles(IntakeTestCase):
         self.assertIsNone(file)
         self.assertTrue(result.startswith("not kept: "), result)
 
+    def test_a_held_pdf_cut_off_is_listed_as_not_kept(self):
+        invoice = ubl_invoice(held=(("anlage.pdf", "application/pdf", plain_pdf()[:100]),))
+        doc = self.read(self.received(("rechnung.xml", invoice)))
+        self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+        ((file, result),) = self.held(doc).values()
+        self.assertIsNone(file)
+        self.assertTrue(result.startswith("not kept: "), result)
+
     def test_reading_again_replaces_the_held_files(self):
         invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
         doc = self.read(self.received(("rechnung.xml", invoice)))
@@ -746,6 +819,17 @@ class TestFiles(IntakeTestCase):
             doc = self.read(doc)
         self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
         self.assertEqual(self.private_files() - before, set())
+
+    def test_a_database_error_while_a_held_file_is_stored_ends_the_reading(self):
+        invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
+        doc = self.received(("rechnung.xml", invoice))
+        with (
+            patch.object(intake, "_own_file_of", side_effect=frappe.QueryDeadlockError("Example")),
+            patch("frappe.log_error"),
+        ):
+            doc = self.read(doc)
+        self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
+        self.assertEqual(doc.held_files, [])
 
     def test_the_jobs_timeout_while_a_held_file_is_stored_ends_the_reading(self):
         invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
@@ -959,6 +1043,53 @@ class TestEmail(IntakeTestCase):
         self.assertEqual((kwargs["communication"], kwargs["intake"]), (doc.communication, doc.name))
         (doc,) = self.take(doc.communication, doc.name)
         self.assertEqual((doc.status, self.names(doc)), ("Waiting", ["rechnung.xml"]))
+
+    def test_an_email_never_taken_is_taken_again_by_the_scheduler(self):
+        communication, _ = self.message(("rechnung.xml", ubl_invoice()))
+        made = communication.reference_name
+        changed = now_datetime() - timedelta(minutes=11)
+        frappe.db.set_value(DOCTYPE, made, "modified", changed, update_modified=False)
+        with patch("frappe.enqueue") as enqueue:
+            intake.find_stopped()
+        kwargs = enqueue.call_args.kwargs
+        self.assertEqual((kwargs["communication"], kwargs["intake"]), (communication.name, made))
+        # Taken then: its reading has its 10 minutes again before it fails.
+        with patch("frappe.enqueue"), patch.object(frappe.db, "commit"):
+            intake.receive(communication.name, made)
+        self.assertIsNone(frappe.db.get_value(DOCTYPE, made, "reason"))
+
+    def test_an_email_taken_has_its_reading_queued_again_by_the_scheduler(self):
+        # Without attachments, its intake has no files once taken.
+        communication, _ = self.message()
+        made = communication.reference_name
+        with patch("frappe.enqueue"), patch.object(frappe.db, "commit"):
+            intake.receive(communication.name)
+        self.assertEqual(frappe.db.get_value(DOCTYPE, made, "communication"), communication.name)
+        changed = now_datetime() - timedelta(minutes=11)
+        frappe.db.set_value(DOCTYPE, made, "modified", changed, update_modified=False)
+        with patch("frappe.enqueue") as enqueue:
+            intake.find_stopped()
+        kwargs = enqueue.call_args.kwargs
+        self.assertEqual(kwargs["intake"], made)
+        self.assertNotIn("communication", kwargs)
+
+    def test_an_email_taken_twice_gives_one_intake(self):
+        for operator_first in (False, True):
+            with self.subTest(operator_first=operator_first):
+                communication, _ = self.message(("rechnung.xml", ubl_invoice()))
+                made = communication.reference_name
+                # The operator reads it again before Frappe's queued taking ran.
+                with patch("frappe.enqueue"):
+                    intake.read_again(made)
+                takings = [(communication.name, None), (communication.name, made)]
+                if operator_first:
+                    takings.reverse()
+                before = frappe.db.count(DOCTYPE)
+                with patch("frappe.enqueue"), patch.object(frappe.db, "commit"):
+                    for taking in takings:
+                        intake.receive(*taking)
+                self.assertEqual(frappe.db.count(DOCTYPE), before)
+                self.assertEqual([doc.name for doc in self.of(communication.name)], [made])
 
     def test_an_email_never_taken_is_taken_by_read_again(self):
         communication, _ = self.message(("rechnung.xml", ubl_invoice()))
@@ -1677,6 +1808,162 @@ class DraftTestCase(RecognitionTestCase):
 
 
 class TestDraft(DraftTestCase):
+    def deadlocks(self) -> ExitStack:
+        """The database ending the transaction for a deadlock, its savepoints too, while a draft is
+        made: a commit is a savepoint here, and a rollback of the whole transaction goes back to
+        it."""
+        rollback = frappe.db.rollback
+
+        def roll_back(save_point=None, **kwargs):
+            if save_point == "haflinger_intake_draft_step":
+                raise frappe.QueryDeadlockError("Example")
+            return rollback(save_point=save_point or "committed")
+
+        stack = ExitStack()
+        stack.enter_context(
+            patch.object(frappe.db, "commit", lambda: frappe.db.savepoint("committed"))
+        )
+        stack.enter_context(patch.object(frappe.db, "rollback", roll_back))
+        stack.enter_context(patch("frappe.log_error"))
+        return stack
+
+    def by_number(self, number: str):
+        return frappe.get_doc(DOCTYPE, {"invoice_number": number})
+
+    def test_a_deadlock_in_the_draft_step_keeps_the_reading(self):
+        keep = kept.keep
+        written: list[str] = []
+
+        def keep_then_deadlock(*args, **kwargs):
+            written.append(keep(*args, **kwargs).get_full_path())
+            raise frappe.QueryDeadlockError("Example")
+
+        doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"))))
+        with self.deadlocks(), patch.object(kept, "keep", side_effect=keep_then_deadlock):
+            intake.read(doc.name)
+        doc.reload()
+        self.assertEqual(doc.status, "Waiting")
+        self.assertTrue(doc.read_values)
+        self.assertIn("the error log says why", doc.draft_reason)
+        self.assertIsNone(doc.reading_started)
+        (path,) = written
+        self.assertFalse(os.path.exists(path))
+
+    def test_a_deadlock_in_one_draft_keeps_the_others(self):
+        first, second = self.unique("R"), self.unique("R")
+        doc = self.received(
+            ("eins.xml", ubl_invoice(number=first)), ("zwei.xml", ubl_invoice(number=second))
+        )
+        make_draft = intake.make_draft
+
+        def second_deadlocks(each, **kwargs):
+            if each.invoice_number == second:
+                raise frappe.QueryDeadlockError("Example")
+            make_draft(each, **kwargs)
+
+        with self.deadlocks(), patch.object(intake, "make_draft", second_deadlocks):
+            intake.read(doc.name)
+        self.assertEqual(self.by_number(first).status, DRAFT_MADE)
+        self.assertTrue(frappe.db.exists(PURCHASE_INVOICE, self.by_number(first).purchase_invoice))
+        self.assertIn("the error log says why", self.by_number(second).draft_reason)
+
+    def test_the_jobs_time_ending_in_one_draft_leaves_the_others_waiting(self):
+        numbers = self.unique("R"), self.unique("R")
+        doc = self.received(
+            ("eins.xml", ubl_invoice(number=numbers[0])),
+            ("zwei.xml", ubl_invoice(number=numbers[1])),
+        )
+        with (
+            patch.object(intake, "make_draft", side_effect=JobTimeoutException("Example")),
+            patch("frappe.log_error"),
+            self.assertRaises(JobTimeoutException),
+        ):
+            self.read(doc)
+        for number in numbers:
+            with self.subTest(number):
+                each = self.by_number(number)
+                self.assertEqual(each.status, "Waiting")
+                self.assertTrue(each.draft_reason)
+                self.assertIsNone(each.reading_started)
+
+    def test_the_intake_is_being_read_while_its_draft_is_made(self):
+        doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"))))
+        make_draft = intake.make_draft
+        refused = []
+
+        def try_then_make(each, **kwargs):
+            for action in (intake.close, intake.read_again, intake.create_draft):
+                with self.assertRaises(frappe.ValidationError):
+                    action(each.name)
+                refused.append(action.__name__)
+            make_draft(each, **kwargs)
+
+        with patch.object(intake, "make_draft", try_then_make), patch("frappe.enqueue"):
+            doc = self.read(doc)
+        self.assertEqual(refused, ["close", "read_again", "create_draft"])
+        self.assertEqual(doc.status, DRAFT_MADE)
+        self.assertIsNone(doc.reading_started)
+
+    def test_files_stored_before_get_a_hash_of_their_own(self):
+        drafts = [self.draft(self.intake_of(number=self.unique("R"))) for _ in range(2)]
+        rows = [draft.get(kept.TABLE)[0] for draft in drafts]
+        # As version 0.1.0 stored them: the hash is the SHA-256 alone.
+        for row in rows:
+            frappe.db.set_value("File", row.file, "content_hash", row.sha256)
+        # A File that points at the second's file on disk as well, as Frappe's copy does.
+        shared = frappe.get_doc(
+            {
+                "doctype": "File",
+                "file_url": frappe.db.get_value("File", rows[1].file, "file_url"),
+                "is_private": 1,
+                "content_hash": "Example",
+            }
+        )
+        shared.flags.copy_from_existing_file = True
+        shared.insert(ignore_permissions=True)
+        # As `bench migrate` runs the patch.
+        frappe.get_attr("haflinger_saddle.patches.own_kept_hashes.execute")()
+        hashes = [frappe.db.get_value("File", row.file, "content_hash") for row in rows]
+        self.assertEqual(hashes, [f"{rows[0].sha256}-{rows[0].file}", rows[1].sha256])
+
+    def test_a_drafts_kept_file_goes_from_disk_with_the_draft(self):
+        # The intake keeps the same bytes; Frappe keeps a file on disk that another record's
+        # hash names.
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        (row,) = draft.get(kept.TABLE)
+        file = frappe.get_doc("File", row.file)
+        frappe.delete_doc(PURCHASE_INVOICE, draft.name)
+        # What Frappe does once the deletion is committed, which a test never is.
+        file._delete_file_on_disk()
+        self.assertFalse(os.path.exists(file.get_full_path()))
+
+    def test_the_jobs_time_ending_in_the_draft_step_keeps_the_reading(self):
+        keep = kept.keep
+        written: list[str] = []
+
+        def keep_then_time_up(doc, *args, **kwargs):
+            file = keep(doc, *args, **kwargs)
+            written.append(file.get_full_path())
+            # Before the file has a hash of its own: the intake's file has the same bytes.
+            file.content_hash = frappe.db.get_value("File", intake_file, "content_hash")
+            raise JobTimeoutException("Example")
+
+        doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"))))
+        intake_file = doc.files[0].file
+        with (
+            patch.object(kept, "keep", side_effect=keep_then_time_up),
+            patch("frappe.log_error"),
+            self.assertRaises(JobTimeoutException),
+        ):
+            # The job ends, once what it read and the reason are kept.
+            self.read(doc)
+        doc.reload()
+        self.assertEqual(doc.status, "Waiting")
+        self.assertTrue(doc.read_values)
+        self.assertFalse(doc.purchase_invoice)
+        (path,) = written
+        self.assertFalse(os.path.exists(path))
+
     def test_draft(self):
         xml = ubl_invoice(number=self.unique("R"), due_date="2099-01-31")
         doc = self.intake_of_bytes(xml)
@@ -2962,7 +3249,7 @@ class TestWhatWasReceived(DraftTestCase):
             ("is_private", 0),
             ("attached_to_name", other.name),
             ("file_url", other_row.file_url),
-            ("content_hash", other_row.sha256),
+            ("content_hash", frappe.db.get_value("File", other_row.file, "content_hash")),
         )
         for stage in ("submitted", "cancelled"):
             if stage == "cancelled":
@@ -2982,7 +3269,8 @@ class TestWhatWasReceived(DraftTestCase):
             {"doctype": "File", "file_name": "notiz.txt", "content": b"Example", "is_private": 1}
         ).insert()
         with self.assertRaisesRegex(frappe.ValidationError, "kept e-invoice"):
-            frappe.client.set_value("File", mine.name, {"content_hash": row.sha256})
+            held = frappe.db.get_value("File", row.file, "content_hash")
+            frappe.client.set_value("File", mine.name, {"content_hash": held})
 
     def test_an_amendment_of_an_invoice_elsewhere_is_refused(self):
         second_company_and_users()

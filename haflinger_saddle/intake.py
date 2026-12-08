@@ -8,9 +8,10 @@ the job within 6 minutes. The intake then shows its status and reason, what beca
 file, what was read and the findings in three lists (REQ-003-PRS-F001, REQ-003-PRS-F006).
 
 The operator can close an intake, and read it again, unless it has a draft or is being read
-(REQ-003-PRS-F002). The job marks an intake as being read, committed, before it reads; a mark
-left behind, as by a worker the system ended, is found by Frappe's scheduler, and the intake gets
-Failed, "reading stopped".
+(REQ-003-PRS-F002). The job marks an intake as being read, committed, before it reads, until
+the drafts it makes at once are made; a mark left behind, as by a worker the system ended, is
+found by Frappe's scheduler, and the intake gets Failed, "reading stopped". The scheduler also
+queues again a reading that never started, unless its job still waits or runs.
 
 What a received file says is shown as text: each value from it has its markup escaped, and is
 cut, before it is stored in a field the desk shows; what was read is shown as escaped HTML. The
@@ -44,7 +45,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -67,6 +68,8 @@ from frappe.utils import (
     now_datetime,
     strip_html_tags,
 )
+from frappe.utils.background_jobs import is_job_enqueued
+from pymysql.err import MySQLError
 from rq.timeouts import BaseTimeoutException
 
 from haflinger_saddle import codes, intake_permissions, kept, reading, recognition
@@ -83,6 +86,10 @@ JOB_TIME_LIMIT = 360
 NO_DRAFT_YET = "no draft made yet"
 E_INVOICE = "E-invoice"
 READING_STOPPED = "reading stopped"
+# The reason of an intake whose reading the scheduler queued again, as none started, and of
+# one whose reading then didn't start either (REQ-003-PRS-F002).
+QUEUED_AGAIN = "queued again"
+NOT_STARTED = "reading not started"
 # How long after its mark a reading counts as stopped (REQ-003-PRS-F002): 10 minutes, beyond the
 # job's time, the minute RQ gives it beyond that, and the minute and a half after which RQ's
 # worker ends a job past its time at the latest; with Frappe's scheduler looking every 4 minutes,
@@ -147,6 +154,8 @@ _SAFE_EXTENSIONS = frozenset(
 # The most held files kept, and findings listed per list (REQ-003-PRS-F009, REQ-003-PRS-F006).
 _HELD_FILES = 100
 _FINDINGS = 500
+# The database's errors: Frappe's for a deadlock and a timeout, and the driver's.
+_DATABASE_ERRORS = (frappe.QueryDeadlockError, frappe.QueryTimeoutError, MySQLError)
 # Flags, the most severe first; the row counting the findings not listed takes the first.
 _SEVERITY = ("fatal", "error", "no verdict", "warning", "information")
 
@@ -200,17 +209,20 @@ def safe_name(name: str) -> str:
     return name
 
 
-def _own_file_of(doc: Document, file_name: str, content: bytes) -> Document:
+def _own_file_of(
+    doc: Document, file_name: str, content: bytes, *, written: list[Document] | None = None
+) -> Document:
     """A private file of the intake, under its own name even where Frappe holds the bytes
     already, as with an e-mail's attachment (REQ-003-PRS-F009); and owned by no user who made it,
-    as Frappe lets a file's owner download it, whatever the intake allows (REQ-003-PRS-NF001)."""
+    as Frappe lets a file's owner download it, whatever the intake allows (REQ-003-PRS-NF001).
+    Added to `written` once inserted."""
     values: dict[str, object] = {
         "file_name": file_name,
         "attached_to_doctype": DOCTYPE,
         "attached_to_name": doc.name,
         "is_private": 1,
     }
-    return kept.write_own(values, content, ignore_permissions=True)
+    return kept.write_own(values, content, ignore_permissions=True, written=written)
 
 
 def received_email(email: Document, method: str | None = None) -> None:
@@ -232,14 +244,21 @@ def _appends_to_intake(account: str | None) -> bool:
 
 
 def _queue_take(communication: str, intake: str | None = None) -> None:
+    """The taking of the e-mail's attachments queued, once: not where it waits or runs already."""
     frappe.enqueue(
         receive,
         queue="long",
         timeout=_TAKE_TIME_LIMIT,
         enqueue_after_commit=True,
+        job_id=_take_job(communication),
+        deduplicate=True,
         communication=communication,
         intake=intake,
     )
+
+
+def _take_job(communication: str) -> str:
+    return f"haflinger_saddle.intake.receive::{communication}"
 
 
 def receive(communication: str, intake: str | None = None) -> None:
@@ -265,8 +284,12 @@ def receive(communication: str, intake: str | None = None) -> None:
 
 
 def _take(email: Document, intake: str | None) -> str | None:
-    """The intake that takes the e-mail, with its attachments; None where one took it already."""
-    if intake is None and frappe.db.exists(DOCTYPE, {"communication": email.name}):
+    """The intake that takes the e-mail, with its attachments; None where one took it already,
+    however often its taking was queued (REQ-003-PRS-F004)."""
+    # Locked, so that a second taking waits for the first; then looked for with a lock, as that
+    # reads what the first committed, where a plain read sees what was there before the wait.
+    frappe.db.get_value("Communication", email.name, "name", for_update=True)
+    if frappe.db.get_value(DOCTYPE, {"communication": email.name}, "name", for_update=True):
         return None
     doc = _intake_for(email, intake)
     for file in frappe.get_all(
@@ -296,6 +319,8 @@ def _intake_for(email: Document, intake: str | None) -> Document:
         if email.reference_doctype == DOCTYPE:
             email.db_set("reference_name", doc.name, update_modified=False)
     doc.communication, doc.email_sender = email.name, email.sender
+    # Taken, its reading has its time again, also one the scheduler queued again.
+    doc.reason = None
     doc.email_subject = _text(email.subject or "")
     doc.email_date = email.communication_date
     return doc
@@ -337,18 +362,7 @@ def read_again(intake: str) -> None:
     it has a draft or is being read (REQ-003-PRS-F002). An intake of an e-mail without files, as
     one whose take failed or never ran, takes the e-mail's attachments again (REQ-003-PRS-F004)."""
     doc = _changeable(intake)
-    email = None
-    if not doc.files:
-        email = doc.communication or frappe.db.get_value(
-            "Communication",
-            {
-                "reference_doctype": DOCTYPE,
-                "reference_name": doc.name,
-                "sent_or_received": "Received",
-            },
-            "name",
-            order_by="creation desc",
-        )
+    email = None if doc.files else _email_of(doc)
     held = _clear(doc)
     doc.status, doc.reason, doc.reading_started = "Received", None, None
     for row in doc.files:
@@ -363,20 +377,35 @@ def read_again(intake: str) -> None:
         _queue(doc.name)
 
 
+def _email_of(doc: Document) -> str | None:
+    """The e-mail of the intake: the one it took, else the last one received for it."""
+    return doc.communication or frappe.db.get_value(
+        "Communication",
+        {"reference_doctype": DOCTYPE, "reference_name": doc.name, "sent_or_received": "Received"},
+        "name",
+        order_by="creation desc",
+    )
+
+
 def _changeable(intake: str) -> Document:
     doc = frappe.get_doc(DOCTYPE, intake)
     doc.check_permission("write")
     if doc.status == "Draft made":
         frappe.throw(_("The intake has a draft; it is closed with its purchase invoice."))
-    if being_read(doc.status, doc.reading_started):
-        frappe.throw(_("The intake is being read; wait until the reading ends."))
+    _refuse_while_read(doc)
     return doc
 
 
-def being_read(status: str, started: datetime | None) -> bool:
-    """Whether an intake is being read: marked, and not as long ago as a reading counts as
-    stopped, whether or not the scheduler found it (REQ-003-PRS-F002)."""
-    return status == "Received" and started is not None and not _stopped(started)
+def _refuse_while_read(doc: Document) -> None:
+    if being_read(doc.reading_started):
+        frappe.throw(_("The intake is being read; wait until the reading ends."))
+
+
+def being_read(started: datetime | None) -> bool:
+    """Whether an intake is being read: marked, as it is until the drafts reading makes at once
+    are made, and not as long ago as a reading counts as stopped, whether or not the scheduler
+    found it (REQ-003-PRS-F002)."""
+    return started is not None and not _stopped(started)
 
 
 def _stopped(started: datetime | None) -> bool:
@@ -384,30 +413,86 @@ def _stopped(started: datetime | None) -> bool:
 
 
 def _queue(intake: str) -> None:
+    """The intake's reading queued, once: not where it waits or runs already."""
     frappe.enqueue(
         read,
         queue="long",
         timeout=JOB_TIME_LIMIT + _QUEUE_SPARE,
         enqueue_after_commit=True,
+        job_id=_read_job(intake),
+        deduplicate=True,
         intake=intake,
     )
 
 
+def _read_job(intake: str) -> str:
+    return f"haflinger_saddle.intake.read::{intake}"
+
+
 def find_stopped() -> None:
     """Frappe's scheduler: each intake whose reading was marked more than `STOPPED_AFTER` ago and
-    neither ended nor failed gets Failed, "reading stopped" (REQ-003-PRS-F002)."""
+    neither ended nor failed gets Failed, "reading stopped"; each that stayed Received as long
+    without its reading starting, and whose job neither waits nor runs, has it queued again,
+    once, and then gets Failed, "reading not started" (REQ-003-PRS-F002). Each intake is checked
+    on its own: an error is logged and costs no other's check."""
     since = now_datetime() - timedelta(seconds=STOPPED_AFTER)
     for name in frappe.get_all(
         DOCTYPE,
         filters={"status": "Received", "reading_started": ["<", since]},
         pluck="name",
     ):
-        # Again, locked: a job may have ended the reading since.
-        found = frappe.db.get_value(
-            DOCTYPE, name, ["status", "reading_started"], as_dict=True, for_update=True
-        )
-        if found and found.status == "Received" and _stopped(found.reading_started):
-            _fail_stopped(name)
+        _check(name, _fail_if_stopped)
+    for name in frappe.get_all(
+        DOCTYPE,
+        filters={
+            "status": "Received",
+            "reading_started": ["is", "not set"],
+            "modified": ["<", since],
+        },
+        pluck="name",
+    ):
+        _check(name, _queue_again)
+
+
+def _check(intake: str, check: Callable[[str], None]) -> None:
+    frappe.db.savepoint("haflinger_intake_check")
+    try:
+        check(intake)
+    except Exception:  # noqa: BLE001 - one intake's error stops no other's check
+        _roll_back("haflinger_intake_check")
+        frappe.log_error(title=_("Checking the e-invoice intake {0} stopped").format(intake))
+
+
+def _fail_if_stopped(intake: str) -> None:
+    # Again, locked: a job may have ended the reading since.
+    found = frappe.db.get_value(
+        DOCTYPE, intake, ["status", "reading_started"], as_dict=True, for_update=True
+    )
+    if found and found.status == "Received" and _stopped(found.reading_started):
+        _fail_stopped(intake)
+
+
+def _queue_again(intake: str) -> None:
+    found = frappe.db.get_value(
+        DOCTYPE, intake, ["status", "reading_started", "reason"], as_dict=True, for_update=True
+    )
+    if not found or found.status != "Received" or found.reading_started:
+        return
+    doc = frappe.get_doc(DOCTYPE, intake)
+    # An e-mail's intake whose attachments weren't taken; one that took them is read.
+    email = None if doc.files or doc.communication else _email_of(doc)
+    # A job that waits in a busy queue, or runs, isn't lost.
+    if is_job_enqueued(_read_job(intake)) or (email and is_job_enqueued(_take_job(email))):
+        return
+    if found.reason == QUEUED_AGAIN:
+        _fail_stopped(intake, NOT_STARTED)
+        return
+    # Changed, so that it waits as long again before it fails.
+    frappe.db.set_value(DOCTYPE, intake, "reason", QUEUED_AGAIN)
+    if email:
+        _queue_take(email, intake)
+    else:
+        _queue(intake)
 
 
 def read(intake: str) -> None:
@@ -421,14 +506,32 @@ def read(intake: str) -> None:
     frappe.db.savepoint("haflinger_intake_read")
     kept: list[Document] = []
     try:
-        _read(frappe.get_doc(DOCTYPE, intake), kept)
+        read_intakes = _read(frappe.get_doc(DOCTYPE, intake), kept)
     except Exception:  # noqa: BLE001 - no intake is left Received (REQ-003-URS-F002)
         # Rolling back to a savepoint leaves the held files written on disk.
-        for file in kept:
-            file.on_rollback()
+        _remove(kept)
         _roll_back("haflinger_intake_read")
         frappe.log_error(title=_("Reading the e-invoice intake {0} stopped").format(intake))
         _fail_stopped(intake)
+        return
+    # The reading kept before the drafts are made, and each draft on its own, as a database that
+    # ends the transaction for a deadlock takes the savepoints with it (REQ-003-PRS-F002).
+    frappe.db.commit()  # nosemgrep
+    time_up: BaseTimeoutException | None = None
+    for each in read_intakes:
+        if time_up is None:
+            try:
+                _draft_at_once(each)
+            except BaseTimeoutException as error:
+                time_up = error
+        elif _drafts_at_once(each):
+            _wait_after_error(each.name, _("the reading's time was up before the draft was made"))
+        # The intake is no longer being read.
+        frappe.db.set_value(DOCTYPE, each.name, "reading_started", None)
+        frappe.db.commit()  # nosemgrep
+    if time_up is not None:
+        # The job's time is up: what it says is kept, and the job ends (ADR-004).
+        raise time_up
 
 
 def _roll_back(save_point: str) -> None:
@@ -438,18 +541,24 @@ def _roll_back(save_point: str) -> None:
         frappe.db.rollback()
 
 
-def _fail_stopped(intake: str) -> None:
-    """The intake Failed, "reading stopped", and so each file it has no result for."""
+def _remove(files: list[Document]) -> None:
+    """The files the job wrote, gone from disk, where their records are rolled back: each is a
+    file of its own, which no other record points at (`kept.write_own`)."""
+    for file in files:
+        file.delete_file_data_content()
+
+
+def _fail_stopped(intake: str, reason: str = READING_STOPPED) -> None:
+    """The intake Failed, "reading stopped" or the reason given, and so each file it has no
+    result for."""
     frappe.db.set_value(
-        DOCTYPE,
-        intake,
-        {"status": "Failed", "reason": READING_STOPPED, "reading_started": None},
+        DOCTYPE, intake, {"status": "Failed", "reason": reason, "reading_started": None}
     )
     frappe.db.set_value(
         "E-Invoice Intake File",
         {"parenttype": DOCTYPE, "parent": intake, "result": ["is", "not set"]},
         "result",
-        _("not read: {0}").format(READING_STOPPED),
+        _("not read: {0}").format(reason),
     )
 
 
@@ -467,7 +576,7 @@ def _start(intake: str) -> bool:
     return True
 
 
-def _read(doc: Document, kept: list[Document]) -> None:
+def _read(doc: Document, kept: list[Document]) -> list[Document]:
     job_deadline = time.monotonic() + JOB_TIME_LIMIT
     found: list[_Found] = []
     split_off: list[Document] = []
@@ -528,12 +637,9 @@ def _read(doc: Document, kept: list[Document]) -> None:
     else:
         doc.status = "Not an e-invoice"
         doc.reason = _cut("; ".join(no_e_invoice), _TEXT) or _("no XML file and no PDF")
-    doc.reading_started = None
     _save(doc, ignore_permissions=True)
     _delete(held)
-    # Once all is read and saved, so that an error in a draft costs no more than that draft.
-    for each in (doc, *split_off):
-        _draft_at_once(each)
+    return [doc, *split_off]
 
 
 def _e_invoices(
@@ -784,6 +890,8 @@ def _split_off(
         {
             "doctype": DOCTYPE,
             "status": "Received",
+            # Being read, as `doc` is, until its draft step ends.
+            "reading_started": doc.reading_started,
             **{field: doc.get(field) for field in _EMAIL},
             "files": [
                 {"file": row.file, "file_name": row.file_name, "result": row.result} for row in rows
@@ -1012,16 +1120,20 @@ def _keep(
         row["result"] = _("not kept: {0}").format(_("the file is empty"))
         return row
     frappe.db.savepoint("haflinger_intake_held")
+    written = len(kept)
     try:
-        file = _own_file_of(doc, name, held.content)
-    except BaseTimeoutException:
-        # The job's own time is up: it ends the reading (ADR-004).
-        raise
-    except Exception as error:  # noqa: BLE001 - Frappe refuses files in many ways; the intake is read all the same
+        file = _own_file_of(doc, name, held.content, written=kept)
+    except Exception as error:
+        # The job's time up, or the database's error, ends the reading (ADR-004); anything else,
+        # as Frappe's refusal or a PDF it can't check, leaves the file not kept
+        # (REQ-003-PRS-F009).
+        if isinstance(error, (BaseTimeoutException, *_DATABASE_ERRORS)):
+            raise
+        _remove(kept[written:])
+        del kept[written:]
         frappe.db.rollback(save_point="haflinger_intake_held")
         row["result"] = _("not kept: {0}").format(_text(error))
     else:
-        kept.append(file)
         row["file"], row["result"] = file.name, _("kept")
     return row
 
@@ -1112,29 +1224,39 @@ PURCHASE_TAXES = "Purchase Taxes and Charges Template"
 ITEM_TAX = "Item Tax Template"
 
 
+def _drafts_at_once(doc: Document) -> bool:
+    """Whether reading makes the intake's draft: nothing makes it wait (REQ-003-PRS-F015)."""
+    return doc.status == "Waiting" and doc.reason == NO_DRAFT_YET
+
+
 def _draft_at_once(doc: Document) -> None:
     """The draft made by reading, where nothing makes the intake wait (REQ-003-PRS-F015). An
     error it doesn't expect costs the draft alone: it is logged, and the intake waits with what
-    was read."""
-    if doc.status != "Waiting" or doc.reason != NO_DRAFT_YET:
+    was read; the end of the job's time is raised again."""
+    if not _drafts_at_once(doc):
         return
     frappe.db.savepoint("haflinger_intake_draft_step")
     kept_files: list[Document] = []
     try:
         make_draft(doc, kept_files=kept_files)
         _save(doc, ignore_permissions=True)
-    except BaseTimeoutException:
-        raise
-    except Exception:  # noqa: BLE001 - the e-invoice read is kept (REQ-003-PRS-F002)
-        # Rolling back to a savepoint leaves the kept files written on disk.
-        for file in kept_files:
-            file.on_rollback()
+    except Exception as error:  # the e-invoice read is kept (REQ-003-PRS-F002)
+        # Rolling back to a savepoint leaves the kept files written on disk; a database that
+        # ended the transaction took the savepoint, and the committed reading stays.
+        _remove(kept_files)
         _roll_back("haflinger_intake_draft_step")
         frappe.log_error(title=_("Making the draft of {0} stopped").format(doc.name))
-        fresh = frappe.get_doc(DOCTYPE, doc.name)
-        fresh.flags.from_reading = True
-        _wait_for_draft(fresh, _("the draft couldn't be made; the error log says why"))
-        _save(fresh, ignore_permissions=True)
+        _wait_after_error(doc.name, _("the draft couldn't be made; the error log says why"))
+        if isinstance(error, BaseTimeoutException):
+            raise
+
+
+def _wait_after_error(intake: str, reason: str) -> None:
+    """The intake, as committed with what was read, waiting for the reason."""
+    fresh = frappe.get_doc(DOCTYPE, intake)
+    fresh.flags.from_reading = True
+    _wait_for_draft(fresh, reason)
+    _save(fresh, ignore_permissions=True)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1144,6 +1266,7 @@ def create_draft(intake: str) -> None:
     an invoice (REQ-003-PRS-F014, REQ-003-PRS-F015)."""
     doc = frappe.get_doc(DOCTYPE, intake)
     doc.check_permission("write")
+    _refuse_while_read(doc)
     if doc.status != "Waiting" or not doc.company or not doc.supplier or not doc.read_values:
         frappe.throw(_("A draft is made only of an intake waiting with its company and supplier."))
     make_draft(doc, by_operator=True)
@@ -1234,9 +1357,7 @@ def _keep_e_invoices(
         if row.result == E_INVOICE and row.file:
             stored = _own_file(doc, row.file)
             content = stored.get_content(encodings=())
-            file = kept.keep(invoice, content, safe_name(stored.file_name))
-            if kept_files is not None:
-                kept_files.append(file)
+            kept.keep(invoice, content, safe_name(stored.file_name), written=kept_files)
 
 
 def _save(doc: Document, **kwargs: Any) -> Document:
