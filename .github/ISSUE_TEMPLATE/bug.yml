@@ -26,7 +26,7 @@ body:
     attributes:
       label: ERPNext, Frappe and Haflinger versions
       description: From ERPNext's About dialog, or `bench version`.
-      placeholder: ERPNext 16.55.0, Frappe 16.56.0, haflinger 0.2.0
+      placeholder: ERPNext 16.62.0, Frappe 16.63.1, haflinger 0.6.0
     validations:
       required: true
   - type: dropdown

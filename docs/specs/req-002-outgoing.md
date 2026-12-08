@@ -137,11 +137,11 @@ The personas are REQ-001's.
 
 #### REQ-002-PRS-F005: Without the ZUGFeRD PDF, the XML
 
-**Description**: Where Ghostscript is missing, printing or Ghostscript fails, the files of the conversion can't be written, Ghostscript exceeds its time limit, `haflinger.pdf.embed` refuses, the PDF is larger than the site's file size limit, or the time limit is reached after the CII is written and checked (REQ-002-PRS-NF001), the app SHALL keep the written CII as the e-invoice of an EN 16931 invoice, complete the submit, and show on the invoice that there is no ZUGFeRD PDF, naming the step and its cause. That XML stays the invoice's e-invoice.
+**Description**: Where Ghostscript is missing, the print format prints with Chrome and Frappe's Chromium isn't installed, printing or Ghostscript fails, the files of the conversion can't be written, Ghostscript exceeds its time limit, `haflinger.pdf.embed` refuses, the PDF is larger than the site's file size limit, or the time limit is reached after the CII is written and checked (REQ-002-PRS-NF001), the app SHALL keep the written CII as the e-invoice of an EN 16931 invoice, complete the submit, and show on the invoice that there is no ZUGFeRD PDF, naming the step and its cause. That XML stays the invoice's e-invoice.
 
 **Related URS**: REQ-002-URS-NF001
 
-**Definition of Done**: with Ghostscript unavailable, a sales invoice with EN 16931 is submitted with the CII kept and the message naming Ghostscript; with a Ghostscript that exits with an error, with a print format that raises, with a printed PDF `embed` refuses, without the app's files for the conversion, with a PDF over the site's file size limit, and with an `embed` that runs past the time limit, the same, each naming its step and a cause even where the error has no text or holds HTML, and leaving the messages shown before (`TestWithoutZugferdPdf`, in a bench).
+**Definition of Done**: with Ghostscript unavailable, a sales invoice with EN 16931 is submitted with the CII kept and the message naming Ghostscript; without Chromium, the same, the message naming `bench setup-chrome`, and Chromium isn't downloaded; with a Ghostscript that exits with an error, with a print format that raises, with a printed PDF `embed` refuses, without the app's files for the conversion, with a PDF over the site's file size limit, and with an `embed` that runs past the time limit, the same, each naming its step and a cause even where the error has no text or holds HTML, and leaving the messages shown before (`TestWithoutZugferdPdf`, in a bench).
 
 #### REQ-002-PRS-F006: Ghostscript run safely
 

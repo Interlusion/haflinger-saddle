@@ -69,7 +69,6 @@ from frappe.utils import (
     strip_html_tags,
 )
 from frappe.utils.background_jobs import is_job_enqueued
-from pymysql.err import MySQLError
 from rq.timeouts import BaseTimeoutException
 
 from haflinger_saddle import codes, intake_permissions, kept, reading, recognition
@@ -154,8 +153,6 @@ _SAFE_EXTENSIONS = frozenset(
 # The most held files kept, and findings listed per list (REQ-003-PRS-F009, REQ-003-PRS-F006).
 _HELD_FILES = 100
 _FINDINGS = 500
-# The database's errors: Frappe's for a deadlock and a timeout, and the driver's.
-_DATABASE_ERRORS = (frappe.QueryDeadlockError, frappe.QueryTimeoutError, MySQLError)
 # Flags, the most severe first; the row counting the findings not listed takes the first.
 _SEVERITY = ("fatal", "error", "no verdict", "warning", "information")
 
@@ -1127,7 +1124,7 @@ def _keep(
         # The job's time up, or the database's error, ends the reading (ADR-004); anything else,
         # as Frappe's refusal or a PDF it can't check, leaves the file not kept
         # (REQ-003-PRS-F009).
-        if isinstance(error, (BaseTimeoutException, *_DATABASE_ERRORS)):
+        if isinstance(error, BaseTimeoutException) or _of_the_database(error):
             raise
         _remove(kept[written:])
         del kept[written:]
@@ -1136,6 +1133,15 @@ def _keep(
     else:
         row["file"], row["result"] = file.name, _("kept")
     return row
+
+
+def _of_the_database(error: Exception) -> bool:
+    """Whether the error is the database's: Frappe's for a deadlock or a timeout, else one of the
+    driver Frappe uses, PyMySQL or mysqlclient: its DatabaseError, which its OperationalError
+    extends, or its InterfaceError."""
+    db = frappe.db
+    driver = db.OperationalError.__base__, getattr(db, "InterfaceError", db.OperationalError)
+    return isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError, *driver))
 
 
 def held_name(name: str | None, number: int) -> str:

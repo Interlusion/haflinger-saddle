@@ -21,7 +21,7 @@ from haflinger import Finding, write_cii
 from haflinger.pdf import embed
 from pypdf import PdfReader
 
-from haflinger_saddle import submit
+from haflinger_saddle import submit, zugferd
 from haflinger_saddle.tests.test_gather import VAT_19
 from haflinger_saddle.tests.test_submit import SubmitTestCase
 
@@ -217,6 +217,26 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
     def test_without_ghostscript(self):
         with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", "haflinger-saddle-no-such-program"):
             self.assert_without_zugferd_pdf(self.sales_invoice(), "Ghostscript", "installed")
+
+    def test_without_chromium(self):
+        # A bench where `bench setup-chrome` never ran; the print format prints with Chrome.
+        with (
+            patch("haflinger_saddle.zugferd.get_bench_path", return_value=self.programs),
+            patch(
+                "frappe.utils.print_utils.download_chromium",
+                side_effect=AssertionError("Chromium downloaded during the submit"),
+            ),
+        ):
+            self.assert_without_zugferd_pdf(self.sales_invoice(), "Chromium", "bench setup-chrome")
+
+    def test_no_print_once_the_time_is_up(self):
+        invoice = self.sales_invoice()
+        with (
+            patch("haflinger_saddle.zugferd.frappe.get_print") as get_print,
+            self.assertRaisesRegex(zugferd.NoZugferdPdfError, "time limit"),
+        ):
+            zugferd.zugferd_pdf(invoice, b"<Invoice/>", lambda: 0.0)
+        get_print.assert_not_called()
 
     def test_a_ghostscript_that_exits_with_an_error(self):
         failing = self.ghostscript('echo "Error: /undefined in --showpage--" >&2\nexit 1\n')

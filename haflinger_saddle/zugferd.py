@@ -2,7 +2,9 @@
 
 ERPNext prints a copy of the invoice, as printing changes the document it prints, with its
 default print format, named as the desk names it, its letter head, and in the language the desk
-prints it in: the invoice's, else the format's, else the user's. Ghostscript converts the print
+prints it in: the invoice's, else the format's, else the user's; not where the time is up, nor
+where the format prints with Chrome and Frappe would download its Chromium first, which can take
+the submit past the web request's time. Ghostscript converts the print
 to PDF/A-3b in a folder of its own, which holds only the print and the files the app
 ships in `pdfa/`: the PDF/A output intent and the ICC's sRGB colour profile. It runs with its
 SAFER mode on, may read no file but those named to it and the profile, and is stopped after
@@ -13,6 +15,7 @@ names the step and its cause, and the XML stays the e-invoice (REQ-002-PRS-F005)
 """
 
 import os
+import platform
 import shutil
 import signal
 import subprocess
@@ -25,7 +28,8 @@ from frappe import _
 from frappe.core.api.file import get_max_file_size
 from frappe.model.document import Document
 from frappe.translate import print_language
-from frappe.utils import strip_html
+from frappe.utils import get_bench_path, strip_html
+from frappe.utils.print_utils import EXECUTABLE_PATHS, resolve_pdf_generator
 from haflinger import InvoiceWriteError
 from haflinger.pdf import embed
 
@@ -53,7 +57,13 @@ def zugferd_pdf(doc: Document, cii: bytes, remaining: Callable[[], float]) -> by
     program = shutil.which(GHOSTSCRIPT)
     if program is None:
         raise NoZugferdPdfError(_("Ghostscript"), _("it isn't installed"))
-    printed = _print(doc)
+    print_format = frappe.get_meta(doc.doctype).default_print_format or "Standard"
+    if _without_chromium(print_format):
+        raise NoZugferdPdfError(
+            _("Chromium"), _("it isn't installed: run `bench setup-chrome` in the bench")
+        )
+    _left(remaining)  # no print once the time is up
+    printed = _print(doc, print_format)
     converted = _convert(program, printed, _left(remaining))
     try:
         pdf = embed(converted, cii, timeout=_left(remaining))
@@ -71,9 +81,22 @@ def zugferd_pdf(doc: Document, cii: bytes, remaining: Callable[[], float]) -> by
     return pdf
 
 
-def _print(doc: Document) -> bytes:
+def _without_chromium(print_format: str) -> bool:
+    """Whether the print format prints with Chrome, and Frappe would download its Chromium to
+    print, as `bench setup-chrome` never ran: neither the one the common site config names nor
+    the bench's own is there (REQ-002-PRS-F005)."""
+    stored = frappe.db.exists("Print Format", print_format)
+    format_doc = frappe.get_doc("Print Format", stored) if stored else None
+    if resolve_pdf_generator(format_doc) != "chrome":
+        return False
+    if shutil.which(frappe.get_common_site_config().get("chromium_path") or ""):
+        return False
+    executable = EXECUTABLE_PATHS.get(platform.system().lower())
+    return executable is not None and not Path(get_bench_path(), "chromium", *executable).exists()
+
+
+def _print(doc: Document, print_format: str) -> bytes:
     """ERPNext's print of the invoice, as the desk makes it."""
-    print_format = frappe.get_meta(doc.doctype).default_print_format or "Standard"
     language = doc.get("language") or (
         print_format != "Standard"
         and frappe.db.get_value("Print Format", print_format, "default_print_language")

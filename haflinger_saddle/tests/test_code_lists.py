@@ -298,7 +298,8 @@ class TestCodeLists(IntegrationTestCase):
             HaflingerSaddleSettings.fetch_code_lists,
             HaflingerSaddleSettings.import_code_list_file,
         ):
-            self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[method], ["POST"])
+            allowed = frappe.allowed_http_methods_for_whitelisted_func[method]
+            self.assertEqual(list(allowed), ["POST"])
 
     def test_a_user_without_the_permission_is_refused_before_anything_is_fetched(self):
         settings = self.settings()

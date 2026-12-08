@@ -207,6 +207,8 @@ class TestWhichInvoices(SubmitTestCase):
         # ERPNext takes a consolidated invoice's line amounts as given, so it is made as any.
         invoice = self.sales_invoice()
         invoice.is_consolidated = 1
+        # Since version 16.60, ERPNext keeps the field only with the flag its POS closing sets.
+        invoice.flags.is_consolidated = True
         invoice.submit()
         self.assertEqual(invoice.get(PROFILE), "EN 16931")
         self.assertEqual(self.kept_files(invoice), [])
