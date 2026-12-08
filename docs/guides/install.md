@@ -97,7 +97,7 @@ Each e-mail that arrives in the mailbox becomes an intake, with one intake for e
 
 Frappe drops an attachment it refuses to store, such as a PDF with JavaScript, and logs "Unable to save email attachment" in the Error Log; the e-mail's intake then lacks it (measured with Frappe 16.63.1 on 2026-12-08).
 
-An intake shows the e-mail's sender, subject and date. A reply to an earlier e-mail, an e-mail whose subject names an intake, and one Frappe files under another document, such as a reply to a purchase order, get intakes of their own; the earlier intake or document stays as it was. Where an intake shows no files, as when taking an e-mail failed, Read again takes its attachments again.
+An intake shows the e-mail's sender, subject and date, and at the top what to do next. To reject an invoice, close its intake with the reason; where its draft exists, delete the draft first. A closed intake that holds an e-invoice stays on record and can't be deleted; a supplier created from a rejected invoice therefore can't be deleted either: disable it. A reply to an earlier e-mail, an e-mail whose subject names an intake, and one Frappe files under another document, such as a reply to a purchase order, get intakes of their own; the earlier intake or document stays as it was. Where an intake shows no files, as when taking an e-mail failed, Read again takes its attachments again.
 
 ### Uploads
 

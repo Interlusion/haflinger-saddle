@@ -7,6 +7,7 @@
  "field_order": [
   "status",
   "reason",
+  "closed_with_e_invoice",
   "reading_started",
   "purchase_invoice",
   "draft_html",
@@ -62,6 +63,14 @@
    "fieldtype": "Small Text",
    "in_list_view": 1,
    "label": "Reason",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "closed_with_e_invoice",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Closed holding an e-invoice",
    "read_only": 1
   },
   {
@@ -317,7 +326,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-06 21:00:00.000000",
+ "modified": "2026-12-08 21:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "E-Invoice Intake",

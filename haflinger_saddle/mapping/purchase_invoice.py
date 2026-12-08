@@ -154,11 +154,14 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
     elif code in (_INVOICE, None) or any_type:
         is_return, sign = False, Decimal(1)
     else:
-        raise MappingError(
-            f"The app makes no draft of an e-invoice of the type code {invoice.type_code}",
-            term="BT-3",
-            field="Is Return",
+        reason = (
+            f"The type code {code} is no invoice the app makes a draft of at once; Create draft "
+            "makes an invoice of it"
         )
+        corrected = _corrected(invoice)
+        if code == _CORRECTED and corrected:
+            reason += f". It corrects {', '.join(corrected)} (BT-25): check that it isn't booked"
+        raise MappingError(no_tags(reason), term="BT-3", field="Is Return")
     reports: list[MappingError] = []
     lines = [
         _line(line, row, precisions, sign, reports)
@@ -194,17 +197,23 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
     )
 
 
+def _corrected(invoice: Invoice) -> list[str]:
+    """The numbers of the invoices the e-invoice corrects (BT-25)."""
+    return [preceding.number for preceding in invoice.preceding_invoices if preceding.number]
+
+
 def _shown(value: object) -> str:
     """A value in a warning, `-` where it is missing."""
     return "-" if value is None else str(value)
 
 
 def _remarks(invoice: Invoice, is_return: bool) -> str | None:
-    """The numbers of the invoices a return corrects (BT-25), and the purchase order (BT-13) and
-    the supplier's sales order (BT-14), each with its date (BT-X-147, BT-X-146)."""
+    """The numbers of the invoices a return or a corrected invoice (`384`) corrects (BT-25), and
+    the purchase order (BT-13) and the supplier's sales order (BT-14), each with its date
+    (BT-X-147, BT-X-146)."""
     remarks: list[str] = []
-    corrected = [preceding.number for preceding in invoice.preceding_invoices if preceding.number]
-    if is_return and corrected:
+    corrected = _corrected(invoice)
+    if (is_return or invoice.type_code == _CORRECTED) and corrected:
         remarks.append(f"Corrects {', '.join(corrected)}")
     orders = (
         ("Purchase order", invoice.purchase_order_reference, invoice.purchase_order_date),

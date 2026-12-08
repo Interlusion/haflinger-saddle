@@ -22,6 +22,12 @@ class EInvoiceIntake(Document):
             self.set_onload("tax_id_offer", intake.tax_id_offer(self))
         may_create = frappe.has_permission("Supplier", "create")
         self.set_onload("may_create_supplier", may_create)
+        # What the operator does next, of what the user may do (REQ-003-PRS-F001).
+        may_change = self.has_permission("write")
+        next_step = intake.next_step(
+            self, may_change=bool(may_change), may_create_supplier=bool(may_create)
+        )
+        self.set_onload("next_step", next_step)
         # Whether it is being read, for the form to offer Close and Read again otherwise
         # (REQ-003-PRS-F002).
         self.set_onload("being_read", intake.being_read(self.reading_started))
@@ -40,5 +46,6 @@ class EInvoiceIntake(Document):
         intake.validate(self)
 
     def on_trash(self) -> None:
-        # Not while its purchase invoice exists, for the Administrator too (REQ-003-PRS-NF001).
+        # Not while its purchase invoice exists, nor once it was closed holding an e-invoice, for
+        # the Administrator too (REQ-003-PRS-NF001).
         intake.refuse_deletion(self)
