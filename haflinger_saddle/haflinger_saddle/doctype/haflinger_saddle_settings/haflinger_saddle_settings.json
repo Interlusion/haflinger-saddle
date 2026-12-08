@@ -8,6 +8,7 @@
   "default_e_invoice_profile",
   "default_mode_of_payment",
   "zugferd_programs",
+  "refuse_without_zugferd_pdf",
   "code_lists_section",
   "code_list_source",
   "missing_code_lists",
@@ -38,12 +39,19 @@
    "options": "Mode of Payment"
   },
   {
-   "description": "Ghostscript and Frappe's Chromium; without either, an EN 16931 invoice keeps the XML as its e-invoice.",
+   "description": "Ghostscript and Frappe's Chromium; without either, an EN 16931 invoice keeps the XML as its e-invoice, unless the setting below refuses its submit.",
    "fieldname": "zugferd_programs",
    "fieldtype": "Small Text",
    "is_virtual": 1,
    "label": "Programs for the ZUGFeRD PDF",
    "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "On: an EN 16931 invoice whose ZUGFeRD PDF can't be made isn't submitted, and the reason is shown. Off: it is submitted with the XML as its e-invoice.",
+   "fieldname": "refuse_without_zugferd_pdf",
+   "fieldtype": "Check",
+   "label": "Refuse the submit without the ZUGFeRD PDF"
   },
   {
    "fieldname": "code_lists_section",
@@ -96,7 +104,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-08 18:00:00.000000",
+ "modified": "2026-12-08 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "Haflinger Saddle Settings",

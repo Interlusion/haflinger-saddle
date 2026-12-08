@@ -11,7 +11,8 @@ SAFER mode on, may read no file but those named to it and the profile, and is st
 `GHOSTSCRIPT_LIMIT` seconds or the time left, whichever is less. Haflinger's `embed` then embeds
 the written CII, and refuses a PDF that doesn't declare PDF/A. Where a step fails, the PDF is
 larger than the site lets a file be, or it is finished after the time limit, `NoZugferdPdfError`
-names the step and its cause, and the XML stays the e-invoice (REQ-002-PRS-F005).
+names the step and its cause, and the XML stays the e-invoice, unless a setting refuses the
+submit (REQ-002-PRS-F005).
 """
 
 import os
@@ -56,16 +57,10 @@ class NoZugferdPdfError(Exception):
 def zugferd_pdf(doc: Document, cii: bytes, remaining: Callable[[], float]) -> bytes:
     """The ZUGFeRD PDF of the sales invoice, holding `cii`; `remaining` gives the seconds left
     of the time limit."""
-    program = shutil.which(GHOSTSCRIPT)
-    if program is None:
-        raise NoZugferdPdfError(_("Ghostscript"), _("it isn't installed"), missing=True)
+    if (missing := missing_program(doc.doctype)) is not None:
+        raise missing
+    program = shutil.which(GHOSTSCRIPT) or GHOSTSCRIPT
     print_format = _print_format(doc.doctype)
-    if _without_chromium(print_format):
-        raise NoZugferdPdfError(
-            _("Chromium"),
-            _("it isn't installed: run `bench setup-chrome` in the bench"),
-            missing=True,
-        )
     _left(remaining)  # no print once the time is up
     printed = _print(doc, print_format)
     converted = _convert(program, printed, _left(remaining))
@@ -83,6 +78,21 @@ def zugferd_pdf(doc: Document, cii: bytes, remaining: Callable[[], float]) -> by
             ),
         )
     return pdf
+
+
+def missing_program(doctype: str) -> NoZugferdPdfError | None:
+    """The program the ZUGFeRD PDF of an invoice of the doctype lacks, Ghostscript or the
+    Chromium its default print format prints with, as known before the submit
+    (REQ-002-PRS-F005); else None."""
+    if shutil.which(GHOSTSCRIPT) is None:
+        return NoZugferdPdfError(_("Ghostscript"), _("it isn't installed"), missing=True)
+    if _without_chromium(_print_format(doctype)):
+        return NoZugferdPdfError(
+            _("Chromium"),
+            _("it isn't installed: run `bench setup-chrome` in the bench"),
+            missing=True,
+        )
+    return None
 
 
 def programs() -> str:

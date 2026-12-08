@@ -13,7 +13,9 @@ Script or another app's handler, changed what the e-invoice states, or none ran 
 submit, as with `ignore_validate`, the e-invoice is made then, in the profile validation would
 have given it, and a refusal there relies on the caller's rollback. For EN 16931 the ZUGFeRD PDF
 is made then too, from the invoice as it is submitted, and where it can't be, the XML stays the
-e-invoice (REQ-002-PRS-F005). The e-invoice is kept with the invoice (REQ-001-PRS-F005) and the
+e-invoice; where the setting asks, the submit is refused instead: for a missing program before
+the submit writes anything, for another cause once the XML is kept, so that a caller that goes
+on keeps it (REQ-002-PRS-F005). The e-invoice is kept with the invoice (REQ-001-PRS-F005) and the
 German check's other findings are shown. The app's work of one submit, before it and after, ends
 within `TIME_LIMIT` seconds together: each of Haflinger's calls gets the time that remains, and
 a step that ends past it refuses the submit.
@@ -47,7 +49,7 @@ from haflinger import (
 from haflinger_saddle import gather, invoice_fields, kept
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.sales_invoice import Records, term_labels, to_invoice
-from haflinger_saddle.zugferd import NoZugferdPdfError, zugferd_pdf
+from haflinger_saddle.zugferd import NoZugferdPdfError, missing_program, zugferd_pdf
 
 # Seconds for making the e-invoice, below the 120 a Frappe bench gives a web request.
 TIME_LIMIT = 60.0
@@ -112,14 +114,20 @@ def before_submit(doc: Document, method: str | None = None) -> None:
     profile = _profile(doc)
     if profile is not None:
         started = time.monotonic()
-        doc.flags[_MADE] = _attempt(doc, profile, started + TIME_LIMIT)
+        made = _attempt(doc, profile, started + TIME_LIMIT)
+        # A program the ZUGFeRD PDF lacks, refused before the submit writes anything, where the
+        # settings ask (REQ-002-PRS-F005).
+        required = profile == "EN 16931" and invoice_fields.zugferd_pdf_required()
+        if required and (missing := missing_program(doc.doctype)) is not None:
+            _refuse_without_pdf(doc, missing, made)
+        doc.flags[_MADE] = made
         doc.flags[_SPENT] = time.monotonic() - started
 
 
 def on_submit(doc: Document, method: str | None = None) -> None:
     """Keep the e-invoice made before the submit, made again where the invoice changed since,
-    for EN 16931 as the ZUGFeRD PDF where it can be made, and show the German VAT check's other
-    findings."""
+    for EN 16931 as the ZUGFeRD PDF where it can be made, else as the XML, the submit refused
+    once it is kept where the settings ask, and show the German VAT check's other findings."""
     made: Made | None = doc.flags.pop(_MADE, None)
     deadline = time.monotonic() + TIME_LIMIT - doc.flags.pop(_SPENT, 0.0)
     if not frappe.get_meta(doc.doctype).has_field(invoice_fields.PROFILE):
@@ -143,6 +151,11 @@ def on_submit(doc: Document, method: str | None = None) -> None:
             pdf = zugferd_pdf(doc, made.content, lambda: deadline - time.monotonic())
         except NoZugferdPdfError as error:
             without_pdf = error
+            if invoice_fields.zugferd_pdf_required():
+                # A caller that rolls back, as the form does, keeps nothing; one that goes on,
+                # as Auto Repeat does, keeps the XML.
+                kept.keep(doc, made.content, f"{doc.name}.xml")
+                _refuse_without_pdf(doc, error, made)
         else:
             kept.keep(doc, pdf, f"{doc.name}.pdf")
     if profile != "EN 16931" or without_pdf is not None:
@@ -167,6 +180,24 @@ def on_submit(doc: Document, method: str | None = None) -> None:
             frappe.msgprint(message, title=_("E-invoice made, with messages"), indicator="orange")
         # Not where the submit is rolled back after all.
         frappe.db.after_commit.add(lambda: _remember(doc, message, refused=False))
+
+
+def _refuse_without_pdf(doc: Document, error: NoZugferdPdfError, made: Made) -> None:
+    """The submit refused, as the settings ask, where the ZUGFeRD PDF can't be made, with the
+    step and its cause and the German VAT check's other findings, the message kept
+    (REQ-002-PRS-F005)."""
+    setting = _("Refuse the submit without the ZUGFeRD PDF")
+    why = _("{0}: {1}").format(error.step, error.cause)
+    sections = [_Section(_("No ZUGFeRD PDF"), [escape_html(why)])]
+    if made.findings:
+        items = [escape_html(finding_message(f, made.labels)) for f in made.findings]
+        sections.append(_Section(_("German VAT check"), items))
+    message = _(
+        "The e-invoice's ZUGFeRD PDF can't be made, so the invoice isn't submitted, as the "
+        "setting {0} asks."
+    ).format(escape_html(setting)) + _html(sections)
+    _remember(doc, message, refused=True)
+    frappe.throw(message, exc=EInvoiceRefusedError, title=_("No e-invoice"))
 
 
 def _attempt(doc: Document, profile: str, deadline: float) -> Made:

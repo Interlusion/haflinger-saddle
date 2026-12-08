@@ -80,6 +80,7 @@ def _line_codes(invoice: Document) -> list[LineCodes]:
                 vat_category=category,
                 exemption_reason_code=reason[0] if reason else None,
                 exemption_reason=reason[1] if reason else None,
+                from_item_template=key[0] == codes.ITEM_TAX_TEMPLATE,
             )
         )
     return lines
