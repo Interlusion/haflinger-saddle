@@ -214,6 +214,9 @@ class LineCodes(TypedDict):
     vat_category: str | None
     exemption_reason_code: str | None
     exemption_reason: str | None
+    # Whether these come from the line's item tax template, not the invoice's taxes and charges
+    # template.
+    from_item_template: bool
 
 
 class BankAccountRecord(TypedDict):
@@ -511,11 +514,15 @@ def mode_of_payment(
     return ModeOfPayment(first, label, first_row)
 
 
-def _payment_instructions(records: Records) -> PaymentInstructions | None:
-    """BG-16: the payment means code, and for a credit transfer the bank account's IBAN and its
-    bank's SWIFT number (BG-17), both without spaces and in capitals; without an IBAN, none, so
-    that the official rules report the account missing (BR-61)."""
+def _payment_instructions(records: Records, is_return: bool) -> PaymentInstructions | None:
+    """BG-16: the payment means code; the invoice's name as the payment reference, but not on a
+    credit note, which the customer doesn't pay; and for a credit transfer the bank account's
+    IBAN and its bank's SWIFT number (BG-17), both without spaces and in capitals, without an
+    IBAN none, so that the official rules report the account missing (BR-61). Without a payment
+    means, none, as payment instructions need one (BR-49)."""
     means_code = _text(records, "means_code", term="BT-81", label="Payment means code")
+    if means_code is None:
+        return None
     bank = records["bank_account"]
     transfers: tuple[CreditTransfer, ...] = ()
     if means_code in _CREDIT_TRANSFERS and bank is not None:
@@ -529,8 +536,14 @@ def _payment_instructions(records: Records) -> PaymentInstructions | None:
                     ),
                 ),
             )
-    instructions = PaymentInstructions(means_code=means_code, credit_transfers=transfers)
-    return instructions if instructions != PaymentInstructions() else None
+    return PaymentInstructions(
+        means_code=means_code,
+        # As German practice is, for the customer's bank to match the payment.
+        remittance_information=None
+        if is_return
+        else _text(records["invoice"], "name", term="BT-83"),
+        credit_transfers=transfers,
+    )
 
 
 def _address(
@@ -926,6 +939,8 @@ def _vat_breakdown(
         for key, group in groups.items()
     }
     precision = records["precisions"]["invoice"]["total_taxes_and_charges"]
+    # The invoice's own text, which its print shows, for a group with an exemption reason code.
+    own_reason = _own_exemption_reason(records["invoice"])
 
     def rounded(amount: Decimal, rate: Decimal | None) -> Decimal:
         # As ERPNext rounds the tax on the amount it books, which for a return is negative.
@@ -966,6 +981,8 @@ def _vat_breakdown(
                 field=_ITEMS,
             )
         ((reason_code, reason),) = reasons
+        if own_reason is not None and _takes_own_reason(group):
+            reason = own_reason
         breakdown.append(
             VatBreakdown(
                 taxable_amount=taxable[key],  # BT-116
@@ -977,6 +994,26 @@ def _vat_breakdown(
             )
         )
     return tuple(breakdown)
+
+
+# The invoice's own exemption text, the field ERPNext Germany adds (REQ-002-PRS-F010).
+_OWN_REASON = "tax_exemption_reason"
+_OWN_REASON_LABEL = "Tax Exemption Reason"
+
+
+def _own_exemption_reason(invoice: Mapping[str, object]) -> str | None:
+    text = _text(invoice, _OWN_REASON, term="BT-120", label=_OWN_REASON_LABEL)
+    return text.strip() if text is not None else None
+
+
+def _takes_own_reason(group: list[_Line]) -> bool:
+    """Whether a VAT group states the invoice's own exemption text: its exemption reason code
+    comes from the invoice's taxes and charges template, whose text that field takes."""
+    return all(
+        line["codes"]["exemption_reason_code"] is not None
+        and not line["codes"]["from_item_template"]
+        for line in group
+    )
 
 
 def _allowances(lines: list[_Line]) -> tuple[AllowanceCharge, ...]:
@@ -1148,7 +1185,7 @@ def to_invoice(records: Records) -> Invoice:
         buyer=_buyer(records),  # BG-7
         delivery=_delivery(records),  # BG-13
         invoicing_period=_invoicing_period(invoice),  # BG-14
-        payment_instructions=_payment_instructions(records),  # BG-16
+        payment_instructions=_payment_instructions(records, is_return),  # BG-16
         allowances=allowances,  # BG-20
         totals=totals,  # BG-22
         vat_breakdown=_vat_breakdown(records, lines, vat_total, is_return),  # BG-23
@@ -1214,6 +1251,12 @@ def term_labels(records: Records) -> dict[str, str]:
     invoice = records["invoice"]
     labels = {term: _LABELS[name] for term, name in _INVOICE_TERMS.items()}
     labels.update(_RECORD_TERMS)
+    # Where a group states the invoice's own exemption text.
+    own = [codes for codes in records["line_codes"] if codes["exemption_reason_code"] is not None]
+    if _own_exemption_reason(invoice) is not None and any(
+        not codes["from_item_template"] for codes in own
+    ):
+        labels["BT-120"] = _OWN_REASON_LABEL
     labels.update({term: f"{label} (Sales Invoice Item)" for term, label in _LINE_TERMS.items()})
     # BG-6, as `_seller_contact` reads it.
     if _text(invoice, "company_contact_person") is not None:

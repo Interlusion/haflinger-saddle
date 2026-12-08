@@ -29,6 +29,7 @@ from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DAT
 SETTINGS = "Haflinger Saddle Settings"
 DEFAULT_PROFILE = "default_e_invoice_profile"
 DEFAULT_MODE_OF_PAYMENT = "default_mode_of_payment"
+REFUSE_WITHOUT_ZUGFERD_PDF = "refuse_without_zugferd_pdf"
 PROFILE = "haflinger_e_invoice_profile"
 # The delivery date the invoice's field last followed, hidden.
 DELIVERY_DATE_FOLLOWED = "haflinger_delivery_date_followed"
@@ -141,6 +142,11 @@ def customer_values(customer: str) -> dict[str, str | None]:
 def default_mode_of_payment() -> str | None:
     """The mode of payment of an e-invoice whose invoice names none (REQ-002-PRS-F014)."""
     return frappe.db.get_single_value(SETTINGS, DEFAULT_MODE_OF_PAYMENT) or None
+
+
+def zugferd_pdf_required() -> bool:
+    """Whether a submit without the ZUGFeRD PDF is refused (REQ-002-PRS-F005)."""
+    return bool(frappe.db.get_single_value(SETTINGS, REFUSE_WITHOUT_ZUGFERD_PDF))
 
 
 def _derived_delivery_date(doc: Document) -> date | None:

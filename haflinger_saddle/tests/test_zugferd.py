@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import frappe
+from frappe import _
 from haflinger import Finding, write_cii
 from haflinger.pdf import embed
 from pypdf import PdfReader
@@ -48,6 +49,10 @@ def text(pdf: bytes) -> list[str]:
     """The text of each page, without white space: Ghostscript places the glyphs anew, which
     changes the spaces a reader puts between them, not the characters."""
     return ["".join(page.extract_text().split()) for page in PdfReader(io.BytesIO(pdf)).pages]
+
+
+# The setting that refuses the submit without the ZUGFeRD PDF (REQ-002-PRS-F005).
+REFUSE = "refuse_without_zugferd_pdf"
 
 
 class ZugferdTestCase(SubmitTestCase):
@@ -234,6 +239,41 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
             self.assert_without_zugferd_pdf(
                 self.sales_invoice(), "Chromium", "bench setup-chrome", pop_up=False
             )
+
+    def test_the_setting_refuses_the_submit_without_the_zugferd_pdf(self):
+        settings = "Haflinger Saddle Settings"
+        meta = frappe.get_meta(settings)
+        self.assertEqual(meta.get_field(REFUSE).default, "0")
+        frappe.db.set_single_value(settings, REFUSE, 1)
+        invoice = self.sales_invoice()
+        warning = Finding(rule="BR-DE-TMP-32", flag="warning", location="/", text="Example")
+        missing = patch("haflinger_saddle.zugferd.GHOSTSCRIPT", "haflinger-saddle-no-such-program")
+        with missing, patch("haflinger_saddle.submit.check_german_vat", return_value=(warning,)):
+            message = self.assert_refused(invoice, "ZUGFeRD PDF", "Ghostscript", "BR-DE-TMP-32")
+        # Kept as the last attempt's, after the rollback.
+        attempt = submit.last_attempt(invoice.name)
+        self.assertIsNotNone(attempt)
+        self.assertIn("Ghostscript", attempt["message"])
+        self.assertIn(_("Refuse the submit without the ZUGFeRD PDF"), message)
+        # A missing program is refused before the submit, so that a caller that goes on, as
+        # Auto Repeat does, keeps a draft.
+        with missing, self.assertRaises(frappe.ValidationError):
+            invoice.submit()
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 0)
+        self.assertEqual(self.kept_files(invoice), [])
+
+    def test_the_setting_keeps_the_xml_where_the_caller_goes_on(self):
+        frappe.db.set_single_value("Haflinger Saddle Settings", REFUSE, 1)
+        failing = self.ghostscript('echo "Error: /undefined in --showpage--" >&2\nexit 1\n')
+        with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", failing):
+            self.assert_refused(self.sales_invoice(), "ZUGFeRD PDF", "/undefined")
+            # A failure once the invoice is submitted, where the caller doesn't roll back.
+            invoice = self.sales_invoice()
+            with self.assertRaises(frappe.ValidationError):
+                invoice.submit()
+        name, content = self.kept_file(invoice)
+        self.assertEqual(name, f"{invoice.name}.xml")
+        self.assertTrue(content.startswith(b"<?xml"))
 
     def test_the_settings_show_the_programs_of_the_zugferd_pdf(self):
         settings = frappe.get_single("Haflinger Saddle Settings")

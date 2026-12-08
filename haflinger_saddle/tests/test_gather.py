@@ -274,12 +274,14 @@ class TestGather(GatherTestCase):
                     vat_category="S",
                     exemption_reason_code=None,
                     exemption_reason=None,
+                    from_item_template=True,
                 ),
                 LineCodes(
                     unit_code="HUR",
                     vat_category="S",
                     exemption_reason_code=None,
                     exemption_reason=None,
+                    from_item_template=True,
                 ),
             ],
         )

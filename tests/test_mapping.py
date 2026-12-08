@@ -94,6 +94,8 @@ PRECISIONS = {
 # A made-up IBAN with right check digits, and a made-up BIC.
 IBAN = "DE79 0000 0000 1234 5678 90"
 BIC = "EXAMDEFFXXX"
+# The invoice's name in `records`.
+NUMBER = "ACC-SINV-2026-00001"
 
 
 def line(number: int, **changes: object) -> dict[str, object]:
@@ -115,13 +117,17 @@ def line(number: int, **changes: object) -> dict[str, object]:
     return values
 
 
-def codes(category: str = "S", unit: str = "C62", **reason: str) -> LineCodes:
-    """What the Frappe layer looks up for a line (REQ-001-PRS-F002, REQ-001-PRS-F003)."""
+def codes(
+    category: str = "S", unit: str = "C62", *, item_template: bool = False, **reason: str
+) -> LineCodes:
+    """What the Frappe layer looks up for a line (REQ-001-PRS-F002, REQ-001-PRS-F003), from the
+    invoice's taxes and charges template, or from the line's item tax template."""
     return LineCodes(
         unit_code=unit,
         vat_category=category,
         exemption_reason_code=reason.get("code"),
         exemption_reason=reason.get("text"),
+        from_item_template=item_template,
     )
 
 
@@ -138,7 +144,7 @@ def records(**changes: Any) -> Records:
     """A sales invoice and the records it reads, as the Frappe layer hands them over: each
     document as `as_dict()` gives it. `invoice` in `changes` changes the invoice's fields."""
     invoice: dict[str, object] = {
-        "name": "ACC-SINV-2026-00001",
+        "name": NUMBER,
         "posting_date": date(2026, 11, 28),
         "is_return": 0,
         "return_against": None,
@@ -867,6 +873,36 @@ def test_an_exemption_reason_reaches_its_group() -> None:
     assert group.exemption_reason == "Exempt based on article 132, section 1 (i)"  # BT-120
 
 
+def test_the_invoices_own_exemption_text_is_its_groups_exemption_reason() -> None:
+    exempt = codes("E", code="VATEX-EU-132-1I", text="Exempt based on article 132, section 1 (i)")
+    values = {
+        "items": [line(1)],
+        "taxes": [tax(VAT_19, 0.0, 0.0)],
+        "net_total": 100.0,
+        "total_taxes_and_charges": 0.0,
+        "base_total_taxes_and_charges": 0.0,
+        "grand_total": 100.0,
+        # ERPNext Germany's field.
+        "tax_exemption_reason": " Steuerfrei nach § 4 Nr. 14 UStG ",
+    }
+    invoice = to_invoice(records(invoice=values, line_codes=[exempt]))
+    (group,) = invoice.vat_breakdown
+    assert group.exemption_reason_code == "VATEX-EU-132-1I"  # BT-121
+    assert group.exemption_reason == "Steuerfrei nach § 4 Nr. 14 UStG"  # BT-120
+    # A group without an exemption reason code states none.
+    (group,) = to_invoice(records(invoice=values, line_codes=[codes("E")])).vat_breakdown
+    assert (group.exemption_reason, group.exemption_reason_code) == (None, None)
+    # A group whose code comes from an item tax template, the code's name: the invoice's text
+    # is its taxes and charges template's.
+    own = codes("E", code="VATEX-EU-132-1I", text="Exempt", item_template=True)
+    (group,) = to_invoice(records(invoice=values, line_codes=[own])).vat_breakdown
+    assert group.exemption_reason == "Exempt"
+    # Empty, the code's name.
+    values["tax_exemption_reason"] = " "
+    (group,) = to_invoice(records(invoice=values, line_codes=[exempt])).vat_breakdown
+    assert group.exemption_reason == "Exempt based on article 132, section 1 (i)"
+
+
 def test_lines_of_one_group_with_different_exemption_reasons_are_refused() -> None:
     with pytest.raises(MappingError) as refused:
         to_invoice(
@@ -1108,6 +1144,7 @@ def test_a_return_states_its_quantities_and_amounts_positive_and_its_rates_uncha
 def test_a_credit_transfer_gives_the_bank_accounts_iban_and_bic() -> None:
     assert to_invoice(records()).payment_instructions == PaymentInstructions(
         means_code="58",  # BT-81
+        remittance_information=NUMBER,  # BT-83
         credit_transfers=(
             CreditTransfer(
                 account_id="DE79000000001234567890",  # BT-84, without spaces
@@ -1128,7 +1165,7 @@ def test_a_credit_transfer_other_than_sepa_gives_the_bank_account_too() -> None:
 
 def test_a_payment_other_than_a_credit_transfer_gives_no_bank_account() -> None:
     assert to_invoice(records(means_code="10")).payment_instructions == PaymentInstructions(
-        means_code="10"
+        means_code="10", remittance_information=NUMBER
     )
 
 
@@ -1141,14 +1178,14 @@ def test_a_credit_transfer_without_an_iban_or_bic_states_none(
 ) -> None:
     assert to_invoice(
         records(bank_account=bank_account)
-    ).payment_instructions == PaymentInstructions(means_code="58")
+    ).payment_instructions == PaymentInstructions(means_code="58", remittance_information=NUMBER)
 
 
 def test_a_bic_without_an_iban_states_no_account() -> None:
     # The official rules then report the account missing (BR-61).
     assert to_invoice(
         records(bank_account=BankAccountRecord(account={"iban": None}, swift_number=BIC))
-    ).payment_instructions == PaymentInstructions(means_code="58")
+    ).payment_instructions == PaymentInstructions(means_code="58", remittance_information=NUMBER)
 
 
 def test_a_bic_is_stated_without_spaces_in_capitals() -> None:
@@ -1163,6 +1200,22 @@ def test_an_iban_that_isnt_text_is_refused_naming_its_field() -> None:
     with pytest.raises(MappingError) as refused:
         to_invoice(records(bank_account=BankAccountRecord(account={"iban": 1}, swift_number=BIC)))
     assert (refused.value.term, refused.value.field) == ("BT-84", "IBAN (Bank Account)")
+
+
+def test_the_invoices_name_is_the_payment_reference() -> None:
+    instructions = to_invoice(records(means_code="59")).payment_instructions
+    assert instructions is not None
+    assert instructions.remittance_information == NUMBER  # BT-83
+    # Payment instructions need a payment means (BR-49): without one, none.
+    assert to_invoice(records(means_code=None)).payment_instructions is None
+    # A credit note, which the customer doesn't pay, states none.
+    returned = records(
+        invoice={"is_return": 1, "return_against": "ACC-SINV-2026-00000"},
+        returned_invoice={"posting_date": date(2026, 10, 30)},
+    )
+    instructions = to_invoice(returned).payment_instructions
+    assert instructions is not None
+    assert instructions.remittance_information is None
 
 
 # The mode of payment (REQ-002-PRS-F014)
@@ -1455,6 +1508,12 @@ def test_the_invoice_with_skonto_is_written_in_both_profiles(profile: str) -> No
 def test_each_term_names_the_field_the_mapping_filled_it_from() -> None:
     labels = term_labels(records())
     assert labels["BT-2"] == "Posting Date"
+    assert "BT-120" not in labels
+    # Only where a group states the invoice's text.
+    assert "BT-120" not in term_labels(records(invoice={"tax_exemption_reason": "Steuerfrei"}))
+    exempt = codes("E", code="VATEX-EU-132-1I", text="Exempt")
+    stated = records(invoice={"tax_exemption_reason": "Steuerfrei"}, line_codes=[exempt, exempt])
+    assert term_labels(stated)["BT-120"] == "Tax Exemption Reason"
     assert labels["BT-10"] == "Buyer reference"
     assert labels["BT-31"] == labels["BT-32"] == "Company Tax ID"
     assert labels["BT-72"] == "Delivery date"
@@ -1471,7 +1530,7 @@ def test_each_term_names_the_field_the_mapping_filled_it_from() -> None:
 
 def test_a_term_worked_out_rather_than_read_names_no_field() -> None:
     labels = term_labels(records())
-    for term in ("BT-1", "BT-106", "BT-112", "BT-114", "BT-115", "BT-117", "BT-152"):
+    for term in ("BT-1", "BT-83", "BT-106", "BT-112", "BT-114", "BT-115", "BT-117", "BT-152"):
         assert term not in labels, term
 
 
