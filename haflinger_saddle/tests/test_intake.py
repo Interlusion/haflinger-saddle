@@ -19,7 +19,8 @@ import os
 import sys
 import time
 from contextlib import ExitStack
-from datetime import timedelta
+from datetime import date, timedelta
+from decimal import Decimal
 from email.message import EmailMessage
 from email.utils import format_datetime
 from unittest.mock import patch
@@ -35,6 +36,7 @@ from frappe.model.document import Document
 from frappe.utils import fmt_money, formatdate, now_datetime
 from frappe.utils.number_format import NumberFormat
 from frappe.utils.response import as_raw
+from haflinger import DeliveryNote, LogisticsCharge, PaymentTerm, invoice_to_data
 from rq.timeouts import JobTimeoutException
 
 from haflinger_saddle import codes, intake, kept, reading
@@ -1937,6 +1939,12 @@ DRAFT_MADE = "Draft made"
 PURCHASE_INVOICE = "Purchase Invoice"
 
 
+def term(description: str | None, due_date: date | None, amount: Decimal | None) -> PaymentTerm:
+    """A payment term without a discount: its terms (BT-20), due date (BT-9) and partial
+    amount (BT-X-275)."""
+    return PaymentTerm(description=description, due_date=due_date, partial_amount=amount)
+
+
 class DraftTestCase(RecognitionTestCase):
     DRAFTS = True
 
@@ -2116,6 +2124,148 @@ class TestDraft(DraftTestCase):
         self.assertFalse(doc.purchase_invoice)
         (path,) = written
         self.assertFalse(os.path.exists(path))
+
+    def drafted_with(self, **changes):
+        """The intake, and the draft the operator makes, of an e-invoice whose model has
+        `changes`, as Haflinger reads them from a CII: 3 at 100.00, without VAT, as the test
+        site links no purchase taxes template to its category."""
+        with patch.object(intake, "_draft_at_once"):
+            doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"), period=True)))
+            doc = self.read(doc)
+        model = purchase_invoice.invoice_of_read(json.loads(doc.read_values))
+        totals = dataclasses.replace(
+            model.totals,
+            vat_total=Decimal("0.00"),
+            total_with_vat=Decimal("300.00"),
+            amount_due=Decimal("300.00"),
+        )
+        model = dataclasses.replace(model, **{"totals": totals, **changes})
+        read_values = json.dumps(invoice_to_data(model, contents="omit"))
+        frappe.db.set_value(DOCTYPE, doc.name, "read_values", read_values)
+        intake.create_draft(doc.name)
+        doc.reload()
+        return doc, self.draft(doc)
+
+    def test_payment_terms_give_the_payment_schedule(self):
+        half = Decimal("150.00")
+        terms = (
+            term("Erste Hälfte", date(2099, 1, 15), half),
+            term("Zweite Hälfte", date(2099, 2, 15), half),
+        )
+        _, draft = self.drafted_with(payment_schedule=terms)
+        rows = [
+            (str(row.due_date), row.payment_amount, row.description, row.discount)
+            for row in draft.payment_schedule
+        ]
+        self.assertEqual(
+            rows,
+            [
+                ("2099-01-15", 150, "Erste Hälfte", 0),
+                ("2099-02-15", 150, "Zweite Hälfte", 0),
+            ],
+        )
+        self.assertEqual(str(draft.due_date), "2099-02-15")
+
+    def test_payment_terms_that_dont_add_up_leave_erpnexts_schedule(self):
+        terms = (
+            term(None, date(2099, 1, 15), Decimal("100.00")),
+            term(None, date(2099, 2, 15), Decimal("100.00")),
+        )
+        doc, draft = self.drafted_with(payment_schedule=terms)
+        self.assertEqual(len(draft.payment_schedule), 1)
+        self.assertIn("BT-X-275", doc.draft_warnings)
+
+    def test_a_schedule_erpnext_refuses_leaves_erpnexts_own(self):
+        # The terms add up to the e-invoice's 357.00, the draft without VAT to 300.00.
+        half = Decimal("178.50")
+        totals = dataclasses.replace(
+            purchase_invoice.invoice_of_read(
+                json.loads(self.read(self.received(("r.xml", ubl_invoice()))).read_values)
+            ).totals
+        )
+        doc, draft = self.drafted_with(
+            payment_schedule=(
+                term(None, date(2099, 1, 15), half),
+                term(None, date(2099, 2, 15), half),
+            ),
+            totals=totals,
+        )
+        self.assertEqual(doc.status, DRAFT_MADE)
+        self.assertEqual(len(draft.payment_schedule), 1)
+        self.assertIn("payment schedule", doc.draft_warnings)
+
+    def test_a_schedule_a_cent_off_leaves_erpnexts_own(self):
+        # ERPNext lets rows 0.10 off its grand total through; the draft totals 300.00.
+        totals = dataclasses.replace(
+            purchase_invoice.invoice_of_read(
+                json.loads(self.read(self.received(("r.xml", ubl_invoice()))).read_values)
+            ).totals,
+            vat_total=Decimal("0.00"),
+            total_with_vat=Decimal("300.01"),
+            amount_due=Decimal("300.01"),
+        )
+        terms = (
+            term(None, date(2099, 1, 15), Decimal("150.00")),
+            term(None, date(2099, 2, 15), Decimal("150.01")),
+        )
+        doc, draft = self.drafted_with(payment_schedule=terms, totals=totals)
+        self.assertEqual([row.payment_amount for row in draft.payment_schedule], [300])
+        self.assertIn("payment schedule", doc.draft_warnings)
+
+    def test_orders_delivery_notes_and_logistics_charges_reach_the_draft(self):
+        model = purchase_invoice.invoice_of_read(
+            json.loads(self.read(self.received(("r.xml", ubl_invoice()))).read_values)
+        )
+        noted = dataclasses.replace(
+            model.lines[0],
+            delivery_note=DeliveryNote(reference="LS-17", line_id=None, date=date(2026, 10, 30)),
+        )
+        freight = LogisticsCharge(
+            description="Fracht",
+            amount=Decimal("10.00"),
+            vat_category_code="S",
+            vat_rate=Decimal("19"),
+        )
+        # The totals with the freight, as an EXTENDED invoice states them, at 19 %, which the
+        # templates linked to its category give the draft too.
+        without_code_lists()
+        make_list(codes.UNITS, "2026-12-01", {"H87": [("UOM", "Nos")]})
+        links = {"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19)]}
+        make_list(codes.VAT_CATEGORIES, "2026-12-01", links)
+        totals = dataclasses.replace(
+            model.totals,
+            total_without_vat=Decimal("310.00"),
+            vat_total=Decimal("58.90"),
+            total_with_vat=Decimal("368.90"),
+            amount_due=Decimal("368.90"),
+        )
+        _, draft = self.drafted_with(
+            purchase_order_reference="PO-4711",
+            purchase_order_date=date(2026, 10, 1),
+            sales_order_reference="AB-9",
+            lines=(noted,),
+            logistics_charges=(freight,),
+            totals=totals,
+        )
+        # ERPNext's own first, which its ledger entries take.
+        self.assertTrue(draft.remarks.startswith("Against Supplier Invoice"), draft.remarks)
+        for named in ("PO-4711", "2026-10-01", "AB-9"):
+            self.assertIn(named, draft.remarks)
+        self.assertEqual(
+            (
+                draft.items[0].haflinger_delivery_note,
+                str(draft.items[0].haflinger_delivery_note_date),
+            ),
+            ("LS-17", "2026-10-30"),
+        )
+        freight_line = draft.items[-1]
+        self.assertEqual(
+            (freight_line.item_name, freight_line.rate, freight_line.item_tax_template),
+            ("Fracht", 10, VAT_19),
+        )
+        self.assertEqual((draft.net_total, draft.grand_total), (310, 368.9))
+        # The totals check finds nothing that differs (REQ-003-PRS-F021).
+        self.assertNotIn("BT-109", self.notes(draft))
 
     def test_draft(self):
         xml = ubl_invoice(number=self.unique("R"), due_date="2099-01-31")

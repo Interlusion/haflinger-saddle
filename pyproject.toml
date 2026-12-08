@@ -10,7 +10,7 @@ dynamic = ["version"]
 # Frappe and ERPNext are installed and managed by bench, not by pip (ADR-002).
 dependencies = [
     # Within one minor version while Haflinger is at 0.x, raised by hand (ADR-002).
-    "haflinger[pdf]>=0.6.0,<0.7",
+    "haflinger[pdf]>=0.7.0,<0.8",
 ]
 
 [project.urls]
