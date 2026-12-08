@@ -12,12 +12,16 @@ import pytest
 from haflinger import (
     AllowanceCharge,
     CreditTransfer,
+    DeliveryNote,
     Identifier,
     Invoice,
     InvoiceLine,
+    LogisticsCharge,
     Party,
     Payee,
+    PaymentDiscount,
     PaymentInstructions,
+    PaymentTerm,
     PrecedingInvoice,
     Totals,
     VatBreakdown,
@@ -27,6 +31,7 @@ from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.purchase_invoice import (
     DatedSkonto,
     Precisions,
+    ScheduleRow,
     checked_totals,
     paid_already,
     skonto_for_schedule,
@@ -447,3 +452,195 @@ def test_a_skonto_on_less_than_the_grand_total_is_for_the_reviewer(
 def test_a_skonto_of_nothing_is_for_no_row() -> None:
     # ERPNext keeps no discount date on a row without a discount (REQ-003-PRS-F025).
     assert skonto_for_schedule(skonto_invoice("#SKONTO#TAGE=10#PROZENT=0.00#")) is None
+
+
+def term(
+    description: str | None,
+    due_date: date | None,
+    amount: Decimal | None,
+    discount: PaymentDiscount | None = None,
+) -> PaymentTerm:
+    """A payment term: its terms (BT-20), due date (BT-9), partial amount (BT-X-275) and
+    discount (BG-X-44)."""
+    return PaymentTerm(
+        description=description, due_date=due_date, partial_amount=amount, discount=discount
+    )
+
+
+def scheduled(
+    *terms: PaymentTerm, grand_total: str = "357.00", due: str | None = "357.00"
+) -> Invoice:
+    """An invoice of 357.00 with its VAT, payable by the terms."""
+    totals = Totals(
+        total_without_vat=Decimal("300.00"),
+        total_with_vat=Decimal(grand_total),
+        amount_due=None if due is None else Decimal(due),
+    )
+    return invoice(payment_schedule=terms, totals=totals)
+
+
+HALF = Decimal("178.50")
+
+
+def test_payment_terms_give_the_schedule_rows() -> None:
+    draft = to_draft(
+        scheduled(
+            term("Erste Hälfte", date(2026, 11, 16), HALF),
+            term("Zweite Hälfte", date(2026, 12, 16), HALF),
+        ),
+        PRECISIONS,
+    )
+    assert draft.schedule == (
+        ScheduleRow(date(2026, 11, 16), HALF, "Erste Hälfte"),
+        ScheduleRow(date(2026, 12, 16), HALF, "Zweite Hälfte"),
+    )
+    assert draft.schedule_warning is None
+
+
+def test_a_terms_discount_is_left_to_the_reviewer() -> None:
+    discount = PaymentDiscount(
+        basis_period=Decimal("10"), basis_period_unit="DAY", percent=Decimal("2")
+    )
+    draft = to_draft(
+        scheduled(
+            term("Mit Skonto", date(2026, 11, 16), HALF, discount),
+            term(None, date(2026, 12, 16), HALF),
+        ),
+        PRECISIONS,
+    )
+    assert [row.amount for row in draft.schedule] == [HALF, HALF]
+
+
+@pytest.mark.parametrize(
+    ("terms", "due", "reason"),
+    [
+        (
+            (
+                term(None, date(2026, 11, 16), HALF),
+                term(None, date(2026, 12, 16), Decimal("100.00")),
+            ),
+            "357.00",
+            "add up to 278.50",
+        ),
+        (
+            (term(None, date(2026, 11, 16), HALF), term(None, date(2026, 12, 16), None)),
+            "357.00",
+            "no due date or no partial amount",
+        ),
+        (
+            (term(None, None, HALF), term(None, date(2026, 12, 16), HALF)),
+            "357.00",
+            "no due date or no partial amount",
+        ),
+        (
+            (term(None, date(2026, 12, 16), HALF), term(None, date(2026, 12, 16), HALF)),
+            "357.00",
+            "due on one day",
+        ),
+        # Something paid already: the terms add up to the grand total, the amount due is less.
+        (
+            (term(None, date(2026, 11, 16), HALF), term(None, date(2026, 12, 16), HALF)),
+            "307.00",
+            "the amount due (BT-115) 307.00",
+        ),
+        (
+            (term(None, date(2026, 11, 16), HALF), term(None, date(2026, 12, 16), HALF)),
+            None,
+            "the amount due (BT-115) -",
+        ),
+    ],
+)
+def test_payment_terms_that_dont_fit_give_no_rows_and_a_warning(
+    terms: tuple[PaymentTerm, ...], due: str | None, reason: str
+) -> None:
+    draft = to_draft(scheduled(*terms, due=due), PRECISIONS)
+    assert draft.schedule == ()
+    assert draft.schedule_warning is not None
+    assert reason in draft.schedule_warning
+    assert "None" not in draft.schedule_warning
+
+
+def test_a_single_term_without_a_partial_amount_is_no_schedule() -> None:
+    # As Haflinger gives it for one term with discount terms: BT-9 and BT-20 say it.
+    discount = PaymentDiscount(
+        basis_period=Decimal("10"), basis_period_unit="DAY", percent=Decimal("2")
+    )
+    draft = to_draft(scheduled(term(None, date(2026, 12, 16), None, discount)), PRECISIONS)
+    assert (draft.schedule, draft.schedule_warning) == ((), None)
+
+
+def test_a_skonto_in_a_later_payment_term_is_shown() -> None:
+    terms = (
+        term("Zahlbar bis 30.12.", date(2026, 12, 30), None),
+        term("#SKONTO#TAGE=10#PROZENT=2.00#", None, None),
+    )
+    stated = dataclasses.replace(skonto_invoice("Zahlbar bis 30.12."), payment_schedule=terms)
+    assert skontos(stated) == [DatedSkonto(Decimal("2.00"), None, 10, date(2026, 11, 12))]
+
+
+def test_without_payment_terms_there_is_no_schedule() -> None:
+    draft = to_draft(invoice(), PRECISIONS)
+    assert (draft.schedule, draft.schedule_warning) == ((), None)
+
+
+def test_a_return_gets_no_schedule() -> None:
+    terms = (
+        term(None, date(2026, 11, 16), HALF),
+        term(None, date(2026, 12, 16), HALF),
+    )
+    draft = to_draft(dataclasses.replace(scheduled(*terms), type_code="381"), PRECISIONS)
+    assert (draft.is_return, draft.schedule, draft.schedule_warning) == (True, (), None)
+
+
+def test_the_orders_are_named_in_the_remarks() -> None:
+    draft = to_draft(
+        invoice(
+            purchase_order_reference="PO  4711",
+            purchase_order_date=date(2026, 10, 1),
+            sales_order_reference="AB-<b>9",
+        ),
+        PRECISIONS,
+    )
+    assert draft.remarks is not None
+    # As stated, its spaces too.
+    assert "PO  4711" in draft.remarks
+    assert "2026-10-01" in draft.remarks
+    assert "AB-&lt;b>9" in draft.remarks
+
+
+def test_a_lines_delivery_note_reaches_it() -> None:
+    noted = line(
+        delivery_note=DeliveryNote(reference="LS-<i>17", line_id="3", date=date(2026, 10, 30))
+    )
+    (drafted,) = to_draft(invoice(lines=(noted,)), PRECISIONS).lines
+    assert (drafted.delivery_note, drafted.delivery_note_date) == (
+        "LS-&lt;i>17",
+        date(2026, 10, 30),
+    )
+
+
+def test_a_logistics_charge_gives_a_line() -> None:
+    freight = LogisticsCharge(
+        description="Fracht", amount=Decimal("10.00"), vat_category_code="S", vat_rate=Decimal("19")
+    )
+    draft = to_draft(invoice(logistics_charges=(freight,)), PRECISIONS)
+    charged = draft.lines[-1]
+    assert (charged.item_name, charged.qty, charged.rate, charged.unit_code) == (
+        "Fracht",
+        Decimal("1"),
+        Decimal("10.00"),
+        None,
+    )
+    assert (charged.vat_category, charged.vat_rate) == ("S", Decimal("19"))
+    unnamed = LogisticsCharge(
+        description=None, amount=Decimal("5.00"), vat_category_code="S", vat_rate=Decimal("19")
+    )
+    assert to_draft(invoice(logistics_charges=(unnamed,)), PRECISIONS).lines[-1].item_name == (
+        "Logistics charge"
+    )
+    unpriced = LogisticsCharge(
+        description="Fracht", amount=None, vat_category_code="S", vat_rate=Decimal("19")
+    )
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(logistics_charges=(unpriced,)), PRECISIONS)
+    assert refused.value.term == "BT-X-272"

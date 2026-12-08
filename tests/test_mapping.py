@@ -226,7 +226,8 @@ def records(**changes: Any) -> Records:
 
 
 def test_the_profiles_are_haflingers() -> None:
-    assert {EN16931, XRECHNUNG} == set(TARGET_PROFILES)
+    # Haflinger writes EXTENDED too since 0.7; the app offers these two (REQ-002-PRS-F001).
+    assert {EN16931, XRECHNUNG} <= set(TARGET_PROFILES)
 
 
 def test_the_precisions_cover_the_number_fields() -> None:
