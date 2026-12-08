@@ -1342,6 +1342,8 @@ def _finding(finding: dict[str, Any]) -> dict[str, object]:
         "rule": _shown(finding.get("rule")),
         "text": _text(text or ""),
         "terms": _text(", ".join(finding.get("terms") or ())),
+        # The draft's fields that hold its terms (REQ-003-PRS-F006).
+        "fields": _text(", ".join(purchase_invoice.term_labels(finding.get("terms") or ()))),
         "location": _text(finding.get("location") or ""),
     }
 
@@ -1708,12 +1710,17 @@ def _units(
             uoms.append(None)
     if not unresolved:
         return uoms
-    listed = {row.unit_code for row in doc.units}
+    rows = {row.unit_code: row for row in doc.units}
     for code in unresolved:
-        if _shown(code) not in listed:
-            doc.append("units", {"unit_code": _shown(code)})
+        name = _text(codes.code_name(codes.UNITS, code) or "") or None
+        if _shown(code) not in rows:
+            doc.append("units", {"unit_code": _shown(code), "unit_name": name})
+        elif not rows[_shown(code)].unit_name:
+            # A row from before the name was shown.
+            rows[_shown(code)].unit_name = name
     named = "; ".join(
-        f"{code}: {', '.join(candidates) if candidates else _('no unit carries it')}"
+        f"{codes.named(codes.UNITS, code)}: "
+        f"{', '.join(candidates) if candidates else _('no unit carries it')}"
         for code, candidates in unresolved.items()
     )
     _wait_for_draft(doc, _unit_reason(named))
@@ -1758,11 +1765,19 @@ def _taxes(company: str, draft: purchase_invoice.Draft) -> _Taxes:
     notes: list[str] = []
     found: dict[tuple[str, str, Decimal | None], str | None] = {}
 
+    named: dict[str, str] = {}
+
     def template(doctype: str, category: str, rate: Decimal | None) -> str | None:
         key = (doctype, category, rate)
         if key not in found:
             found[key] = _template(doctype, company, category, rate, notes)
         return found[key]
+
+    def shown(category: str) -> str:
+        """The category with its name, looked up once for all lines."""
+        if category not in named:
+            named[category] = _category(category)
+        return named[category]
 
     main = draft.vat_category
     purchase = template(PURCHASE_TAXES, main, draft.vat_rate) if main else None
@@ -1776,7 +1791,7 @@ def _taxes(company: str, draft: purchase_invoice.Draft) -> _Taxes:
                     "{0} lines at {1} %: the reviewer chooses the item tax template for the VAT "
                     "the buyer owes"
                 )
-                notes.append(note.format(category, "-" if rate is None else rate))
+                notes.append(note.format(shown(category), "-" if rate is None else rate))
             line_templates.append(None)
             continue
         line_templates.append(template(ITEM_TAX, category, rate))
@@ -1786,11 +1801,16 @@ def _taxes(company: str, draft: purchase_invoice.Draft) -> _Taxes:
     owed = sorted(categories & set(_BUYER_OWES))
     if owed and categories - set(_BUYER_OWES):
         mixed = _(
-            "The e-invoice mixes VAT the buyer owes ({0}) with other VAT: check each line's item "
-            "tax template"
+            "The e-invoice mixes VAT the buyer owes, in {0}, with other VAT: check each line's "
+            "item tax template"
         )
-        notes.append(mixed.format(", ".join(owed)))
+        notes.append(mixed.format(", ".join(shown(category) for category in owed)))
     return _Taxes(purchase, line_templates, list(dict.fromkeys(notes)))
+
+
+def _category(code: str) -> str:
+    """A VAT category with its name, for the notes (REQ-003-PRS-F020)."""
+    return codes.named(codes.VAT_CATEGORIES, code)
 
 
 def _rates(doctype: str, name: str) -> set[Decimal]:
@@ -1833,13 +1853,13 @@ def _template(
     shown_rate = "-" if rate is None else rate
     if not names:
         note = _("{0}: none is linked to the VAT category {1} at {2} %, so the field is empty")
-        notes.append(note.format(_(doctype), category, shown_rate))
+        notes.append(note.format(_(doctype), _category(category), shown_rate))
     elif not holding:
         note = _("{0}: {1} are linked to the VAT category {2}, none holds {3} %")
-        notes.append(note.format(_(doctype), ", ".join(names), category, shown_rate))
+        notes.append(note.format(_(doctype), ", ".join(names), _category(category), shown_rate))
     else:
         note = _("{0}: {1} fit the VAT category {2} at {3} %, so the field is empty")
-        notes.append(note.format(_(doctype), ", ".join(holding), category, shown_rate))
+        notes.append(note.format(_(doctype), ", ".join(holding), _category(category), shown_rate))
     return None
 
 
@@ -2211,7 +2231,7 @@ def payment_notes(model: Any, supplier: str | None) -> tuple[list[str], list[str
         note = _(
             "The supplier collects it by its payment means {0} (BT-81); don't pay it by transfer"
         )
-        notes.append(note.format(means))
+        notes.append(note.format(codes.named(codes.PAYMENT_MEANS, means)))
     return notes, unknown
 
 
@@ -2303,26 +2323,88 @@ def earlier_html(doc: Document) -> str:
 
 def read_values_html(doc: Document) -> str:
     """What was read, as HTML whose every value is escaped: each group of terms a list of its
-    terms by the model's names, each repeated group numbered (REQ-003-PRS-F001)."""
+    terms by plain names, each repeated group numbered, each code of a code list the app brings
+    with its name there, and each date as the site shows dates (REQ-003-PRS-F001)."""
     if not doc.read_values:
         return ""
-    return _html(json.loads(doc.read_values))
+    # Each code named once, however many lines show it.
+    names: dict[tuple[str, str], str] = {}
+    return _html(json.loads(doc.read_values), None, names)
 
 
-def _html(value: object) -> str:
+# The plain names of the model's terms whose own name isn't one, by the model's name.
+_READ_LABELS = {
+    "type_code": "Type",
+    "currency_code": "Currency",
+    "tax_currency_code": "VAT currency",
+    "country_code": "Country",
+    "means_code": "Payment means",
+    "means_text": "Payment means text",
+    "category_code": "VAT category",
+    "vat_category_code": "VAT category",
+    "unit_code": "Unit",
+    "base_quantity_unit_code": "Base quantity unit",
+    "exemption_reason_code": "VAT exemption reason code",
+    "exemption_reason": "VAT exemption reason",
+    "specification_id": "Specification",
+    "mime_code": "File type",
+}
+# Words written in capitals.
+_CAPITALS = {"vat": "VAT", "id": "ID"}
+# The code list of each term whose code is named, by the model's name.
+_CODE_LISTS = {
+    "means_code": codes.PAYMENT_MEANS,
+    "category_code": codes.VAT_CATEGORIES,
+    "vat_category_code": codes.VAT_CATEGORIES,
+    "unit_code": codes.UNITS,
+    "base_quantity_unit_code": codes.UNITS,
+    "basis_period_unit": codes.UNITS,
+    "exemption_reason_code": codes.EXEMPTION_REASONS,
+}
+# The terms holding a country code, named by ERPNext's countries.
+_COUNTRIES = ("country_code", "item_country_of_origin")
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _html(value: object, key: str | None, names: dict[tuple[str, str], str]) -> str:
     if isinstance(value, dict):
         items = "".join(
-            f"<dt>{escape_html(_label(key))}</dt><dd>{_html(item)}</dd>"
-            for key, item in value.items()
+            f"<dt>{escape_html(_label(name))}</dt><dd>{_html(item, name, names)}</dd>"
+            for name, item in value.items()
         )
         return f"<dl>{items}</dl>"
     if isinstance(value, list):
-        return "<ol>" + "".join(f"<li>{_html(item)}</li>" for item in value) + "</ol>"
-    return escape_html(str(value))
+        return "<ol>" + "".join(f"<li>{_html(item, key, names)}</li>" for item in value) + "</ol>"
+    return escape_html(_shown_value(key, str(value), names))
 
 
 def _label(name: str) -> str:
-    return name.replace("_", " ").capitalize()
+    if name in _READ_LABELS:
+        return _(_READ_LABELS[name])
+    words = [_CAPITALS.get(word, word) for word in name.split("_")]
+    return _(" ".join([words[0][:1].upper() + words[0][1:], *words[1:]]))
+
+
+def _shown_value(key: str | None, value: str, names: dict[tuple[str, str], str]) -> str:
+    """A code with its name, each looked up once in `names`; a date as the site shows dates, and
+    as it came where it is none."""
+    if key in _CODE_LISTS:
+        uri = _CODE_LISTS[key]
+        if (uri, value) not in names:
+            names[uri, value] = codes.named(uri, value)
+        return names[uri, value]
+    if key in _COUNTRIES:
+        if ("Country", value) not in names:
+            country = codes.country_name(value)
+            names["Country", value] = f"{value} ({_(country)})" if country else value
+        return names["Country", value]
+    if key and (key.endswith("date") or key in ("start", "end")) and _ISO_DATE.fullmatch(value):
+        try:
+            # A date object: Frappe takes the string of some dates, as 0001-01-01, for none.
+            return formatdate(date.fromisoformat(value))
+        except ValueError:
+            return value
+    return value
 
 
 # The reviewer's tick on a purchase invoice made from an intake, and who set it when

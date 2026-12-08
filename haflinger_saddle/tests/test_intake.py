@@ -240,7 +240,12 @@ class TestIntake(IntakeTestCase):
             ("Example Lieferant GmbH", "UBL-2026-001", "2026-11-02"),
         )
         shown = intake.read_values_html(doc)
-        for value in ("Zahlbar innerhalb von 30 Tagen", "2026-10-01", "2026-10-31", "100.00"):
+        for value in (
+            "Zahlbar innerhalb von 30 Tagen",
+            formatdate("2026-10-01"),
+            formatdate("2026-10-31"),
+            "100.00",
+        ):
             self.assertIn(value, shown)
 
     def test_what_was_read_is_shown_as_text(self):
@@ -287,6 +292,44 @@ class TestIntake(IntakeTestCase):
         ):
             doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
         self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
+
+
+class TestWhatWasRead(IntakeTestCase):
+    def test_what_was_read_is_readable(self):
+        make_list(codes.PAYMENT_MEANS, "2026-12-01", {"58": []})
+        make_list(codes.VAT_CATEGORIES, "2026-12-01", {"S": []})
+        doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        shown = intake.read_values_html(doc)
+        for said in ("VAT ID", "Payment means", "58 (Name of 58)", "S (Name of S)"):
+            self.assertIn(said, shown)
+        self.assertIn(formatdate("2026-11-02"), shown)
+        self.assertNotIn("Vat id", shown)
+        # A code a list doesn't hold, as its markup, stays as it came, escaped.
+        doc.db_set("read_values", json.dumps({"type_code": "<b>9</b>"}))
+        self.assertIn("&lt;b&gt;9&lt;/b&gt;", intake.read_values_html(doc))
+
+    def test_what_was_read_shows_each_value_as_stated(self):
+        make_list(codes.UNITS, "2026-12-01", {"H87": [], "DAY": []})
+        doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        unit = {"unit_code": "H87", "item_country_of_origin": "DE"}
+        read = {
+            "issue_date": "0001-01-01",
+            "due_date": "2026-13-45",
+            "lines": [unit] * 50,
+            "payment_schedule": [{"discount": {"basis_period_unit": "DAY"}}],
+        }
+        doc.db_set("read_values", json.dumps(read))
+        with patch.object(codes, "code_name", wraps=codes.code_name) as named:
+            shown = intake.read_values_html(doc)
+        # A date as stated, not today's for one Frappe takes for none; one that isn't a date as
+        # it came.
+        self.assertIn(formatdate(date(1, 1, 1)), shown)
+        self.assertNotIn(formatdate(date.today()), shown)
+        self.assertIn("2026-13-45", shown)
+        for said in ("DAY (Name of DAY)", "DE (Germany)"):
+            self.assertIn(said, shown)
+        # Each code is named once, however many lines show it.
+        self.assertEqual(named.call_count, 2)
 
 
 class TestWhatTheFileSays(IntakeTestCase):
@@ -350,6 +393,22 @@ class TestFindings(IntakeTestCase):
         (dropped,) = [row for row in doc.findings if row.list == "Reading"]
         self.assertEqual((dropped.flag, dropped.terms), ("warning", "BT-20"))
         self.assertIn("Zweite Bedingung", dropped.text)
+
+    def test_a_finding_names_the_drafts_field(self):
+        found = {"list": "Official rules", "flag": "error", "rule": "BR-CO-13", "text": "Example"}
+        row = intake._finding({**found, "terms": ["BT-109", "BT-131"]})
+        self.assertEqual(row["fields"], "Net Total, Amount (Purchase Invoice Item)")
+        # As the draft's form labels them, a line's category in both templates that may hold it.
+        fields = intake._finding({**found, "terms": ["BT-106", "BT-31", "BT-151"]})["fields"]
+        self.assertEqual(
+            fields,
+            "Total, Tax Id, Item Tax Template (Purchase Invoice Item), "
+            "Purchase Taxes and Charges Template",
+        )
+        # A term no field of the draft holds names none.
+        self.assertFalse(intake._finding({**found, "terms": ["BT-24"]})["fields"])
+        meta = frappe.get_meta("E-Invoice Intake Finding")
+        self.assertTrue(meta.get_field("fields").in_list_view)
 
     def test_an_xrechnung_invoice_has_br_de_tmp_32_in_both_lists(self):
         xrechnung = ubl_invoice().replace(
@@ -2475,6 +2534,23 @@ class TestDraft(DraftTestCase):
         doc.save()
         self.assertEqual(self.draft(self.create_draft(doc)).items[0].uom, "Stk")
 
+    def test_the_unit_to_pick_is_named(self):
+        if not frappe.db.exists("UOM", "Stk"):
+            frappe.get_doc({"doctype": "UOM", "uom_name": "Stk"}).insert()
+        make_list(codes.UNITS, "2026-12-01", {"H87": [("UOM", "Nos"), ("UOM", "Stk")]})
+        doc = self.intake_of(number=self.unique("R"))
+        self.assertIn("H87 (Name of H87): Nos, Stk", doc.reason)
+        (unit,) = doc.units
+        self.assertEqual((unit.unit_code, unit.unit_name), ("H87", "Name of H87"))
+        meta = frappe.get_meta("E-Invoice Intake Unit")
+        self.assertTrue(meta.get_field("unit_name").in_list_view)
+        # Room for a long name, its markup escaped.
+        self.assertEqual(meta.get_field("unit_name").fieldtype, "Small Text")
+        # A row from before the name was shown gets it when the unit step runs again.
+        unit.db_set("unit_name", None)
+        doc = self.create_draft(frappe.get_doc(DOCTYPE, doc.name))
+        self.assertEqual(doc.units[0].unit_name, "Name of H87")
+
     def test_a_known_number_waits_and_the_operator_makes_the_draft(self):
         number = self.unique("R")
         first = self.intake_of(number=number)
@@ -2894,7 +2970,7 @@ class TestTaxes(DraftTestCase):
         self.assertEqual(draft.taxes_and_charges, PURCHASE_DOMESTIC)
         # The template linked to AE, which keeps the 19 % off the line; the reviewer checks it.
         self.assertEqual([row.item_tax_template for row in draft.items], [VAT_19, owed.name])
-        self.assertIn("mixes VAT the buyer owes (AE)", doc.draft_warnings)
+        self.assertIn("mixes VAT the buyer owes, in AE (Name of AE),", doc.draft_warnings)
 
     def test_a_line_beside_reverse_charge_ones_is_named_for_the_reviewer(self):
         self.link({"S": [(ITEM_TAX, VAT_19)], "AE": [(PURCHASE, BUILDING)]})
@@ -2904,7 +2980,7 @@ class TestTaxes(DraftTestCase):
         draft = self.draft(doc)
         self.assertEqual(draft.taxes_and_charges, BUILDING)
         self.assertEqual(draft.items[1].item_tax_template, VAT_19)
-        self.assertIn("mixes VAT the buyer owes (AE)", doc.draft_warnings)
+        self.assertIn("mixes VAT the buyer owes, in AE (Name of AE),", doc.draft_warnings)
 
     def test_taxes_erpnext_adds_from_the_item_templates_are_named(self):
         # ERPNext's default: a row for each account the line's item tax template names.
@@ -2941,6 +3017,10 @@ class TestTaxes(DraftTestCase):
         self.assertFalse(draft.taxes_and_charges)
         for said in (doc.draft_warnings, self.comments(draft)):
             self.assertIn("Z at 0 %", said)
+        # By its name, where a list holds it.
+        make_list(codes.VAT_CATEGORIES, "2026-12-02", {"Z": []})
+        doc = self.intake_of(number=self.unique("R"), vat=("Z", "0"))
+        self.assertIn("Z (Name of Z) at 0 %", doc.draft_warnings)
 
     def test_a_vat_category_from_the_file_is_escaped_in_the_notes(self):
         self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC)]})
@@ -3146,9 +3226,10 @@ class TestWarnings(DraftTestCase):
         doc = self.intake_of(number=self.unique("R"), prepaid="12.34")
         for shown in (self.notes(doc), self.notes(self.draft(doc))):
             self.assertIn(fmt_money(12.34, currency="EUR"), shown)
+        make_list(codes.PAYMENT_MEANS, "2026-12-01", {"59": []})
         doc = self.intake_of(number=self.unique("R"), means="59")
         for shown in (self.notes(doc), self.notes(self.draft(doc))):
-            self.assertIn("59", shown)
+            self.assertIn("59 (Name of 59)", shown)
         doc = self.intake_of(number=self.unique("R"))
         self.assertNotIn("BT-81", self.notes(doc))
         self.assertNotIn("BT-113", self.notes(doc))

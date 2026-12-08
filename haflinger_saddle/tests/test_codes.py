@@ -255,6 +255,20 @@ class TestLinkedCodes(CodesTestCase):
         self.assertEqual(codes.payment_means_code("Wire Transfer"), "58")
 
 
+class TestCodeNames(CodesTestCase):
+    def test_a_code_is_named_by_its_latest_list(self):
+        make_list(codes.UNITS, "2026-11-01", {"H87": []}, title="Old")
+        self.assertEqual(codes.named(codes.UNITS, "H87"), "H87 (Old H87)")
+        # Of two lists of one version, as in two languages, always the same; one without a name
+        # doesn't count.
+        for name, title in (("German", "Stück"), ("English", "piece"), ("Empty", "")):
+            make_list(codes.UNITS, "2026-12-01", {"H87": []}, name=name, title=title)
+        frappe.db.set_value("Common Code", {"code_list": "Empty"}, "title", "")
+        self.assertEqual(codes.code_name(codes.UNITS, "H87"), "Stück H87")
+        self.assertEqual(codes.named(codes.UNITS, "h87"), "h87")
+        self.assertIsNone(codes.code_name(codes.UNITS, "XYZ"))
+
+
 class TestVatCategory(CodesTestCase):
     def setUp(self):
         super().setUp()

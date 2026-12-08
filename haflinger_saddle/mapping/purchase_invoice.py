@@ -106,6 +106,51 @@ class Draft:
     schedule_warning: str | None = None
 
 
+# The draft's fields that may hold each term, by their labels on the form, a line's with its
+# table, so that a finding Haflinger names the term for names the field (REQ-001-PRS-F004,
+# REQ-003-PRS-F006). A term the draft holds nowhere, or only in its remarks, names none.
+_LINE = "(Purchase Invoice Item)"
+# A line's VAT category and rate, in its item tax template, or in the purchase template where
+# the line's VAT is the invoice's main one (REQ-003-PRS-F020).
+_LINE_VAT = (f"Item Tax Template {_LINE}", "Purchase Taxes and Charges Template")
+TERM_LABELS: dict[str, str | tuple[str, ...]] = {
+    "BT-1": "Supplier Invoice No",
+    "BT-2": "Supplier Invoice Date",
+    "BT-3": "Is Return (Debit Note)",
+    "BT-5": "Currency",
+    "BT-9": "Due Date",
+    "BT-27": "Supplier",
+    "BT-31": "Tax Id",
+    "BT-44": "Company",
+    "BT-92": "Additional Discount Amount",
+    "BT-106": "Total",
+    "BT-107": "Additional Discount Amount",
+    "BT-109": "Net Total",
+    "BT-110": "Total Taxes and Charges",
+    "BT-112": "Grand Total",
+    "BT-118": "Purchase Taxes and Charges Template",
+    "BT-119": "Purchase Taxes and Charges Template",
+    "BT-129": f"Accepted Qty {_LINE}",
+    "BT-130": f"UOM {_LINE}",
+    "BT-131": f"Amount {_LINE}",
+    "BT-146": f"Rate {_LINE}",
+    "BT-151": _LINE_VAT,
+    "BT-152": _LINE_VAT,
+    "BT-153": f"Item Name {_LINE}",
+    "BT-154": f"Description {_LINE}",
+    "BT-155": f"Supplier Part No {_LINE}",
+}
+
+
+def term_labels(terms: tuple[str, ...] | list[str]) -> list[str]:
+    """The labels of the draft's fields that hold the terms, each once, in the terms' order."""
+    labels: list[str] = []
+    for term in terms:
+        held = TERM_LABELS.get(term, ())
+        labels += [held] if isinstance(held, str) else held
+    return list(dict.fromkeys(labels))
+
+
 def invoice_of_read(data: object) -> Invoice:
     """The model of what the intake read, rebuilt by Haflinger from the JSON the child wrote
     (ADR-005); refused, to be read again, where it is in a form Haflinger doesn't read back, as

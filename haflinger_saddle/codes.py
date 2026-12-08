@@ -167,6 +167,35 @@ def _in_list(uri: str, code: str) -> bool:
     return code in held
 
 
+def code_name(uri: str, code: str) -> str | None:
+    """The code's name in the latest version of the list that holds it, compared exactly; None
+    where no version holds it or names it."""
+    common_code = frappe.qb.DocType("Common Code")
+    code_list = frappe.qb.DocType("Code List")
+    rows = (
+        frappe.qb.from_(common_code)
+        .join(code_list)
+        .on(code_list.name == common_code.code_list)
+        .select(common_code.common_code, common_code.title, code_list.version)
+        .where((code_list.canonical_uri == uri) & (common_code.common_code == code))
+        .run(as_dict=True)
+    )
+    # The database compares without regard to case; of the latest version's names, as one per
+    # language, the first by its letters, as `_code` takes.
+    held = [row for row in rows if row.common_code == code and row.title]
+    if not held:
+        return None
+    latest = max(_rank(row.version) for row in held)
+    return min(row.title for row in held if _rank(row.version) == latest)
+
+
+def named(uri: str, code: str) -> str:
+    """The code with its name, as "AE (VAT Reverse charge)", for a message the operator reads
+    (REQ-003-PRS-F001); the code alone where no list names it."""
+    name = code_name(uri, code)
+    return f"{code} ({name})" if name and name != code else code
+
+
 def _enabled(doctype: str, names: list[str]) -> list[str]:
     enabled = _ENABLED_FIELD.get(doctype)
     if enabled is None or not names:
@@ -266,6 +295,14 @@ def country_code(
     if not code:
         raise MappingError(f'Country "{country}" has no code', term=term, field=field, row=row)
     return code.upper()
+
+
+def country_name(code: str) -> str | None:
+    """The one Country whose code, in capital letters, is the code; None where none or several
+    are."""
+    candidates = frappe.get_all("Country", filters={"code": code}, fields=["name", "code"])
+    names = [c.name for c in candidates if (c.code or "").upper() == code]
+    return names[0] if len(names) == 1 else None
 
 
 def country_for(
