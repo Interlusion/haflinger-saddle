@@ -17,11 +17,23 @@ bench --site <site> install-app haflinger_saddle
 The app needs nothing else to host ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.md)). Two things of the bench's own must run, as they do in a bench made by `bench init` or Frappe's images:
 
 - **A worker for the `long` queue.** It reads received files in the background (REQ-003-PRS-F005).
-- **The scheduler.** It fetches e-mails and finds a reading that stopped, as when the system ended a worker for lack of memory (REQ-003-PRS-F002).
+- **The scheduler.** It fetches e-mails and finds a reading that stopped, as when the system ended a worker for lack of memory, or whose job was lost: such an intake gets Failed within about half an hour (REQ-003-PRS-F002). An intake whose job still waits in the queue stays Received: where every new intake does, no worker for the `long` queue runs.
+
+Installing the app also sets up what the whole site then has:
+
+- **"Protect Attached Files" on Sales Invoice and Purchase Invoice** (REQ-001-PRS-F006). No attachment of a submitted invoice can be changed or deleted then, the app's or not, and after the cancel only by users who may delete the invoice. Uninstalling the app leaves the setting on.
+- **One "Default e-invoice profile"** in Haflinger Saddle Settings, for the customers of every company of the site that have no profile of their own (REQ-002-PRS-F001). Where the companies of a site send different e-invoices, set the profile on each customer.
+
+### Memory
+
+Haflinger checks each e-invoice with the official rules in Saxon, which runs in a process of its own beside the process that asked, and stays while that process lives (HAFL-ADR-010): about 220 MB, measured on 2026-12-07. Each web worker that made an e-invoice at a submit keeps one, so a bench with four web workers needs up to about 900 MB more than without the app. Received files are read in a child process for each file, which ends with it (ADR-004).
 
 ### The ZUGFeRD PDF
 
-The ZUGFeRD PDF of an outgoing invoice needs Ghostscript on the system, as the package `ghostscript` on Debian and Ubuntu. Without it, the invoice keeps its XML as the e-invoice, and shows why there is no ZUGFeRD PDF (REQ-002-PRS-F005).
+The ZUGFeRD PDF of an outgoing invoice needs two programs on the system. Without either, the invoice keeps its XML as the e-invoice, and shows why there is no ZUGFeRD PDF (REQ-002-PRS-F005).
+
+- **Ghostscript**, as the package `ghostscript` on Debian and Ubuntu.
+- **The Chromium Frappe prints with**, where the print format prints with Chrome, as ERPNext's do. Run `bench setup-chrome` in the bench once, which downloads it, about 300 MB. Without it, the app doesn't let Frappe download it during a submit: the invoice keeps its XML, and says to run the command. On x86-64 Debian and Ubuntu, Chromium also needs ATK's bridge, the package `libatk-bridge2.0-0t64` (`libatk-bridge2.0-0` before Debian 13 and Ubuntu 24.04), which ERPNext's official image lacks.
 
 ## Taxes of purchase invoice drafts
 
@@ -38,11 +50,25 @@ Each e-mail that arrives in the mailbox becomes an intake, with one intake for e
 3. **Let e-invoices of up to 20 MB through** (REQ-003-PRS-F007): set the account's Attachment Limit (MB) to at least 20, or leave it empty, and System Settings' Max File Size (MB) to at least 20, or leave it empty for 25. Frappe drops a larger attachment without a trace.
 4. **Allow XML and PDF uploads**: where System Settings' Allowed File Extensions is set, it must name `XML` and `PDF`. Frappe applies it to uploads only, not to e-mails or the files an e-invoice holds.
 
+Frappe drops an attachment it refuses to store, such as a PDF with JavaScript, and logs "Unable to save email attachment" in the Error Log; the e-mail's intake then lacks it (measured with Frappe 16.63.1 on 2026-12-08).
+
 An intake shows the e-mail's sender, subject and date. A reply to an earlier e-mail, an e-mail whose subject names an intake, and one Frappe files under another document, such as a reply to a purchase order, get intakes of their own; the earlier intake or document stays as it was. Where an intake shows no files, as when taking an e-mail failed, Read again takes its attachments again.
+
+### Uploads
+
+Upload e-invoices from the E-Invoice Intake list (REQ-003-PRS-F003). Purchase Invoice's "Upload First" in its list, a workflow of Frappe's that ERPNext switches on for Purchase Invoice (measured with ERPNext 16.62.0 on 2026-12-08), attaches a PDF or an image to a purchase invoice typed by hand: the e-invoice is neither read, nor checked, nor kept (REQ-001-PRS-F005). Where scanned paper invoices don't need it, switch "Enable Upload First Workflow" off for Purchase Invoice in Customize Form.
 
 ### Viruses
 
 The app reads received files only through Haflinger, in a separate process, and offers them only for download (ADR-004, REQ-003-PRS-F009). It doesn't scan them for viruses: let the mail server or the infrastructure do that, as for any other mailbox.
+
+## Uninstalling
+
+```bash
+bench --site <site> uninstall-app haflinger_saddle
+```
+
+First, set the Append To of each Email Account, or each of its IMAP folders, that names E-Invoice Intake to another DocType, or clear it: once the intake is gone, Frappe can't create a record for their e-mails. The kept e-invoices stay attached to their invoices, and "Protect Attached Files" stays on (REQ-001-PRS-NF003); the records of their SHA-256, and the intakes, go with the app. The intakes' files stay, as private files: delete them in the File list, filtered by Attached To DocType "E-Invoice Intake".
 
 ## References
 
