@@ -8,6 +8,7 @@
   "flag",
   "rule",
   "text",
+  "fields",
   "terms",
   "location",
   "further",
@@ -44,6 +45,13 @@
    "read_only": 1
   },
   {
+   "fieldname": "fields",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Fields of the draft",
+   "read_only": 1
+  },
+  {
    "fieldname": "terms",
    "fieldtype": "Small Text",
    "label": "Business terms",
@@ -75,7 +83,7 @@
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-07 18:00:00.000000",
+ "modified": "2026-12-08 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "E-Invoice Intake Finding",
