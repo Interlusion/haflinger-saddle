@@ -47,6 +47,8 @@ CUSTOM_FIELDS = {
             "fieldname": "haflinger_findings_checked",
             "fieldtype": "Check",
             "label": "Findings checked",
+            "description": "Tick once you have reviewed the e-invoice's findings on its intake; a "
+            "purchase invoice whose e-invoice has a blocking finding is submitted only then.",
             "insert_after": kept.TABLE,
             "depends_on": "eval:doc.__onload && doc.__onload.haflinger_intake",
             "no_copy": 1,

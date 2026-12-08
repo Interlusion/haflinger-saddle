@@ -34,6 +34,12 @@ PROFILE = "haflinger_e_invoice_profile"
 DELIVERY_DATE_FOLLOWED = "haflinger_delivery_date_followed"
 NO_E_INVOICE = "None"
 _PROFILES = "\nEN 16931\nXRechnung\nNone"
+# What each profile gives, as the fields' descriptions say it.
+_PROFILE_CHOICES = (
+    "EN 16931: a ZUGFeRD PDF, a readable invoice with the XML inside, for businesses. "
+    "XRechnung: the XML alone, as German public buyers require. "
+    "None: no e-invoice, as for consumers and buyers abroad."
+)
 
 # The custom fields, with the app's module added by `haflinger_saddle.install`.
 CUSTOM_FIELDS = {
@@ -49,8 +55,8 @@ CUSTOM_FIELDS = {
             "fieldtype": "Select",
             "label": "E-invoice profile",
             "options": _PROFILES,
-            "description": "The e-invoice this customer accepts. Empty: None for an individual, "
-            "else the default in Haflinger Saddle Settings.",
+            "description": f"The e-invoice this customer accepts. {_PROFILE_CHOICES} Empty: None "
+            "for an individual, else the default in Haflinger Saddle Settings.",
             "insert_after": "haflinger_e_invoicing_section",
         },
         {
@@ -68,6 +74,7 @@ CUSTOM_FIELDS = {
             "fieldtype": "Select",
             "label": "E-invoice profile",
             "options": _PROFILES,
+            "description": f"The e-invoice made at submit, from the customer's. {_PROFILE_CHOICES}",
             "insert_after": "tax_id",
             "print_hide": 1,
             "no_copy": 1,
@@ -84,6 +91,8 @@ CUSTOM_FIELDS = {
             "fieldname": DELIVERY_DATE,
             "fieldtype": "Date",
             "label": "Delivery date",
+            "description": "The date of supply the e-invoice states. Until you change it, the "
+            "latest posting date of the delivery notes the lines come from, else the posting date.",
             "insert_after": "due_date",
             "no_copy": 1,
         },

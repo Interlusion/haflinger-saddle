@@ -1826,7 +1826,7 @@ def draft_onload(invoice: Document, method: str | None = None) -> None:
     invoice.set_onload("haflinger_intake", name)
     notes = read_notes(read_values, invoice.supplier, invoice)
     invoice.set_onload("haflinger_notes", _findings_note(name) + notes.warnings)
-    invoice.set_onload("haflinger_unknown_accounts", notes.unknown_accounts)
+    invoice.set_onload("haflinger_unknown_accounts", offered(notes.unknown_accounts))
     invoice.set_onload("haflinger_skonto", notes.skonto)
     if invoice.docstatus != 0:
         return
@@ -1835,6 +1835,12 @@ def draft_onload(invoice: Document, method: str | None = None) -> None:
     except Exception as error:  # noqa: BLE001 - the form opens and saves whatever the check meets
         differences = [_("The totals couldn't be checked: {0}").format(_reason(error))]
     invoice.set_onload("haflinger_totals", differences)
+
+
+def offered(accounts: list[str]) -> list[str]:
+    """The accounts offered for adding to the supplier: none to a user who may not create bank
+    accounts, who still sees the warning (REQ-003-PRS-F019)."""
+    return accounts if frappe.has_permission("Bank Account", "create") else []
 
 
 def _reason(error: Exception) -> str:

@@ -1,5 +1,6 @@
 """An intake: one received e-invoice, or one upload or e-mail without one (REQ-003-PRS-F001)."""
 
+import frappe
 from frappe.model.document import Document
 
 from haflinger_saddle import intake
@@ -15,8 +16,12 @@ class EInvoiceIntake(Document):
         self.set_onload("earlier_html", intake.earlier_html(self))
         # Its purchase invoice draft, as a link (REQ-003-PRS-F001).
         self.set_onload("draft_html", intake.draft_html(self))
-        # The tax ID to offer for a supplier without one (REQ-003-PRS-F011).
-        self.set_onload("tax_id_offer", intake.tax_id_offer(self))
+        # The tax ID to offer for a supplier without one, to a user who may change suppliers
+        # (REQ-003-PRS-F011), and whether the user may create a supplier (REQ-003-PRS-F012).
+        if self.supplier and frappe.has_permission("Supplier", "write", doc=self.supplier):
+            self.set_onload("tax_id_offer", intake.tax_id_offer(self))
+        may_create = frappe.has_permission("Supplier", "create")
+        self.set_onload("may_create_supplier", may_create)
         # Whether it is being read, for the form to offer Close and Read again otherwise
         # (REQ-003-PRS-F002).
         self.set_onload("being_read", intake.being_read(self.reading_started))
@@ -26,7 +31,7 @@ class EInvoiceIntake(Document):
         if self.read_values:
             notes = intake.read_notes(self.read_values, self.supplier)
             self.set_onload("haflinger_notes", notes.warnings)
-            self.set_onload("haflinger_unknown_accounts", notes.unknown_accounts)
+            self.set_onload("haflinger_unknown_accounts", intake.offered(notes.unknown_accounts))
             self.set_onload("haflinger_skonto", notes.skonto)
 
     def validate(self) -> None:

@@ -137,11 +137,11 @@ The intake SHALL show: its received files; the files the e-invoice holds (BT-125
 
 #### REQ-003-PRS-F003: Upload
 
-**Description**: The operator SHALL be able to create an intake by uploading a file, which is kept as a private file and read as REQ-003-PRS-F005 says.
+**Description**: The operator SHALL be able to create an intake by uploading a file, which is kept as a private file and read as REQ-003-PRS-F005 says. The purchase invoice list SHALL lead to the intake list, where the upload is.
 
 **Related URS**: REQ-003-URS-F001
 
-**Definition of Done**: an uploaded CII, UBL and ZUGFeRD PDF each reach Draft made or Waiting; an uploaded plain PDF reaches Not an e-invoice; each uploaded file is private (`test_upload`, in a bench).
+**Definition of Done**: an uploaded CII, UBL and ZUGFeRD PDF each reach Draft made or Waiting; an uploaded plain PDF reaches Not an e-invoice; each uploaded file is private; the purchase invoice list has a button to the intakes (`test_upload`, `test_the_purchase_invoice_list_leads_to_the_intakes`, in a bench).
 
 #### REQ-003-PRS-F004: E-mail
 
@@ -201,19 +201,19 @@ The intake SHALL show: its received files; the files the e-invoice holds (BT-125
 
 #### REQ-003-PRS-F011: The supplier recognized
 
-**Description**: The app SHALL recognize the supplier by these steps in order, going to the next only where a step finds none: the seller's VAT identifier (BT-31) against the suppliers' tax IDs; the seller's tax number (BT-32) against the same; the seller's name (BT-27) against the suppliers' names; the account (BT-84) of each credit transfer against the suppliers' bank accounts that aren't disabled, where the e-invoice names no payee (BG-10) other than the seller. Each of these SHALL make the intake wait, with the reason: a step that finds several suppliers; a supplier found by name or account whose tax ID is set and is neither BT-31 nor BT-32, where the e-invoice states either; no supplier found. The operator SHALL be able to choose an existing supplier on the waiting intake. Where the supplier recognized or chosen has no tax ID, the intake SHALL offer to record the e-invoice's BT-31, else BT-32, as its tax ID. The e-mail's sender SHALL NOT count.
+**Description**: The app SHALL recognize the supplier by these steps in order, going to the next only where a step finds none: the seller's VAT identifier (BT-31) against the suppliers' tax IDs; the seller's tax number (BT-32) against the same; the seller's name (BT-27) against the suppliers' names; the account (BT-84) of each credit transfer against the suppliers' bank accounts that aren't disabled, where the e-invoice names no payee (BG-10) other than the seller. Each of these SHALL make the intake wait, with the reason: a step that finds several suppliers; a supplier found by name or account whose tax ID is set and is neither BT-31 nor BT-32, where the e-invoice states either; no supplier found. The operator SHALL be able to choose an existing supplier on the waiting intake. Where the supplier recognized or chosen has no tax ID, the intake SHALL offer to record the e-invoice's BT-31, else BT-32, as its tax ID, to a user who may change suppliers. The e-mail's sender SHALL NOT count.
 
 **Related URS**: REQ-003-URS-F003 | **Rationale**: An e-mail's sender is easily forged; a stated identifier that contradicts the supplier found marks a forged invoice or a second supplier of the same name.
 
-**Definition of Done**: BT-31, BT-32, the name and the IBAN each recognize their supplier; a VAT identifier stored with spaces matches one stated without; two suppliers with the same name give Waiting; the IBAN of a disabled bank account, or of an e-invoice naming another payee, recognizes none; a supplier found by name whose tax ID differs from BT-31 gives Waiting with both named, and one whose tax ID is empty is recognized and offered BT-31; a disabled supplier isn't recognized; the operator's choice of a supplier on a waiting intake lets it make the draft (`test_supplier`, in a bench).
+**Definition of Done**: BT-31, BT-32, the name and the IBAN each recognize their supplier; a VAT identifier stored with spaces matches one stated without; two suppliers with the same name give Waiting; the IBAN of a disabled bank account, or of an e-invoice naming another payee, recognizes none; a supplier found by name whose tax ID differs from BT-31 gives Waiting with both named, and one whose tax ID is empty is recognized and offered BT-31; a disabled supplier isn't recognized; the operator's choice of a supplier on a waiting intake lets it make the draft; the tax ID is offered only to a user who may change the supplier (`test_supplier`, `test_the_intake_offers_only_what_its_user_may_do`, in a bench).
 
 #### REQ-003-PRS-F012: A supplier created by the operator
 
-**Description**: The app SHALL NOT create a supplier itself. An intake waiting for its supplier SHALL offer the operator to create one from the e-invoice: with the seller's name (BT-27) and address (BG-5), the seller's VAT identifier (BT-31), else tax number (BT-32), as tax ID, and no bank account. Where the address lacks a part ERPNext requires of one — its first line (BT-35), city (BT-37) or country (BT-40) — or has a country code that REQ-001-PRS-F002 reports, the supplier SHALL be created without the address, and the intake SHALL say what is missing, so that the operator can add the address.
+**Description**: The app SHALL NOT create a supplier itself. An intake waiting for its supplier SHALL offer an operator who may create suppliers to create one from the e-invoice: with the seller's name (BT-27) and address (BG-5), the seller's VAT identifier (BT-31), else tax number (BT-32), as tax ID, and no bank account. Where the address lacks a part ERPNext requires of one — its first line (BT-35), city (BT-37) or country (BT-40) — or has a country code that REQ-001-PRS-F002 reports, the supplier SHALL be created without the address, and the intake SHALL say what is missing, so that the operator can add the address.
 
 **Related URS**: REQ-003-URS-F003 | **Rationale**: A bank account taken from an invoice would silence REQ-003-PRS-F019 for the supplier's next forged one.
 
-**Definition of Done**: no intake ends with a supplier the operator didn't save; the supplier created from an intake has its name, address and tax ID and no bank account, and is the intake's supplier; one whose e-invoice has no seller city (BT-37) is created without an address, and the intake names the city as missing, as it does a country code in lower case, which no code list holds; the intake's "Create draft" then makes the draft (`test_supplier_from_intake`, in a bench).
+**Definition of Done**: no intake ends with a supplier the operator didn't save; the supplier created from an intake has its name, address and tax ID and no bank account, and is the intake's supplier; one whose e-invoice has no seller city (BT-37) is created without an address, and the intake names the city as missing, as it does a country code in lower case, which no code list holds; the intake's "Create draft" then makes the draft; creating the supplier is offered only to a user who may create suppliers (`test_supplier_from_intake`, `test_the_intake_offers_only_what_its_user_may_do`, in a bench).
 
 #### REQ-003-PRS-F013: The same file again
 
@@ -301,11 +301,11 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F019: The IBAN warning
 
-**Description**: Where an e-invoice asks for payment by credit transfer to an account (BT-84) that none of the supplier's bank accounts that aren't disabled holds, as IBAN or account number, and its payment means isn't one that REQ-003-PRS-F024 names, the intake and the draft SHALL show a warning naming the account, and naming the payee (BG-10) where the payee isn't the seller. The warning SHALL offer the operator to add the account to the supplier; adding it ends the warning for this and later e-invoices.
+**Description**: Where an e-invoice asks for payment by credit transfer to an account (BT-84) that none of the supplier's bank accounts that aren't disabled holds, as IBAN or account number, and its payment means isn't one that REQ-003-PRS-F024 names, the intake and the draft SHALL show a warning naming the account, and naming the payee (BG-10) where the payee isn't the seller. The warning SHALL offer an operator who may create bank accounts to add the account to the supplier; adding it ends the warning for this and later e-invoices.
 
 **Related URS**: REQ-003-URS-F006
 
-**Definition of Done**: an e-invoice with an IBAN the supplier has shows no warning; one with another IBAN, one whose IBAN is only on a disabled bank account, and one for a supplier without bank accounts show it on intake and draft; one with two accounts, one unknown, names that one; after the operator adds the account from the warning, on the intake or the draft, the next e-invoice with it shows none (`test_iban_warning`, in a bench; `test_accounts_the_supplier_doesnt_hold_are_named_with_another_payee`).
+**Definition of Done**: an e-invoice with an IBAN the supplier has shows no warning; one with another IBAN, one whose IBAN is only on a disabled bank account, and one for a supplier without bank accounts show it on intake and draft; one with two accounts, one unknown, names that one; after the operator adds the account from the warning, on the intake or the draft, the next e-invoice with it shows none; adding the account is offered only to a user who may create bank accounts (`test_iban_warning`; `test_accounts_the_supplier_doesnt_hold_are_named_with_another_payee`, `test_the_intake_offers_only_what_its_user_may_do`, in a bench).
 
 #### REQ-003-PRS-F020: The taxes
 
