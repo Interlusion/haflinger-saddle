@@ -35,9 +35,20 @@ The ZUGFeRD PDF of an outgoing invoice needs two programs on the system. Without
 - **Ghostscript**, as the package `ghostscript` on Debian and Ubuntu.
 - **The Chromium Frappe prints with**, where the print format prints with Chrome, as ERPNext's do. Run `bench setup-chrome` in the bench once, which downloads it, about 300 MB. Without it, the app doesn't let Frappe download it during a submit: the invoice keeps its XML, and says to run the command. On x86-64 Debian and Ubuntu, Chromium also needs ATK's bridge, the package `libatk-bridge2.0-0t64` (`libatk-bridge2.0-0` before Debian 13 and Ubuntu 24.04), which ERPNext's official image lacks.
 
+## Customers abroad
+
+German law owes an e-invoice to a business in Germany, not to a buyer abroad. Give such a customer the e-invoice profile None, unless it asks for an e-invoice: KoSIT's German check, which every e-invoice of a company in Germany passes (REQ-001-PRS-F009), requires a post code of the buyer (`BR-DE-9`), which a buyer in a country without post codes can't give.
+
 ## Taxes of purchase invoice drafts
 
 ERPNext's German setup keeps its purchase taxes templates at 0 % and names seven accounts in each item tax template, all at its rate, such as `19% - EX`. With "Automatically add Taxes and Charges from Item Tax Template" on in the Accounts Settings, as it is unless set, ERPNext adds a tax row for each of them to an invoice, and charges 133 % on a line at 19 %: in the form, and in the drafts the app makes, which then say so (REQ-003-PRS-F020). With that setup, switch the setting off. A setup with a purchase taxes template per rate, whose item tax templates name only the account of another rate, needs it on.
+
+## Skonto
+
+A draft shows the e-invoice's Skonto, and warns until the payment schedule holds it (REQ-003-PRS-F025). Paying with the discount is ERPNext's:
+
+- ERPNext books the discount of every payment, received or granted, to the company's "Default Payment Discount Account", without which a payment with a discount can't be saved. Set one; ERPNext keeps no second account for the other direction, as SKR03 and SKR04 do.
+- ERPNext corrects the VAT on the discount (§ 17 UStG) only with "Book tax loss on early payment discount" in the Accounts Settings, which is off unless set. With it on, a payment with a discount can't be submitted for an invoice with an additional discount, or with a tax row that deducts, as reverse charge has (read in ERPNext 16.55.0 on 2026-12-05). Whether to switch it on is the accountant's decision.
 
 ## Receiving e-invoices by e-mail
 

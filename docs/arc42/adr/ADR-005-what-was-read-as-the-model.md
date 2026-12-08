@@ -53,7 +53,7 @@ The purchase invoice draft (REQ-003-PRS-F015) maps those terms to the fields of 
 
 ## Compliance
 
-- `test_reading.py` rebuilds the model of an e-invoice from the JSON the child writes and compares it with the one Haflinger reads; an intake whose JSON Haflinger can't read back waits, naming reading it again (`test_intake`, in a bench).
+- `test_what_was_read_is_rebuilt_as_the_model` rebuilds the model of an e-invoice from the JSON the child writes and compares it with the one Haflinger reads; an intake whose JSON Haflinger can't read back waits, naming reading it again (`test_what_was_read_in_an_older_form_waits_to_be_read_again`, in a bench).
 - `test_purchase_invoice.py` tests the draft's mapping without a bench.
 
 ## References
