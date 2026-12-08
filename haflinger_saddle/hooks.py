@@ -72,6 +72,8 @@ doctype_js = {
     "Sales Invoice": "public/js/sales_invoice.js",
     "Purchase Invoice": "public/js/purchase_invoice.js",
 }
+# The purchase invoice list leads to the intakes (REQ-003-PRS-F003).
+doctype_list_js = {"Purchase Invoice": "public/js/purchase_invoice_list.js"}
 
 # The messages of the last attempt to make a sales invoice's e-invoice outlast Frappe's clearing
 # of its cache, as on every migrate (REQ-001-PRS-F004).

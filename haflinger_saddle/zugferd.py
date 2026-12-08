@@ -43,12 +43,14 @@ _PRINTED, _CONVERTED = "printed.pdf", "pdfa.pdf"
 
 
 class NoZugferdPdfError(Exception):
-    """The ZUGFeRD PDF can't be made: the step that failed, and its cause."""
+    """The ZUGFeRD PDF can't be made: the step that failed, and its cause; `missing` where the
+    cause is only a program that isn't installed."""
 
-    def __init__(self, step: str, cause: str) -> None:
+    def __init__(self, step: str, cause: str, *, missing: bool = False) -> None:
         super().__init__(f"{step}: {cause}")
         self.step = step
         self.cause = cause
+        self.missing = missing
 
 
 def zugferd_pdf(doc: Document, cii: bytes, remaining: Callable[[], float]) -> bytes:
@@ -56,11 +58,13 @@ def zugferd_pdf(doc: Document, cii: bytes, remaining: Callable[[], float]) -> by
     of the time limit."""
     program = shutil.which(GHOSTSCRIPT)
     if program is None:
-        raise NoZugferdPdfError(_("Ghostscript"), _("it isn't installed"))
-    print_format = frappe.get_meta(doc.doctype).default_print_format or "Standard"
+        raise NoZugferdPdfError(_("Ghostscript"), _("it isn't installed"), missing=True)
+    print_format = _print_format(doc.doctype)
     if _without_chromium(print_format):
         raise NoZugferdPdfError(
-            _("Chromium"), _("it isn't installed: run `bench setup-chrome` in the bench")
+            _("Chromium"),
+            _("it isn't installed: run `bench setup-chrome` in the bench"),
+            missing=True,
         )
     _left(remaining)  # no print once the time is up
     printed = _print(doc, print_format)
@@ -79,6 +83,24 @@ def zugferd_pdf(doc: Document, cii: bytes, remaining: Callable[[], float]) -> by
             ),
         )
     return pdf
+
+
+def programs() -> str:
+    """Whether the programs the ZUGFeRD PDF needs are there, each on a line of its own, with how
+    to install one that isn't (REQ-002-PRS-F005)."""
+    if shutil.which(GHOSTSCRIPT):
+        lines = [_("Ghostscript: installed")]
+    else:
+        lines = [_("Ghostscript: not installed; install the system package `ghostscript`")]
+    if _without_chromium(_print_format("Sales Invoice")):
+        lines.append(_("Chromium: not installed; run `bench setup-chrome` in the bench"))
+    else:
+        lines.append(_("Chromium: installed, or not needed by the default print format"))
+    return "\n".join(lines)
+
+
+def _print_format(doctype: str) -> str:
+    return frappe.get_meta(doctype).default_print_format or "Standard"
 
 
 def _without_chromium(print_format: str) -> bool:

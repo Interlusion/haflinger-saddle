@@ -1,7 +1,7 @@
 // What was read and the files with their links for download, as the server escaped them
 // (REQ-003-PRS-F001, REQ-003-PRS-F009); closing an intake and reading it again, unless it has a
 // draft or is being read (REQ-003-PRS-F002); creating the supplier from the e-invoice, and recording
-// its tax ID (REQ-003-PRS-F011, REQ-003-PRS-F012); creating the draft (REQ-003-PRS-F015); the
+// its tax ID, where the user may (REQ-003-PRS-F011, REQ-003-PRS-F012); creating the draft (REQ-003-PRS-F015); the
 // payment warnings and the Skonto (REQ-003-PRS-F019, REQ-003-PRS-F024, REQ-003-PRS-F025).
 frappe.ui.form.on("E-Invoice Intake", {
 	refresh(frm) {
@@ -33,7 +33,8 @@ frappe.ui.form.on("E-Invoice Intake", {
 		}
 		// The supplier created from the e-invoice, or the tax ID it lacks recorded
 		// (REQ-003-PRS-F011, REQ-003-PRS-F012).
-		if (frm.doc.status === "Waiting" && !frm.doc.supplier && !frm.is_dirty()) {
+		const supplier_wanted = !frm.doc.supplier && frm.doc.__onload?.may_create_supplier;
+		if (frm.doc.status === "Waiting" && supplier_wanted && !frm.is_dirty()) {
 			frm.add_custom_button(__("Create supplier"), () => call(frm, "create_supplier"));
 		}
 		const tax_id = frm.doc.__onload?.tax_id_offer;

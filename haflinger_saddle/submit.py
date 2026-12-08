@@ -161,7 +161,10 @@ def on_submit(doc: Document, method: str | None = None) -> None:
             else _("The e-invoice is made, with these findings.")
         )
         message = intro + _html(sections)
-        frappe.msgprint(message, title=_("E-invoice made, with messages"), indicator="orange")
+        # A missing program, the same at every submit, is shown at the top of the form alone
+        # (REQ-002-PRS-F005).
+        if made.findings or without_pdf is None or not without_pdf.missing:
+            frappe.msgprint(message, title=_("E-invoice made, with messages"), indicator="orange")
         # Not where the submit is rolled back after all.
         frappe.db.after_commit.add(lambda: _remember(doc, message, refused=False))
 

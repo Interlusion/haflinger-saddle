@@ -7,6 +7,7 @@
   "outgoing_section",
   "default_e_invoice_profile",
   "default_mode_of_payment",
+  "zugferd_programs",
   "code_lists_section",
   "code_list_source",
   "missing_code_lists",
@@ -35,6 +36,14 @@
    "fieldtype": "Link",
    "label": "Default mode of payment",
    "options": "Mode of Payment"
+  },
+  {
+   "description": "Ghostscript and Frappe's Chromium; without either, an EN 16931 invoice keeps the XML as its e-invoice.",
+   "fieldname": "zugferd_programs",
+   "fieldtype": "Small Text",
+   "is_virtual": 1,
+   "label": "Programs for the ZUGFeRD PDF",
+   "read_only": 1
   },
   {
    "fieldname": "code_lists_section",
@@ -87,7 +96,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-04 12:00:00.000000",
+ "modified": "2026-12-08 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "Haflinger Saddle Settings",
