@@ -1,8 +1,9 @@
 """What installing, migrating and uninstalling the app set up in ERPNext (REQ-001-PRS-NF003).
 
 The custom fields carry the app's module, so that uninstalling removes them with the app's
-DocTypes; the protection of attachments carries none and stays. The default e-invoice profile
-is None until the administrator chooses another (REQ-002-PRS-F001).
+DocTypes; the protection of attachments carries none and stays, as does the index on the
+File's hash. The default e-invoice profile is None until the administrator chooses another
+(REQ-002-PRS-F001).
 """
 
 import frappe
@@ -119,8 +120,16 @@ def protect_attachments() -> None:
         make_property_setter(doctype, None, "protect_attached_files", 1, "Check", for_doctype=True)
 
 
+def index_file_hashes() -> None:
+    """An index on the hash of the site's Files, which the app looks up at each change of a File
+    (`haflinger_saddle.intake.refuse_file_moving`); added again after each migrate, which may
+    drop an index the File's DocType doesn't name."""
+    frappe.db.add_index("File", ["content_hash"])
+
+
 def after_install() -> None:
     protect_attachments()
+    index_file_hashes()
     create_custom_fields(custom_fields())
     _default_profile()
     code_lists.after_install()
@@ -132,3 +141,4 @@ def after_migrate() -> None:
     change of the app's own to a field comes as a patch."""
     create_custom_fields(custom_fields(), update=False)
     _default_profile()
+    index_file_hashes()
