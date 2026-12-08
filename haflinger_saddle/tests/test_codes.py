@@ -22,11 +22,13 @@ PURCHASE_DOMESTIC = "Lieferung aus dem Inland - EX"
 
 
 def without_code_lists() -> None:
-    """A site without code lists, so that a test's own lists are the only ones, whatever the
+    """A site without code lists, and without the codes ERPNext gives its units of measure in
+    their own Common Code field, so that a test's own codes are the only ones, whatever the
     install brought; rolled back with the test."""
     for name in frappe.get_all("Code List", pluck="name"):
         frappe.db.delete("Common Code", {"code_list": name})
         frappe.db.delete("Code List", name)
+    frappe.db.set_value("UOM", {"common_code": ["is", "set"]}, "common_code", None)
 
 
 def make_list(
@@ -117,13 +119,43 @@ class TestLinkedCodes(CodesTestCase):
         with self.assertRaises(MappingError) as refused:
             codes.unit_code("Box")
         self.assertIn("Box", refused.exception.reason)
+        # The field that would do as well.
+        self.assertIn("Common Code", refused.exception.reason)
 
-    def test_a_code_only_in_the_units_own_common_code_field_isnt_read(self):
-        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
+    def test_a_unit_no_code_links_gives_its_own_common_code_and_back(self):
+        # The list holds the code, linked to nothing.
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")], "XBX": []})
         frappe.db.set_value("UOM", "Box", "common_code", "XBX")
+        self.assertEqual(codes.unit_code("Box"), "XBX")
+        self.assertEqual(codes.uom_for("XBX"), "Box")
+
+    def test_an_own_code_the_list_doesnt_hold_is_refused_naming_it(self):
+        # As ERPNext gives Box: the list's code for a box is XBX.
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")], "XBX": []})
+        frappe.db.set_value("UOM", "Box", "common_code", "BX")
         with self.assertRaises(MappingError) as refused:
             codes.unit_code("Box")
-        self.assertIn("Box", refused.exception.reason)
+        for named in ("Box", '"BX"', "Common Code"):
+            self.assertIn(named, refused.exception.reason)
+        with self.assertRaises(MappingError):
+            codes.uom_for("BX")
+
+    def test_a_linked_code_wins_over_the_units_own(self):
+        make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")], "C62": []})
+        frappe.db.set_value("UOM", "Nos", "common_code", "C62")
+        self.assertEqual(codes.unit_code("Nos"), "H87")
+        with self.assertRaises(MappingError) as reported:
+            codes.uom_for("C62")
+        self.assertIn("C62", reported.exception.reason)
+
+    def test_a_code_linked_to_one_unit_isnt_carried_by_anothers_own_field(self):
+        # As a site that linked C62 to Nos, where ERPNext gives Unit C62 too.
+        make_list(codes.UNITS, "2026-05-15", {"C62": [("UOM", "Nos")]})
+        frappe.db.set_value("UOM", "Unit", "common_code", "C62")
+        self.assertEqual(codes.uoms_for("C62"), ["Nos"])
+        with self.assertRaises(MappingError) as refused:
+            codes.unit_code("Unit")
+        self.assertIn("Unit", refused.exception.reason)
 
     def test_a_unit_of_measure_linked_to_two_codes_is_refused_naming_them(self):
         name = make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})

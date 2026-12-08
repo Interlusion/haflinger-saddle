@@ -126,6 +126,10 @@ class IntakeTestCase(SubmitTestCase):
 
 
 class TestUpload(IntakeTestCase):
+    def test_the_purchase_invoice_list_leads_to_the_intakes(self):
+        listed = frappe.get_hooks("doctype_list_js").get("Purchase Invoice") or []
+        self.assertIn("public/js/purchase_invoice_list.js", listed)
+
     def test_upload(self):
         for name, content in [
             ("rechnung.xml", self.xrechnung_xml()),
@@ -1612,6 +1616,62 @@ class TestIntakePermissions(RecognitionTestCase):
         self.assertFalse(frappe.has_permission(DOCTYPE, "read", doc=theirs.name))
         with self.assertRaises(frappe.PermissionError):
             frappe.get_doc(DOCTYPE, theirs.name).check_permission("read")
+
+    def test_the_intake_offers_only_what_its_user_may_do(self):
+        seller = self.unique("Example Werkstatt")
+        self.supplier(seller)
+        # Its supplier without a tax ID, and an IBAN the supplier doesn't hold.
+        known = self.intake_of(seller=seller, seller_vat=THIRD_VAT)
+        unknown = self.intake_of(seller=self.unique("Example Neu"), seller_vat=None)
+
+        def offers(doc) -> tuple[bool, bool, bool]:
+            doc = frappe.get_doc(DOCTYPE, doc.name)
+            doc.run_method("onload")
+            onload = doc.get_onload()
+            return (
+                bool(onload.get("tax_id_offer")),
+                bool(onload.get("may_create_supplier")),
+                bool(onload.get("haflinger_unknown_accounts")),
+            )
+
+        self.assertEqual(offers(known), (True, True, True))
+        self.assertTrue(offers(unknown)[1])
+        # An Accounts User may add bank accounts, but neither create nor change suppliers.
+        frappe.set_user(BUYER)
+        self.assertEqual(offers(known), (False, False, True))
+        self.assertFalse(offers(unknown)[1])
+
+    def test_the_tax_id_is_offered_only_for_a_supplier_the_user_may_change(self):
+        seller = self.unique("Example Werkstatt")
+        self.supplier(seller)
+        doc = self.intake_of(seller=seller, seller_vat=THIRD_VAT)
+        other = self.supplier(self.unique("Example Andere"))
+        # A purchase manager for one supplier alone.
+        user = "einkauf-leitung@example.com"
+        if not frappe.db.exists("User", user):
+            frappe.get_doc(
+                {
+                    "doctype": "User",
+                    "email": user,
+                    "first_name": "Example",
+                    "send_welcome_email": 0,
+                    "roles": [{"role": "Accounts User"}, {"role": "Purchase Manager"}],
+                }
+            ).insert(ignore_permissions=True)
+        frappe.get_doc(
+            {
+                "doctype": "User Permission",
+                "user": user,
+                "allow": "Supplier",
+                "for_value": other,
+                "apply_to_all_doctypes": 0,
+                "applicable_for": "Supplier",
+            }
+        ).insert(ignore_permissions=True)
+        frappe.set_user(user)
+        shown = frappe.get_doc(DOCTYPE, doc.name)
+        shown.run_method("onload")
+        self.assertFalse(shown.get_onload().get("tax_id_offer"))
 
     def test_a_user_who_may_only_read_an_intake_changes_nothing(self):
         doc = self.intake_of(number=self.unique("R"))

@@ -181,6 +181,33 @@ class TestProfile(FieldsTestCase):
             invoice_fields.customer_values(name)
 
 
+class TestFieldTexts(FieldsTestCase):
+    def test_the_apps_fields_say_what_they_hold(self):
+        fields = (
+            ("Customer", PROFILE, "XRechnung"),
+            ("Sales Invoice", PROFILE, "XRechnung"),
+            ("Sales Invoice", DELIVERY_DATE, "posting date"),
+            ("Purchase Invoice", "haflinger_findings_checked", "intake"),
+        )
+        for doctype, fieldname, said in fields:
+            with self.subTest(doctype=doctype, fieldname=fieldname):
+                description = frappe.get_meta(doctype).get_field(fieldname).description or ""
+                self.assertIn(said, description)
+
+    def test_a_site_installed_before_gets_them_and_keeps_its_own(self):
+        name = f"Sales Invoice-{PROFILE}"
+        for stored, kept in (("", False), ("Example description of our own", True)):
+            with self.subTest(stored=stored):
+                frappe.db.set_value("Custom Field", name, "description", stored)
+                # As `bench migrate` runs the patch.
+                frappe.get_attr("haflinger_saddle.patches.field_descriptions.execute")()
+                after = frappe.db.get_value("Custom Field", name, "description")
+                if kept:
+                    self.assertEqual(after, stored)
+                else:
+                    self.assertIn("XRechnung", after)
+
+
 class TestBuyerReference(FieldsTestCase):
     def test_the_customers_buyer_reference_is_the_invoices(self):
         name = customer("Example Amt", **{BUYER_REFERENCE: LEITWEG_ID})

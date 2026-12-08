@@ -64,23 +64,25 @@ class ZugferdTestCase(SubmitTestCase):
         os.chmod(path, 0o700)
         return path
 
-    def assert_without_zugferd_pdf(self, invoice, *named: str) -> str:
+    def assert_without_zugferd_pdf(self, invoice, *named: str, pop_up: bool = True) -> str:
         """Submitted with the CII as its e-invoice, and a message that there is no ZUGFeRD PDF,
-        naming the step and its cause; the message."""
+        naming the step and its cause, kept as the last attempt's and, unless only a program is
+        missing, shown in a pop-up; the messages shown, else the one kept."""
         invoice.submit()
         name, content = self.kept_file(invoice)
         self.assertEqual(name, f"{invoice.name}.xml")
         self.assertTrue(content.startswith(b"<?xml"))
-        message = self.messages()
-        self.assertIn("no ZUGFeRD PDF", message)
-        for part in named:
-            self.assertIn(part, message)
         # Kept with the messages of this attempt.
         frappe.db.after_commit.run()
         attempt = submit.last_attempt(invoice.name)
         self.assertIsNotNone(attempt)
-        self.assertIn("no ZUGFeRD PDF", attempt["message"])
-        return message
+        message = attempt["message"]
+        self.assertIn("no ZUGFeRD PDF", message)
+        for part in named:
+            self.assertIn(part, message)
+        shown = self.messages()
+        self.assertEqual("no ZUGFeRD PDF" in shown, pop_up)
+        return shown if pop_up else message
 
 
 class TestZugferdPdf(ZugferdTestCase):
@@ -216,7 +218,9 @@ class TestZugferdPdf(ZugferdTestCase):
 class TestWithoutZugferdPdf(ZugferdTestCase):
     def test_without_ghostscript(self):
         with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", "haflinger-saddle-no-such-program"):
-            self.assert_without_zugferd_pdf(self.sales_invoice(), "Ghostscript", "installed")
+            self.assert_without_zugferd_pdf(
+                self.sales_invoice(), "Ghostscript", "installed", pop_up=False
+            )
 
     def test_without_chromium(self):
         # A bench where `bench setup-chrome` never ran; the print format prints with Chrome.
@@ -227,7 +231,21 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
                 side_effect=AssertionError("Chromium downloaded during the submit"),
             ),
         ):
-            self.assert_without_zugferd_pdf(self.sales_invoice(), "Chromium", "bench setup-chrome")
+            self.assert_without_zugferd_pdf(
+                self.sales_invoice(), "Chromium", "bench setup-chrome", pop_up=False
+            )
+
+    def test_the_settings_show_the_programs_of_the_zugferd_pdf(self):
+        settings = frappe.get_single("Haflinger Saddle Settings")
+        self.assertIn("Ghostscript: installed", settings.zugferd_programs)
+        self.assertIn("Chromium: installed", settings.zugferd_programs)
+        with (
+            patch("haflinger_saddle.zugferd.GHOSTSCRIPT", "haflinger-saddle-no-such-program"),
+            patch("haflinger_saddle.zugferd.get_bench_path", return_value=self.programs),
+        ):
+            shown = settings.zugferd_programs
+        self.assertIn("Ghostscript: not installed", shown)
+        self.assertIn("bench setup-chrome", shown)
 
     def test_no_print_once_the_time_is_up(self):
         invoice = self.sales_invoice()
