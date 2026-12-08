@@ -96,7 +96,7 @@ flowchart TB
 
 ## 6. Runtime view
 
-**A sales invoice submitted** (REQ-002-PRS-F003): before the submit writes anything, `submit` gathers the invoice, maps it, lets other apps change the model through `haflinger_saddle_before_write`, and has Haflinger write the CII and check it; a refusal or a blocking finding refuses the submit. Once submitted, the CII is made again only where the invoice changed since, `zugferd` prints the invoice and makes the ZUGFeRD PDF where it can, and `kept` attaches the file. All of it within one time limit (REQ-002-PRS-NF001).
+**A sales invoice submitted** (REQ-002-PRS-F003): before the submit writes anything, `submit` gathers the invoice, maps it, lets other apps change the model through `haflinger_saddle_before_write`, and has Haflinger write the CII and check it; a refusal or a blocking finding refuses the submit. Once submitted, the CII is made again only where the invoice changed since, `zugferd` prints the invoice and makes the ZUGFeRD PDF where it can, else the XML stays the e-invoice, or a setting refuses the submit, and `kept` attaches the file. All of it within one time limit (REQ-002-PRS-NF001).
 
 **An e-invoice received** (REQ-003): an upload, or an e-mail an e-mail account appends to the intake, gives an intake, Received, and queues its reading in the `long` queue. The job marks the intake, reads each file in a child process, stores what was read and found, splits off an intake for each further e-invoice, and commits; then it makes the draft of each intake nothing makes wait, each committed on its own. The scheduler finds a reading that stopped or never started (REQ-003-PRS-F002).
 

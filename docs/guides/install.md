@@ -30,7 +30,7 @@ Haflinger checks each e-invoice with the official rules in Saxon, which runs in 
 
 ### The ZUGFeRD PDF
 
-The ZUGFeRD PDF of an outgoing invoice needs two programs on the system. Without either, the invoice keeps its XML as the e-invoice, and shows why there is no ZUGFeRD PDF (REQ-002-PRS-F005).
+The ZUGFeRD PDF of an outgoing invoice needs two programs on the system. Without either, the invoice keeps its XML as the e-invoice, and shows why there is no ZUGFeRD PDF; where the setting **Refuse the submit without the ZUGFeRD PDF** is on, the submit is refused instead (REQ-002-PRS-F005).
 
 - **Ghostscript**, as the package `ghostscript` on Debian and Ubuntu.
 - **The Chromium Frappe prints with**, where the print format prints with Chrome, as ERPNext's do. Run `bench setup-chrome` in the bench once, which downloads it, about 300 MB. Without it, the app doesn't let Frappe download it during a submit: the invoice keeps its XML, and says to run the command. On x86-64 Debian and Ubuntu, Chromium also needs ATK's bridge, the package `libatk-bridge2.0-0t64` (`libatk-bridge2.0-0` before Debian 13 and Ubuntu 24.04), which ERPNext's official image lacks.
@@ -49,7 +49,7 @@ An e-invoice states its units, VAT categories and payment means as codes from of
 
 ### The app's settings
 
-In Haflinger Saddle Settings: the **Default e-invoice profile** for company customers without one of their own, None until set (REQ-002-PRS-F001); the **Default mode of payment** for invoices that name none (REQ-002-PRS-F014); and whether the programs the ZUGFeRD PDF needs are there.
+In Haflinger Saddle Settings: the **Default e-invoice profile** for company customers without one of their own, None until set (REQ-002-PRS-F001); the **Default mode of payment** for invoices that name none (REQ-002-PRS-F014); whether the programs the ZUGFeRD PDF needs are there; and whether to **refuse the submit without the ZUGFeRD PDF**, off unless set (REQ-002-PRS-F005). With ERPNext Germany installed, an invoice's "Tax Exemption Reason" is stated as the exemption reason (BT-120) of each VAT group (BG-23) whose exemption reason code comes from the invoice's taxes and charges template (REQ-002-PRS-F010).
 
 ### The company and its customers
 
