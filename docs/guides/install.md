@@ -35,6 +35,40 @@ The ZUGFeRD PDF of an outgoing invoice needs two programs on the system. Without
 - **Ghostscript**, as the package `ghostscript` on Debian and Ubuntu.
 - **The Chromium Frappe prints with**, where the print format prints with Chrome, as ERPNext's do. Run `bench setup-chrome` in the bench once, which downloads it, about 300 MB. Without it, the app doesn't let Frappe download it during a submit: the invoice keeps its XML, and says to run the command. On x86-64 Debian and Ubuntu, Chromium also needs ATK's bridge, the package `libatk-bridge2.0-0t64` (`libatk-bridge2.0-0` before Debian 13 and Ubuntu 24.04), which ERPNext's official image lacks.
 
+## Setting up
+
+What the app reads from ERPNext, and where to set it. A record that lacks what it needs refuses the submit, naming the record and the field (REQ-001-PRS-F004).
+
+### Codes
+
+An e-invoice states its units, VAT categories and payment means as codes from official lists. Installing the app fetches these lists into ERPNext's Code List; Haflinger Saddle Settings shows any that are missing, and fetches or imports them (REQ-001-PRS-F008). A code applies to a record where its Common Code lists the record under Applies To:
+
+- **Units of measure** (UN/ECE Recommendation 20): ERPNext gives its standard units their code in their own Common Code field, such as `C62` for Nos and `HUR` for Hour, and the app takes it. Give any other unit an invoice uses its code there, or link the code to it in the code list of units, which wins over the field (REQ-001-PRS-F002). A code the list doesn't hold, as ERPNext's `BX` for Box (the list's is `XBX`), is refused, naming it: correct it, or link the right code.
+- **Taxes** (VAT categories, UNTDID 5305): link a VAT category code to each sales and purchase taxes and charges template and each item tax template, such as `S` for standard rate, `AE` for reverse charge, `K` for an intra-community supply, `G` for an export; for a category that needs one, also an exemption reason code (BT-121) from the VATEX list (REQ-001-PRS-F003).
+- **Modes of payment** (UNTDID 4461): link a payment means code to each mode of payment an invoice names, such as `58` for a SEPA credit transfer and `59` for a SEPA direct debit.
+
+### The app's settings
+
+In Haflinger Saddle Settings: the **Default e-invoice profile** for company customers without one of their own, None until set (REQ-002-PRS-F001); the **Default mode of payment** for invoices that name none (REQ-002-PRS-F014); and whether the programs the ZUGFeRD PDF needs are there.
+
+### The company and its customers
+
+- **The company**: its tax ID, which is its VAT identifier (BT-31); its address on the invoices, with a post code; its e-mail address, the seller's electronic address (BT-34), which XRechnung requires; and the phone and e-mail address of a contact (BT-42, BT-43), the invoice's company contact person's, else the company's own. A company bank account with an IBAN, as ERPNext's default for the customer or the company, gives the payment instructions (BG-16).
+- **Each customer**: its e-invoice profile, where it isn't the default; for a public buyer, its Leitweg-ID as Buyer reference (BT-10); an address with a post code; and on the invoice a contact e-mail address, which XRechnung requires as the buyer's electronic address (BT-49).
+
+### Roles
+
+| Who | Needs |
+| :- | :- |
+| Uploads and reads intakes, makes and submits drafts | Accounts User for the company's purchase invoices |
+| Creates a supplier from an intake | Purchase Master Manager |
+| Records a supplier's tax ID | Purchase Manager |
+| Adds an IBAN to a supplier | Accounts User |
+| Teaches an item its supplier part number at submit | Item Manager, else the number isn't recorded |
+| Links codes, changes the app's settings | System Manager |
+
+The intake hides a button its user may not use. The Purchase Invoice list leads to the intake list, where e-invoices are uploaded.
+
 ## Customers abroad
 
 German law owes an e-invoice to a business in Germany, not to a buyer abroad. Give such a customer the e-invoice profile None, unless it asks for an e-invoice: KoSIT's German check, which every e-invoice of a company in Germany passes (REQ-001-PRS-F009), requires a post code of the buyer (`BR-DE-9`), which a buyer in a country without post codes can't give.
