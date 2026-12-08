@@ -797,7 +797,7 @@ def record_tax_id(intake: str) -> None:
     """The e-invoice's tax ID recorded for the intake's supplier, which has none
     (REQ-003-PRS-F011)."""
     doc = frappe.get_doc(DOCTYPE, intake)
-    doc.check_permission("read")
+    doc.check_permission("write")
     value = tax_id_offer(doc)
     if value is None:
         frappe.throw(_("There is no tax ID to record for the intake's supplier."))
@@ -829,7 +829,7 @@ def create_supplier(intake: str) -> str:
     country = None
     if code := seller.get("country_code"):
         try:
-            country = codes.country_for(str(code).upper())
+            country = codes.country_for(str(code))
         except MappingError:
             missing.append(_("no country for the code {0}").format(_text(code)))
     else:
@@ -1485,7 +1485,7 @@ def _item(line: purchase_invoice.DraftLine, supplier: str) -> str | None:
     numbers, else by the buyer's (BT-156) among the item codes, else by the standard identifier
     (BT-157) among the barcodes, each compared exactly and only where it finds one item that
     isn't disabled, is a purchase item and has no variants; the next step only where one finds
-    none (REQ-003-PRS-F017)."""
+    none of those, and no item where it finds several (REQ-003-PRS-F017)."""
     steps = (
         ("Item Supplier", {"supplier": supplier}, "supplier_part_no", line.supplier_part_no),
         ("Item", {}, "name", line.buyer_item_id),
@@ -1509,18 +1509,22 @@ def _item(line: purchase_invoice.DraftLine, supplier: str) -> str | None:
             found = sorted({row.parent for row in rows if row.get(field) in values})
         if not found:
             continue
-        usable = frappe.get_all(
-            "Item",
-            filters={
-                "name": ["in", found],
-                "disabled": 0,
-                "is_purchase_item": 1,
-                "has_variants": 0,
-            },
-            pluck="name",
-        )
-        return usable[0] if len(usable) == 1 else None
+        # Only items that don't count: the step found none.
+        if usable := _counting(found):
+            return usable[0] if len(usable) == 1 else None
     return None
+
+
+def _counting(items: list[str]) -> list[str]:
+    """The items a line may be recognized as: not disabled, purchase items, without variants
+    (REQ-003-PRS-F017)."""
+    if not items:
+        return []
+    return frappe.get_all(
+        "Item",
+        filters={"name": ["in", items], "disabled": 0, "is_purchase_item": 1, "has_variants": 0},
+        pluck="name",
+    )
 
 
 def _units(
@@ -2195,7 +2199,8 @@ def learn_part_numbers(invoice: Document, method: str | None = None) -> None:
             continue
         items.add(line.item_code)
         part_nos.add(part_no)
-        # Another item with it for the supplier keeps it alone, so that it still recognizes one.
+        # Another item that counts with it for the supplier keeps it alone, so that it still
+        # recognizes one (REQ-003-PRS-F017).
         holders = frappe.get_all(
             "Item Supplier",
             filters={
@@ -2205,7 +2210,7 @@ def learn_part_numbers(invoice: Document, method: str | None = None) -> None:
             },
             pluck="parent",
         )
-        if set(holders) - {line.item_code}:
+        if set(_counting(holders)) - {line.item_code}:
             continue
         item = frappe.get_doc("Item", line.item_code)
         rows = [row for row in item.supplier_items if row.supplier == invoice.supplier]

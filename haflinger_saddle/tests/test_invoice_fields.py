@@ -195,6 +195,30 @@ class TestBuyerReference(FieldsTestCase):
         self.assertEqual(invoice.get(BUYER_REFERENCE), "04011000-88888-22")
         self.assertEqual(frappe.db.get_value("Customer", name, BUYER_REFERENCE), LEITWEG_ID)
 
+    def test_a_copy_takes_the_customers_and_an_amendment_keeps_its_own(self):
+        name = customer("Example Amt", **{BUYER_REFERENCE: LEITWEG_ID})
+        invoice = sales_invoice(name)
+        invoice.submit()
+        frappe.db.set_value("Customer", name, BUYER_REFERENCE, "04011000-88888-22")
+        # As the form's Duplicate copies it, without the fields a copy leaves out.
+        copy = frappe.copy_doc(invoice, ignore_no_copy=False).insert()
+        self.assertEqual(copy.get(BUYER_REFERENCE), "04011000-88888-22")
+        invoice.cancel()
+        # As the form's Amend copies it, with them.
+        amendment = frappe.copy_doc(invoice)
+        amendment.amended_from, amendment.docstatus = invoice.name, 0
+        amendment.insert()
+        self.assertEqual(amendment.get(BUYER_REFERENCE), LEITWEG_ID)
+
+    def test_an_invoice_inserted_without_validation_gets_it_at_submit(self):
+        name = customer("Example Amt", **{BUYER_REFERENCE: LEITWEG_ID})
+        invoice = sales_invoice(name)
+        # As ERPNext's bulk transactions insert it.
+        frappe.db.set_value("Sales Invoice", invoice.name, BUYER_REFERENCE, None)
+        invoice.reload()
+        invoice.submit()
+        self.assertEqual(invoice.get(BUYER_REFERENCE), LEITWEG_ID)
+
     def test_the_buyer_reference_is_read_only_once_submitted(self):
         invoice = sales_invoice(customer("Example Amt", **{BUYER_REFERENCE: LEITWEG_ID}))
         invoice.submit()

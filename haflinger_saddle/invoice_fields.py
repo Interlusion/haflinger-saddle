@@ -101,7 +101,7 @@ CUSTOM_FIELDS = {
 }
 
 
-def _profile_for(customer: str | None) -> str:
+def profile_for(customer: str | None) -> str:
     """The customer's profile; where it has none, None for an individual and the setting's for
     any other."""
     values = (
@@ -124,7 +124,7 @@ def customer_values(customer: str) -> dict[str, str | None]:
     ptype = "select" if frappe.only_has_select_perm("Customer") else "read"
     frappe.has_permission("Customer", ptype, customer, throw=True)
     return {
-        PROFILE: _profile_for(customer),
+        PROFILE: profile_for(customer),
         BUYER_REFERENCE: frappe.db.get_value("Customer", customer, BUYER_REFERENCE) or None,
     }
 
@@ -173,6 +173,20 @@ def validate(doc: Document, method: str | None = None) -> None:
         return
     if doc.is_new() and not doc.get(BUYER_REFERENCE) and doc.get("customer"):
         doc.set(BUYER_REFERENCE, frappe.db.get_value("Customer", doc.customer, BUYER_REFERENCE))
-    if getattr(doc, "_action", None) == "submit" and not doc.get(PROFILE):
-        doc.set(PROFILE, _profile_for(doc.get("customer")))
+    if getattr(doc, "_action", None) == "submit":
+        doc.update(taken_at_submit(doc))
     _set_delivery_date(doc)
+
+
+def taken_at_submit(doc: Document) -> dict[str, object]:
+    """What an invoice still without them takes from its customer at submit: its profile, and
+    its buyer reference, as for one inserted without validation (REQ-002-PRS-F001,
+    REQ-002-PRS-F009)."""
+    values: dict[str, object] = {}
+    if not doc.get(PROFILE):
+        values[PROFILE] = profile_for(doc.get("customer"))
+    customer = doc.get("customer")
+    reference = customer and frappe.db.get_value("Customer", customer, BUYER_REFERENCE)
+    if reference and not doc.get(BUYER_REFERENCE):
+        values[BUYER_REFERENCE] = reference
+    return values

@@ -17,6 +17,7 @@ import dataclasses
 import json
 import os
 import sys
+import time
 from contextlib import ExitStack
 from datetime import timedelta
 from email.message import EmailMessage
@@ -198,6 +199,26 @@ class TestReading(IntakeTestCase):
         for name, _ in files:
             self.assertIn("not read in time", self.results(doc)[name])
 
+    def test_files_after_the_jobs_time_are_named_unread_beside_the_one_read(self):
+        files = [(f"rechnung-{n}.xml", ubl_invoice(number=f"UBL-{n}")) for n in range(4)]
+        doc = self.received(*files)
+        read_file = reading.read_file
+
+        def read_then_spend_the_time(content, *, timeout):
+            read = read_file(content, timeout=timeout)
+            time.sleep(10)
+            return read
+
+        with (
+            patch.object(intake, "JOB_TIME_LIMIT", 10),
+            patch.object(reading, "read_file", read_then_spend_the_time),
+        ):
+            doc = self.read(doc)
+        results = self.results(doc)
+        self.assertEqual((doc.status, results["rechnung-0.xml"]), ("Waiting", "E-invoice"))
+        for name, _ in files[1:]:
+            self.assertIn("not read in time", results[name])
+
 
 class TestIntake(IntakeTestCase):
     def test_intake(self):
@@ -317,6 +338,18 @@ class TestFindings(IntakeTestCase):
         (dropped,) = [row for row in doc.findings if row.list == "Reading"]
         self.assertEqual((dropped.flag, dropped.terms), ("warning", "BT-20"))
         self.assertIn("Zweite Bedingung", dropped.text)
+
+    def test_an_xrechnung_invoice_has_br_de_tmp_32_in_both_lists(self):
+        xrechnung = ubl_invoice().replace(
+            b"urn:cen.eu:en16931:2017</cbc:CustomizationID>",
+            b"urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0"
+            b"</cbc:CustomizationID>",
+            1,
+        )
+        doc = self.read(self.received(("rechnung.xml", xrechnung)))
+        # Once in each: XRechnung's official rules and the German check both have the rule.
+        for listed in ("Official rules", "German VAT check"):
+            self.assertEqual(self.findings(doc, listed).count("BR-DE-TMP-32"), 1, listed)
 
     def test_the_german_check_runs_only_for_a_seller_in_germany(self):
         french = ubl_invoice().replace(
@@ -994,10 +1027,16 @@ class TestEmail(IntakeTestCase):
         self.assertEqual(self.names(doc), ["rechnung.pdf", "rechnung.xml"])
 
     def test_a_pdf_holding_another_xml_than_the_one_beside_it_waits(self):
-        pdf = plain_pdf(attachment=("factur-x.xml", ubl_invoice(prepaid="100.00")))
+        pdf = plain_pdf(attachment=("factur-x.xml", ubl_invoice(part_no="SP-PDF")))
         (doc,), _ = self.emailed(("rechnung.pdf", pdf), ("rechnung.xml", ubl_invoice()))
         self.assertEqual((doc.status, doc.reason), ("Waiting", "PDF and XML differ"))
         self.assertEqual(self.names(doc), ["rechnung.pdf", "rechnung.xml"])
+        # The operator compared them: the draft from the XML file.
+        intake.create_draft(doc.name)
+        doc.reload()
+        self.assertEqual(doc.status, "Draft made")
+        draft = frappe.get_doc("Purchase Invoice", doc.purchase_invoice)
+        self.assertEqual(draft.items[0].haflinger_supplier_part_no, "SP-1")
 
     def test_an_email_without_an_e_invoice_gives_one_intake(self):
         (doc,), _ = self.emailed(("scan.pdf", plain_pdf()))
@@ -1435,6 +1474,14 @@ class TestSupplierFromIntake(RecognitionTestCase):
         supplier = frappe.get_doc("Supplier", name)
         self.assertEqual((supplier.supplier_name, supplier.tax_id), (seller, THIRD_VAT))
 
+    def test_a_country_code_in_lower_case_is_named(self):
+        doc = self.intake_of(
+            seller=self.unique("Example Werkstatt"), seller_vat=None, seller_country="de"
+        )
+        intake.create_supplier(doc.name)
+        doc.reload()
+        self.assertIn("no country for the code de", doc.warnings)
+
     def test_a_country_code_without_a_country_is_named(self):
         doc = self.intake_of(
             seller=self.unique("Example Werkstatt"), seller_vat=None, seller_country="QZ"
@@ -1565,6 +1612,30 @@ class TestIntakePermissions(RecognitionTestCase):
         self.assertFalse(frappe.has_permission(DOCTYPE, "read", doc=theirs.name))
         with self.assertRaises(frappe.PermissionError):
             frappe.get_doc(DOCTYPE, theirs.name).check_permission("read")
+
+    def test_a_user_who_may_only_read_an_intake_changes_nothing(self):
+        doc = self.intake_of(number=self.unique("R"))
+
+        check_permission = Document.check_permission
+
+        def read_only(document, permtype="read", *args, **kwargs):
+            if document.doctype == DOCTYPE and permtype != "read":
+                raise frappe.PermissionError(permtype)
+            return check_permission(document, permtype, *args, **kwargs)
+
+        actions = (
+            intake.close,
+            intake.read_again,
+            intake.create_supplier,
+            intake.record_tax_id,
+            intake.create_draft,
+        )
+        with patch.object(Document, "check_permission", read_only), patch("frappe.enqueue"):
+            for action in actions:
+                with self.subTest(action.__name__), self.assertRaises(frappe.PermissionError):
+                    action(doc.name)
+        doc.reload()
+        self.assertEqual((doc.status, doc.purchase_invoice), ("Waiting", None))
 
     def test_a_user_who_may_not_create_purchase_invoices_sees_no_intake(self):
         ours, _, none = self.intakes()
@@ -2318,6 +2389,16 @@ class TestItems(DraftTestCase):
                 doc = self.intake_of(number=self.unique("R"), **identifiers)
                 self.assertIsNone(self.draft(doc).items[0].item_code)
 
+    def test_a_step_that_finds_only_a_disabled_item_goes_on_to_the_next(self):
+        part_no = self.unique("SP")
+        rows = [{"supplier": self.seller(), "supplier_part_no": part_no}]
+        disabled = self.an_item("Example Alt", supplier_items=rows)
+        frappe.db.set_value("Item", disabled, "disabled", 1)
+        gtin = GTIN[:-4] + frappe.generate_hash(length=4)
+        code = self.an_item("Example Neu", barcodes=[{"barcode": gtin}])
+        doc = self.intake_of(number=self.unique("R"), part_no=part_no, gtin=gtin)
+        self.assertEqual(self.draft(doc).items[0].item_code, code)
+
     def test_an_item_erpnext_does_not_buy_or_a_code_in_other_case_is_not_recognized(self):
         sold = self.an_item("Example Verkauf")
         frappe.db.set_value("Item", sold, "is_purchase_item", 0)
@@ -2751,9 +2832,10 @@ class TestWarnings(DraftTestCase):
         self.assertEqual(verdicts, [])
 
     def test_paid_warning(self):
-        doc = self.intake_of(number=self.unique("R"), prepaid="100.00")
+        # An amount the e-invoice states nowhere else.
+        doc = self.intake_of(number=self.unique("R"), prepaid="12.34")
         for shown in (self.notes(doc), self.notes(self.draft(doc))):
-            self.assertIn(fmt_money(100, currency="EUR"), shown)
+            self.assertIn(fmt_money(12.34, currency="EUR"), shown)
         doc = self.intake_of(number=self.unique("R"), means="59")
         for shown in (self.notes(doc), self.notes(self.draft(doc))):
             self.assertIn("59", shown)
@@ -3080,6 +3162,21 @@ class TestSubmit(DraftTestCase):
         draft = self.draft(
             self.intake_of(number=self.unique("R"), period=True, part_no="SP-ANDERS")
         )
+        draft.items[0].item_code = code
+        draft.save()
+        draft.submit()
+        rows = frappe.get_doc("Item", code).supplier_items
+        self.assertEqual([row.supplier_part_no for row in rows], [part_no])
+
+    def test_a_part_number_only_a_disabled_item_has_is_learnt(self):
+        part_no = self.unique("SP")
+        old = frappe.get_doc("Item", item(self.unique("Example Alt"), "Nos"))
+        old.append("supplier_items", {"supplier": self.seller(), "supplier_part_no": part_no})
+        old.disabled = 1
+        old.save()
+        code = item(self.unique("Example Neu"), "Nos")
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True, part_no=part_no))
+        self.assertFalse(draft.items[0].item_code)
         draft.items[0].item_code = code
         draft.save()
         draft.submit()

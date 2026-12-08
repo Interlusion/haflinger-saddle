@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import frappe
 from erpnext.controllers.sales_and_purchase_return import make_return_doc
+from frappe.model.document import Document
 from haflinger import Finding, Identifier, Invoice, Party, write_cii
 from haflinger.pdf import extract_xml
 
@@ -368,6 +369,56 @@ class TestSubmit(SubmitTestCase):
         invoice.flags.ignore_validate = True
         invoice.submit()
         self.assertTrue(self.kept_e_invoice(invoice))
+
+    def test_an_invoice_submitted_without_validation_gets_its_profile(self):
+        # Its fields empty, as an insert without validation leaves them (REQ-002-PRS-F001,
+        # REQ-002-PRS-F009).
+        self.profile("XRechnung", LEITWEG_ID)
+        run_method = Document.run_method
+
+        def changes_of(invoice) -> int:
+            """How often the invoice's submit runs the handlers of a change."""
+            changes = []
+
+            def counted(doc, method, *args, **kwargs):
+                if doc.name == invoice.name and method == "on_change":
+                    changes.append(method)
+                return run_method(doc, method, *args, **kwargs)
+
+            with patch.object(Document, "run_method", counted):
+                invoice.submit()
+            return len(changes)
+
+        validated = changes_of(self.sales_invoice())
+        invoice = self.sales_invoice()
+        frappe.db.set_value("Sales Invoice", invoice.name, BUYER_REFERENCE, None)
+        invoice.reload()
+        self.assertFalse(invoice.get(PROFILE))
+        invoice.flags.ignore_validate = True
+        # Not again by the app, which fills the fields.
+        self.assertEqual(changes_of(invoice), validated)
+        stored = frappe.db.get_value(
+            "Sales Invoice", invoice.name, [PROFILE, BUYER_REFERENCE], as_dict=True
+        )
+        self.assertEqual((stored[PROFILE], stored[BUYER_REFERENCE]), ("XRechnung", LEITWEG_ID))
+        self.assertIn(LEITWEG_ID.encode(), self.kept_e_invoice(invoice))
+
+    def test_a_submit_without_validation_replaces_the_last_attempts_messages(self):
+        missing = self.without_post_code()
+        invoice = self.sales_invoice(customer_address=missing)
+        self.assert_refused(invoice, "BR-DE-9")
+        frappe.db.set_value("Address", missing, "pincode", "1010")
+        invoice.reload()
+        invoice.flags.ignore_validate = True
+        invoice.submit()
+        frappe.db.after_commit.run()
+        attempt = submit.last_attempt(invoice.name)
+        self.assertFalse(attempt and attempt["refused"])
+
+    def test_xrechnung_without_a_mode_of_payment_fails_br_de_1(self):
+        self.profile("XRechnung", LEITWEG_ID)
+        frappe.db.set_single_value(SETTINGS, DEFAULT_MODE_OF_PAYMENT, None)
+        self.assert_refused(self.sales_invoice(), "BR-DE-1 (fatal)")
 
     def test_a_complete_invoice_is_submitted_with_its_e_invoice_kept(self):
         for profile, buyer_reference in (("EN 16931", None), ("XRechnung", LEITWEG_ID)):

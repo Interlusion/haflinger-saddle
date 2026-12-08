@@ -6,16 +6,17 @@ opening or a consolidated invoice, gets its e-invoice before the submit writes a
 a refusal leaves a draft also where the caller goes on, as Auto Repeat does: the invoice
 gathered and mapped, the values other apps add through the hook `haflinger_saddle_before_write`,
 written as CII by Haflinger, which checks it against the official rules of its profile, and for
-a company in Germany checked under German VAT law (REQ-001-PRS-F009). Where a step refuses or the
-German check has a blocking finding, the submit fails with every refusal and finding. Once the
-invoice is submitted, it is mapped again: where a step after this app's, such as a Server Script
-or another app's handler, changed what the e-invoice states, or none ran before the submit, as
-with `ignore_validate`, the e-invoice is made then, and a refusal there relies on the caller's
-rollback. For EN 16931 the ZUGFeRD PDF is made then too, from the invoice as it is submitted,
-and where it can't be, the XML stays the e-invoice (REQ-002-PRS-F005). The e-invoice is kept
-with the invoice (REQ-001-PRS-F005) and the German check's other findings are shown. The app's
-work of one submit, before it and after, ends within `TIME_LIMIT` seconds together: each of
-Haflinger's calls gets the time that remains, and a step that ends past it refuses the submit.
+a company in Germany checked under German VAT law (REQ-001-PRS-F009). Where a step refuses or
+the German check has a blocking finding, the submit fails with every refusal and finding. Once
+the invoice is submitted, it is mapped again: where a step after this app's, such as a Server
+Script or another app's handler, changed what the e-invoice states, or none ran before the
+submit, as with `ignore_validate`, the e-invoice is made then, in the profile validation would
+have given it, and a refusal there relies on the caller's rollback. For EN 16931 the ZUGFeRD PDF
+is made then too, from the invoice as it is submitted, and where it can't be, the XML stays the
+e-invoice (REQ-002-PRS-F005). The e-invoice is kept with the invoice (REQ-001-PRS-F005) and the
+German check's other findings are shown. The app's work of one submit, before it and after, ends
+within `TIME_LIMIT` seconds together: each of Haflinger's calls gets the time that remains, and
+a step that ends past it refuses the submit.
 
 A refusal of the mapping names its business term, field and row; a finding its rule, severity
 and text, with the fields the mapping filled its terms from (`term_labels`), also where another
@@ -123,6 +124,14 @@ def on_submit(doc: Document, method: str | None = None) -> None:
     deadline = time.monotonic() + TIME_LIMIT - doc.flags.pop(_SPENT, 0.0)
     if not frappe.get_meta(doc.doctype).has_field(invoice_fields.PROFILE):
         return
+    if made is None:
+        # Submitted without validation, as `before_submit` would: these messages replace those
+        # of the last attempt, and the fields validation fills at submit are filled, without
+        # running the document's handlers of a change twice.
+        frappe.cache.delete_value(ATTEMPT + doc.name)
+        if values := invoice_fields.taken_at_submit(doc):
+            doc.update(values)
+            frappe.db.set_value(doc.doctype, doc.name, values, update_modified=False)
     profile = _profile(doc)
     if profile is None:
         return
