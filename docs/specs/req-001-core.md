@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-07 |
+| **Date** | 2026-12-08 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -161,7 +161,7 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 #### REQ-001-PRS-F004: Problems on the document
 
-**Description**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings on the form of the ERPNext document concerned (for an incoming e-invoice, the intake of REQ-003) as a message holding the rule ID or business term, the finding's severity, Haflinger's text and, for an outgoing invoice, where the mapping knows them, the label of the ERPNext field and, for a line, the row number; for an incoming e-invoice, the business terms Haflinger names and its location in the e-invoice. The mapping knows the field's label and the row for its own refusals. For a finding of Haflinger's, it knows them from the business terms Haflinger names the finding as concerning (HAFL-REQ-002-PRS-F016), where the mapping filled one of those terms from a field. The app SHALL show the findings of Haflinger's German VAT check separately from those of the official rules, as on an XRechnung invoice both report the same KoSIT rules. The app SHALL NOT show a traceback in place of a message. The operator SHALL be able to see the messages of the last attempt until the next one.
+**Description**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings on the form of the ERPNext document concerned (for an incoming e-invoice, the intake of REQ-003) as a message holding the rule ID or business term, the finding's severity, Haflinger's text and, for an outgoing invoice, where the mapping knows them, the label of the ERPNext field and, for a line, the row number; for an incoming e-invoice, the business terms Haflinger names, the labels of the draft's fields that may hold each, where one does, and its location in the e-invoice. The mapping knows the field's label and the row for its own refusals. For a finding of Haflinger's, it knows them from the business terms Haflinger names the finding as concerning (HAFL-REQ-002-PRS-F016), where the mapping filled one of those terms from a field. The app SHALL show the findings of Haflinger's German VAT check separately from those of the official rules, as on an XRechnung invoice both report the same KoSIT rules. The app SHALL NOT show a traceback in place of a message. The operator SHALL be able to see the messages of the last attempt until the next one.
 
 **Related URS**: REQ-001-URS-F003
 
