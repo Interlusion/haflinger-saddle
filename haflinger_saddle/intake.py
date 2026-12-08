@@ -62,6 +62,7 @@ from frappe.model.document import Document
 from frappe.model.meta import get_field_precision
 from frappe.utils import (
     escape_html,
+    flt,
     fmt_money,
     formatdate,
     getdate,
@@ -1313,6 +1314,8 @@ def make_draft(
     invoice_doc, notes = made
     notes += _taxes_erpnext_changed(invoice_doc, taxes, doc.read_values or "{}")
     notes = taxes.notes + notes
+    if draft.schedule_warning:
+        notes.append(draft.schedule_warning)
     _keep_e_invoices(doc, invoice_doc, kept_files)
     notes = _rounded(draft.reports) + notes
     # Each note escaped, as it may name what the e-invoice says.
@@ -1712,6 +1715,8 @@ def _draft_values(
             "item_name": line.item_name,
             "description": line.description,
             "haflinger_supplier_part_no": line.supplier_part_no,
+            "haflinger_delivery_note": line.delivery_note,
+            "haflinger_delivery_note_date": line.delivery_note_date,
             "qty": float(line.qty),
             "uom": uom or stock_uom,
             "rate": float(line.rate),
@@ -1738,7 +1743,7 @@ def _draft_values(
         "due_date": draft.due_date,
         "currency": draft.currency,
         "is_return": int(draft.is_return),
-        "remarks": draft.remarks,
+        "remarks": _remarks(draft),
         "taxes_and_charges": taxes.template,
         # The template's rows, as the form fetches them; ERPNext adds the item tax templates'
         # accounts where the site's setting says so (`_try_insert`).
@@ -1750,13 +1755,60 @@ def _draft_values(
     if draft.discount_amount is not None:
         values["apply_discount_on"] = "Net Total"
         values["discount_amount"] = float(draft.discount_amount)
+    if draft.schedule:
+        # Each term's amount as stated, without a discount (REQ-003-PRS-F025); ERPNext then sets
+        # the latest row's due date as the invoice's.
+        values["payment_schedule"] = [
+            {
+                "due_date": row.due_date,
+                "payment_amount": float(row.amount),
+                "description": row.description,
+            }
+            for row in draft.schedule
+        ]
     return values
 
 
+def _remarks(draft: purchase_invoice.Draft) -> str | None:
+    """The draft's remarks, after ERPNext's own, which it writes only into empty remarks and its
+    ledger entries take (REQ-003-PRS-F015); none where the draft has none, for ERPNext to
+    write."""
+    if not draft.remarks or not draft.bill_no:
+        return draft.remarks
+    against = _("Against Supplier Invoice {0}").format(draft.bill_no)
+    if draft.bill_date:
+        against += " " + _("dated {0}").format(formatdate(draft.bill_date))
+    return f"{against}\n{draft.remarks}"
+
+
 def _insert_draft(doc: Document, values: dict[str, Any]) -> tuple[Document, list[str]] | None:
-    """The draft inserted, with notes; where ERPNext refuses the e-invoice's due date (BT-9), it
-    is inserted with ERPNext's own, and a note says so; where ERPNext refuses the draft, the
-    intake waits with its message, and none remains (REQ-003-PRS-F015, REQ-003-PRS-F016)."""
+    """The draft inserted, with notes; where ERPNext refuses the payment schedule of the payment
+    terms, or the e-invoice's due date (BT-9), it is inserted with ERPNext's own, and a note says
+    so; where ERPNext refuses the draft, the intake waits with its message, and none remains
+    (REQ-003-PRS-F015, REQ-003-PRS-F016)."""
+    if values.get("payment_schedule"):
+        try:
+            made = _try_insert(values)
+        except _Refused as refused:
+            reason = refused.message
+        else:
+            # ERPNext takes rows up to 0.10 off its total; those the app keeps add up exactly.
+            places = made.precision("grand_total")
+            total = flt(made.rounded_total or made.grand_total, places)
+            added = flt(sum(row.payment_amount for row in made.payment_schedule), places)
+            if added == total:
+                return made, []
+            reason = _("they add up to {0}, the draft to {1}").format(added, total)
+            # The insert undone, as `_try_insert` does where ERPNext refuses.
+            frappe.db.rollback(save_point="haflinger_intake_draft")
+        made_again = _insert_draft(doc, {**values, "payment_schedule": []})
+        note = _(
+            "ERPNext doesn't take the payment terms (BT-9, BT-X-275) as the payment schedule: "
+            "{0}; the draft has its own"
+        )
+        if made_again is None:
+            return None
+        return made_again[0], [note.format(reason), *made_again[1]]
     due_date = values["due_date"]
     try:
         made = _try_insert(values)
@@ -1872,6 +1924,7 @@ def read_notes(read_values: str, supplier: str | None, draft: Document | None = 
             "payee",
             "payment_instructions",
             "payment_terms",
+            "payment_schedule",
             "totals",
         )
         model = purchase_invoice.invoice_of_read({key: read[key] for key in needed if key in read})

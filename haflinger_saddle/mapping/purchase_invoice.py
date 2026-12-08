@@ -2,8 +2,9 @@
 
 `to_draft` takes the model the intake's reading rebuilds (ADR-005) and the precision of each
 number field it fills, and gives the draft's values: the supplier's invoice number and dates, the
-currency, whether it is a return, the lines with each one's unit code, the document charges as
-lines, and the additional discount. What only ERPNext can look up, as the company, supplier,
+currency, whether it is a return, the payment schedule, the remarks, the lines with each one's
+unit code and delivery note, the document and logistics charges as lines, and the additional
+discount. What only ERPNext can look up, as the company, supplier,
 units, items, accounts and taxes, the Frappe layer adds. A term the draft can't do without, a
 number its field can't keep, and a type code the app makes no draft of are refused with a
 `MappingError`, for the intake to wait with; a rate that had to be rounded is reported beside the
@@ -22,6 +23,7 @@ from haflinger import (
     Invoice,
     InvoiceLine,
     InvoiceReadError,
+    LogisticsCharge,
     invoice_from_data,
     is_credit_note,
     read_skonto,
@@ -69,6 +71,18 @@ class DraftLine:
     gtin: str | None = None
     vat_category: str | None = None
     vat_rate: Decimal | None = None
+    delivery_note: str | None = None
+    delivery_note_date: date | None = None
+
+
+@dataclass(frozen=True)
+class ScheduleRow:
+    """A row of the draft's payment schedule: a payment term's due date (BT-9), partial amount
+    (BT-X-275) and terms (BT-20), as ERPNext stores text."""
+
+    due_date: date
+    amount: Decimal
+    description: str | None
 
 
 @dataclass(frozen=True)
@@ -88,6 +102,8 @@ class Draft:
     reports: tuple[MappingError, ...]
     vat_category: str | None = None
     vat_rate: Decimal | None = None
+    schedule: tuple[ScheduleRow, ...] = ()
+    schedule_warning: str | None = None
 
 
 def invoice_of_read(data: object) -> Invoice:
@@ -152,7 +168,11 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
         _charge(charge, row, precisions, sign)
         for row, charge in enumerate(invoice.charges, start=len(lines) + 1)
     ]
-    corrected = [preceding.number for preceding in invoice.preceding_invoices if preceding.number]
+    lines += [
+        _logistics_charge(charge, row, precisions, sign)
+        for row, charge in enumerate(invoice.logistics_charges, start=len(lines) + 1)
+    ]
+    schedule, schedule_warning = _schedule(invoice, precisions, is_return)
     # By size, also for a negative invoice; `max` keeps the first of equal ones.
     main = max(
         invoice.vat_breakdown, key=lambda group: abs(group.taxable_amount or 0), default=None
@@ -163,13 +183,89 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
         due_date=invoice.due_date,
         currency=invoice.currency_code,
         is_return=is_return,
-        remarks=no_tags(f"Corrects {', '.join(corrected)}") if is_return and corrected else None,
+        remarks=_remarks(invoice, is_return),
         lines=tuple(lines),
         discount_amount=_discount(invoice, precisions, sign),
         reports=tuple(reports),
         vat_category=main.category_code if main else None,
         vat_rate=main.rate if main else None,
+        schedule=schedule,
+        schedule_warning=schedule_warning,
     )
+
+
+def _shown(value: object) -> str:
+    """A value in a warning, `-` where it is missing."""
+    return "-" if value is None else str(value)
+
+
+def _remarks(invoice: Invoice, is_return: bool) -> str | None:
+    """The numbers of the invoices a return corrects (BT-25), and the purchase order (BT-13) and
+    the supplier's sales order (BT-14), each with its date (BT-X-147, BT-X-146)."""
+    remarks: list[str] = []
+    corrected = [preceding.number for preceding in invoice.preceding_invoices if preceding.number]
+    if is_return and corrected:
+        remarks.append(f"Corrects {', '.join(corrected)}")
+    orders = (
+        ("Purchase order", invoice.purchase_order_reference, invoice.purchase_order_date),
+        ("Supplier's sales order", invoice.sales_order_reference, invoice.sales_order_date),
+    )
+    for label, reference, day in orders:
+        if reference or day:
+            parts = [label, reference, f"of {day.isoformat()}" if day else None]
+            remarks.append(" ".join(part for part in parts if part))
+    return no_tags("\n".join(remarks)) if remarks else None
+
+
+def _schedule(
+    invoice: Invoice, precisions: Precisions, is_return: bool
+) -> tuple[tuple[ScheduleRow, ...], str | None]:
+    """The payment schedule of the payment terms the e-invoice states, where there are several
+    or one with a partial amount: a row per term, where each has a due date and a partial amount,
+    the due dates differ and the amounts add up to the grand total (BT-112), which the amount due
+    (BT-115) equals; else none, and a warning naming the terms. None for a single term without a
+    partial amount, which Haflinger lists for its discount terms, as BT-9 and BT-20 say it, and
+    for a return, which has no schedule in ERPNext (REQ-003-PRS-F015)."""
+    terms = invoice.payment_schedule
+    single = len(terms) == 1 and terms[0].partial_amount is None
+    if is_return or not terms or single:
+        return (), None
+    totals = invoice.totals
+    grand = totals.total_with_vat if totals is not None else None
+    due = totals.amount_due if totals is not None else None
+    complete = [
+        (term.due_date, term.partial_amount, term.description)
+        for term in terms
+        if term.due_date is not None and term.partial_amount is not None
+    ]
+    added = sum((amount for _, amount, _ in complete), Decimal(0))
+    rows: list[ScheduleRow] = []
+    problem = None
+    if len(complete) < len(terms):
+        problem = "a term has no due date or no partial amount"
+    elif len({day for day, _, _ in complete}) < len(terms):
+        problem = "two terms are due on one day"
+    elif grand is None or due != grand:
+        problem = (
+            f"the amount due (BT-115) {_shown(due)} isn't the grand total (BT-112) {_shown(grand)}"
+        )
+    elif added != grand:
+        problem = f"they add up to {added}, not the grand total (BT-112) {grand}"
+    for day, amount, description in complete if problem is None else ():
+        try:
+            stored = to_stored(amount, precisions.amount, term="BT-X-275", field="Payment Amount")
+        except MappingError as error:
+            problem = error.reason
+            break
+        text = no_tags(description) if description else None
+        rows.append(ScheduleRow(day, amount if stored is None else stored, text))
+    if problem is None:
+        return tuple(rows), None
+    listed = "; ".join(f"{_shown(term.due_date)}: {_shown(term.partial_amount)}" for term in terms)
+    warning = (
+        f"The payment terms (BT-9, BT-X-275) aren't the payment schedule, as {problem}: {listed}"
+    )
+    return (), no_tags(warning)
 
 
 def _stored(value: Decimal, precision: int, *, term: str, field: str, row: int) -> Decimal:
@@ -233,7 +329,15 @@ def _line(
         gtin=line.standard_item_id.value if line.standard_item_id else None,
         vat_category=line.vat_category_code,
         vat_rate=line.vat_rate,
+        delivery_note=_delivery_note(line),
+        delivery_note_date=line.delivery_note.date if line.delivery_note else None,
     )
+
+
+def _delivery_note(line: InvoiceLine) -> str | None:
+    """The reference of the line's delivery note (BG-X-83), as a Data field holds it."""
+    note = line.delivery_note
+    return as_data(note.reference) if note is not None and note.reference else None
 
 
 def _rate(
@@ -295,6 +399,30 @@ def _charge(charge: AllowanceCharge, row: int, precisions: Precisions, sign: Dec
         raise MappingError("The charge has no amount", term="BT-99", field="Rate", row=row)
     qty = _stored(Decimal(1), precisions.quantity, term="BT-99", field="Quantity", row=row)
     rate = _stored(charge.amount, precisions.rate, term="BT-99", field="Rate", row=row)
+    return DraftLine(
+        item_name=_cut(name),
+        description=_html(name),
+        supplier_part_no=None,
+        qty=_signed(qty, sign),
+        unit_code=None,
+        rate=rate,
+        vat_category=charge.vat_category_code,
+        vat_rate=charge.vat_rate,
+    )
+
+
+def _logistics_charge(
+    charge: LogisticsCharge, row: int, precisions: Precisions, sign: Decimal
+) -> DraftLine:
+    """A logistics charge (BG-X-42), as a document charge: a line of quantity 1, named after its
+    description."""
+    name = charge.description or "Logistics charge"
+    if charge.amount is None:
+        raise MappingError(
+            "The logistics charge has no amount", term="BT-X-272", field="Rate", row=row
+        )
+    qty = _stored(Decimal(1), precisions.quantity, term="BG-X-42", field="Quantity", row=row)
+    rate = _stored(charge.amount, precisions.rate, term="BT-X-272", field="Rate", row=row)
     return DraftLine(
         item_name=_cut(name),
         description=_html(name),
@@ -408,9 +536,14 @@ class DatedSkonto:
 
 
 def skontos(invoice: Invoice) -> list[DatedSkonto]:
-    """Each discount for early payment the payment terms state, in their order."""
+    """Each discount for early payment the payment terms state, in their order: BT-20, and the
+    terms of each further payment term, which BT-20 holds only for the first."""
+    texts = [invoice.payment_terms] if invoice.payment_terms else []
+    for term in invoice.payment_schedule:
+        if term.description and term.description not in texts:
+            texts.append(term.description)
     dated: list[DatedSkonto] = []
-    for skonto in read_skonto(invoice.payment_terms):
+    for skonto in read_skonto("\n".join(texts) or None):
         last_day = None
         if invoice.issue_date is not None:
             try:
