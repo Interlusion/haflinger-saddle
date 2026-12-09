@@ -12,6 +12,7 @@ the SHA-256 recorded and reports on the invoice a difference, or a file gone.
 """
 
 import hashlib
+import re
 
 import frappe
 from frappe import _
@@ -21,10 +22,19 @@ from frappe.utils import escape_html
 # The invoice's table of kept e-invoices, and its rows.
 TABLE = "haflinger_kept_e_invoices"
 ROW = "Kept E-Invoice"
+# The hash `write_own` gives a File: the SHA-256 of its bytes with its name.
+_OWN_HASH = re.compile(r"[0-9a-f]{64}-(.+)", re.DOTALL)
 
 
 def sha256(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
+
+
+def hash_owner(content_hash: str | None) -> str | None:
+    """The name of the File whose own hash this is, as `write_own` gives it; None for another
+    hash, as Frappe's MD5 of a File's bytes."""
+    own = _OWN_HASH.fullmatch(content_hash or "")
+    return own[1] if own else None
 
 
 def start_empty(doc: Document, method: str | None = None) -> None:

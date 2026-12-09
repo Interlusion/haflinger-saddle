@@ -193,6 +193,13 @@ class TestCodeLists(IntegrationTestCase):
         self.assertIn("no route to host", output.getvalue())
         self.assertIn(SETTINGS, output.getvalue())
 
+    def test_a_fetch_waits_10_seconds_for_a_connection(self):
+        # Without access to the internet, each of the Commission's addresses is tried for as
+        # long as the connection may take.
+        code_lists.after_install()
+        connect, read = self.get.call_args.kwargs["timeout"]
+        self.assertEqual((connect, read), (10, code_lists.TIMEOUT))
+
     def test_a_file_with_another_sha256_imports_nothing(self):
         self.get.return_value = served(RELEASE + b"\0")
         code_lists.after_install()

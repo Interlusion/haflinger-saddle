@@ -117,9 +117,9 @@ def before_install() -> None:
 
 
 def installed() -> None:
-    """The invoices made before are as they were, the protection is on and the code lists are
-    there; an e-invoice is kept on a new sales invoice and a unit linked to its code, for after
-    the uninstall."""
+    """The invoices made before are as they were, the protection is on, the periodic task is
+    scheduled and the code lists are there; an e-invoice is kept on a new sales invoice and a
+    unit linked to its code, for after the uninstall."""
     state = _load()
     for doctype, (name, stored) in state["existing"].items():
         _check(_as_stored(doctype, name) == stored, f"installing changed {doctype} {name}")
@@ -140,6 +140,10 @@ def installed() -> None:
         "uninstall leaves of them can't be checked: "
         f"{frappe.db.get_single_value(code_lists.SETTINGS, 'code_lists_problem')}",
     )
+    _check(
+        frappe.db.exists("Scheduled Job Type", {"method": "haflinger_saddle.intake.find_stopped"}),
+        "the app's periodic task isn't scheduled",
+    )
     _link_unit("Nos", "C62")
     invoice = sales_invoice(submit=True)
     file = kept.keep(invoice, HANDED_OUT, "invoice.xml")
@@ -150,8 +154,9 @@ def installed() -> None:
 
 
 def uninstalled() -> None:
-    """Nothing of the app is left on the invoices; they open and new ones are submitted; the
-    kept e-invoice is still attached and protected; the code lists and their links stay."""
+    """Nothing of the app is left on the invoices, nor a periodic task of it scheduled; they open
+    and new ones are submitted; the kept e-invoice is still attached and protected; the code
+    lists and their links stay."""
     state = _load()
     _check("haflinger_saddle" not in frappe.get_installed_apps(), "the app is still installed")
     for kind in ("Custom Field", "Property Setter"):
@@ -161,6 +166,10 @@ def uninstalled() -> None:
         "Custom Field", filters={"fieldname": ["like", "haflinger%"]}, pluck="name"
     )
     _check(not left, f"the uninstall left the app's custom fields: {', '.join(left)}")
+    left = frappe.get_all(
+        "Scheduled Job Type", filters={"method": ["like", "haflinger_saddle.%"]}, pluck="name"
+    )
+    _check(not left, f"the uninstall left the app's tasks scheduled: {', '.join(left)}")
     for doctype, (name, _stored) in state["existing"].items():
         _opens(doctype, name)
     _opens("Sales Invoice", state["invoice"])

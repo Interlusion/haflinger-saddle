@@ -12,6 +12,8 @@ required_apps = ["frappe/erpnext"]
 # lists (REQ-001-PRS-NF003, REQ-002-PRS-F001).
 after_install = "haflinger_saddle.install.after_install"
 after_migrate = "haflinger_saddle.install.after_migrate"
+# No task of the app stays scheduled (REQ-001-PRS-NF003).
+before_uninstall = "haflinger_saddle.install.before_uninstall"
 
 # A new invoice starts without kept e-invoices, and a save changes or drops none of their rows
 # (REQ-001-PRS-F007); a sales invoice gets its
