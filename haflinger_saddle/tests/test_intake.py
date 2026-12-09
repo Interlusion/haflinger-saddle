@@ -1601,6 +1601,17 @@ class TestSupplier(RecognitionTestCase):
         self.assertEqual(frappe.db.get_value("Supplier", name, "tax_id"), THIRD_VAT)
         self.assertIsNone(intake.tax_id_offer(doc))
 
+    def test_a_vat_identifier_with_spaces_is_recorded_without(self):
+        doc = self.intake_of(seller=self.unique("Example Werkstatt"), seller_vat="DE 555 666 772")
+        supplier = intake.create_supplier(doc.name)
+        self.assertEqual(frappe.db.get_value("Supplier", supplier, "tax_id"), THIRD_VAT)
+        seller = self.unique("Example Werkstatt")
+        name = self.supplier(seller)
+        doc = self.intake_of(seller=seller, seller_vat="de 987 654 329")
+        self.assertEqual(intake.tax_id_offer(doc), OTHER_VAT)
+        intake.record_tax_id(doc.name)
+        self.assertEqual(frappe.db.get_value("Supplier", name, "tax_id"), OTHER_VAT)
+
     def test_an_iban_recognizes_its_supplier(self):
         name = self.supplier(self.unique("Example Werkstatt"))
         self.supplier_account(name, OTHER_IBAN)
@@ -2658,6 +2669,74 @@ class TestDraft(DraftTestCase):
         for named in ("line 1", account):
             self.assertIn(named, doc.draft_warnings)
 
+    def test_a_line_of_text_is_left_out_with_a_note(self):
+        text = b"""
+  <cac:InvoiceLine>
+    <cbc:ID>2</cbc:ID>
+    <cbc:InvoicedQuantity unitCode="H87">0</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="EUR">0.00</cbc:LineExtensionAmount>
+    <cac:Item>
+      <cbc:Name>Lieferung frei Haus</cbc:Name>
+      <cac:ClassifiedTaxCategory>
+        <cbc:ID>S</cbc:ID>
+        <cbc:Percent>19</cbc:Percent>
+        <cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>
+      </cac:ClassifiedTaxCategory>
+    </cac:Item>
+    <cac:Price><cbc:PriceAmount currencyID="EUR">0.00</cbc:PriceAmount></cac:Price>
+  </cac:InvoiceLine>"""
+        xml = ubl_invoice(number=self.unique("R"))
+        xml = xml.replace(b"</cac:InvoiceLine>", b"</cac:InvoiceLine>" + text, 1)
+        doc = self.intake_of_bytes(xml)
+        self.assertEqual([row.item_name for row in self.draft(doc).items], ["Sattelpflege"])
+        self.assertIn("Lieferung frei Haus", doc.draft_warnings)
+
+    def test_a_long_list_of_lines_left_out_is_named_in_part(self):
+        names = tuple(f"Lieferschein {number}" for number in range(1, 8))
+        (note,) = intake.left_out_notes(names)
+        self.assertIn("Lieferschein 5", note)
+        self.assertNotIn("Lieferschein 6", note)
+        self.assertIn("2 further", note)
+        self.assertEqual(intake.left_out_notes(()), [])
+
+    def test_a_unit_the_item_has_no_conversion_for_is_noted(self):
+        code = item(self.unique("Example Beratung"), "Nos")
+        invoice = {"part_no": self.unique("SP"), "buyer_item_id": code, "unit_code": "HUR"}
+        doc = self.intake_of(number=self.unique("R"), **invoice)
+        (line,) = self.draft(doc).items
+        self.assertEqual((line.item_code, line.uom, line.conversion_factor), (code, "Hour", 1))
+        for named in ("line 1", "Hour", "Nos"):
+            self.assertIn(named, doc.draft_warnings or "")
+        own = frappe.get_doc("Item", code)
+        own.append("uoms", {"uom": "Hour", "conversion_factor": 8})
+        own.save()
+        doc = self.intake_of(number=self.unique("R"), **invoice)
+        self.assertEqual(self.draft(doc).items[0].conversion_factor, 8)
+        self.assertNotIn("Hour", doc.draft_warnings or "")
+
+    def test_the_drafts_notes_show_at_its_top(self):
+        doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"))
+        doc.db_set("warnings", "Example &lt;b&gt;warning&lt;/b&gt; Kabel&notes &amp;amp;")
+        draft = self.draft(doc)
+        shown = self.notes(draft)
+        self.assertIn("line 1 has no item", shown)
+        # As text, which the form escapes, and as stated.
+        self.assertIn("Example <b>warning</b> Kabel&notes &amp;amp;", shown)
+        draft.submit()
+        for each in (draft, self.amendment(draft)):
+            shown = self.notes(each)
+            self.assertNotIn("line 1 has no item", shown)
+            self.assertNotIn("Example", shown)
+
+    def amendment(self, draft):
+        """The amendment of the submitted draft, cancelled."""
+        draft = frappe.get_doc(PURCHASE_INVOICE, draft.name)
+        draft.cancel()
+        amended = frappe.copy_doc(draft)
+        amended.docstatus = 0
+        amended.amended_from = draft.name
+        return amended.insert()
+
     def test_draft(self):
         xml = ubl_invoice(number=self.unique("R"), due_date="2099-01-31")
         doc = self.intake_of_bytes(xml)
@@ -2764,6 +2843,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual((unit.unit_code, unit.uom), ("H87", None))
         unit.uom = "Stk"
         doc.save()
+        self.assertEqual(self.next_step(doc), "The units are picked: click Create draft.")
         self.assertEqual(self.draft(self.create_draft(doc)).items[0].uom, "Stk")
 
     def test_the_unit_to_pick_is_named(self):
@@ -3166,6 +3246,18 @@ class TestTaxes(DraftTestCase):
         templates = [row.item_tax_template for row in draft.items]
         self.assertEqual(templates, [None, seven.name, seven.name])
         self.assertEqual(draft.total_taxes_and_charges, 64.7)
+        # A rounding that differs is no VAT that differs: a 7 % line of 0.00 adds its row, and
+        # the VAT is the e-invoice's 57.00.
+        xml = ubl_invoice(number=self.unique("R"), extra_line=("S", "7", "0.00")).replace(
+            b'<cbc:PayableAmount currencyID="EUR">357.00</cbc:PayableAmount>',
+            b'<cbc:PayableRoundingAmount currencyID="EUR">0.40</cbc:PayableRoundingAmount>'
+            b'<cbc:PayableAmount currencyID="EUR">357.40</cbc:PayableAmount>',
+        )
+        doc = self.intake_of_bytes(xml)
+        draft = self.draft(doc)
+        self.assertTrue(any(row.set_by_item_tax_template for row in draft.taxes))
+        self.assertEqual(draft.total_taxes_and_charges, 57)
+        self.assertNotIn("Accounts Settings", doc.draft_warnings or "")
 
     def test_an_items_own_template_erpnext_sets_instead_is_named(self):
         self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)]})
@@ -3196,12 +3288,45 @@ class TestTaxes(DraftTestCase):
         self.assertEqual([row.item_tax_template for row in draft.items], [VAT_19, None])
         self.assertIn("7", doc.draft_warnings)
 
-    def test_several_templates_none_holding_the_rate_are_named(self):
+    def test_of_several_templates_the_default(self):
+        # ERPNext's German setup: both at 0 %, the one for domestic supplies the default.
         other = "Sonstige Leistung aus dem Inland - EX"
-        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (PURCHASE, other)]})
+        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (PURCHASE, other), (ITEM_TAX, VAT_19)]})
+        doc = self.intake_of(number=self.unique("R"))
+        draft = self.draft(doc)
+        self.assertEqual(draft.taxes_and_charges, PURCHASE_DOMESTIC)
+        self.assertEqual(draft.items[0].item_tax_template, VAT_19)
+        self.assertEqual(draft.total_taxes_and_charges, 57)
+        self.assertNotIn(other, doc.draft_warnings or "")
+        # Without a default, neither, naming both.
+        frappe.db.set_value(PURCHASE, PURCHASE_DOMESTIC, "is_default", 0)
         doc = self.intake_of(number=self.unique("R"))
         self.assertFalse(self.draft(doc).taxes_and_charges)
         for name in (PURCHASE_DOMESTIC, other):
+            self.assertIn(name, doc.draft_warnings)
+        # A default holding another rate isn't the one for a rate none holds.
+        holding = frappe.get_doc(
+            {
+                "doctype": PURCHASE,
+                "title": self.unique("Example Vorsteuer 19"),
+                "company": COMPANY,
+                "is_default": 1,
+                "taxes": [
+                    {
+                        "charge_type": "On Net Total",
+                        "account_head": "1520 - Abziehbare Vorsteuer 19 % - EX",
+                        "description": "Vorsteuer 19 %",
+                        "rate": 19,
+                    }
+                ],
+            }
+        ).insert()
+        make_list(
+            codes.VAT_CATEGORIES, "2026-12-02", {"S": [(PURCHASE, holding.name), (PURCHASE, other)]}
+        )
+        doc = self.intake_of(number=self.unique("R"), vat=("S", "16"))
+        self.assertFalse(self.draft(doc).taxes_and_charges)
+        for name in (holding.name, other):
             self.assertIn(name, doc.draft_warnings)
 
     def test_reverse_charge_gets_the_template_linked_to_ae(self):
@@ -3336,6 +3461,16 @@ class TestTotals(DraftTestCase):
         self.assert_shown(draft, "BT-110", 21, 57)
         self.assert_shown(draft, "BT-112", 321, 357)
         self.assertNotIn("BT-109", " ".join(self.differences(draft)))
+
+    def test_a_rounding_erpnext_doesnt_make_is_shown(self):
+        xml = ubl_invoice(number=self.unique("R")).replace(
+            b'<cbc:PayableAmount currencyID="EUR">357.00</cbc:PayableAmount>',
+            b'<cbc:PayableRoundingAmount currencyID="EUR">0.40</cbc:PayableRoundingAmount>'
+            b'<cbc:PayableAmount currencyID="EUR">357.40</cbc:PayableAmount>',
+        )
+        draft = self.draft(self.intake_of_bytes(xml))
+        self.assertEqual(draft.rounding_adjustment, 0)
+        self.assert_shown(draft, "BT-114", 0, 0.4)
 
     def test_a_credit_notes_totals_are_compared_in_erpnexts_signs(self):
         draft = self.draft(self.intake_of(number=self.unique("G"), type_code="381"))
@@ -3498,6 +3633,19 @@ class TestWarnings(DraftTestCase):
         doc = self.intake_of(number=self.unique("R"))
         self.assertNotIn("BT-81", self.notes(doc))
         self.assertNotIn("BT-113", self.notes(doc))
+        make_list(codes.PAYMENT_MEANS, "2026-12-02", {"10": []})
+        doc = self.intake_of(number=self.unique("R"), means="10")
+        for shown in (self.notes(doc), self.notes(self.draft(doc))):
+            self.assertIn("10 (Name of 10)", shown)
+            self.assertIn("paid already", shown)
+
+    def test_a_credit_note_asks_for_no_payment(self):
+        for means in ("58", "59"):
+            with self.subTest(means):
+                doc = self.intake_of(number=self.unique("G"), type_code="381", means=means)
+                for shown in (self.notes(doc), self.notes(self.draft(doc))):
+                    self.assertNotIn(IBAN, shown)
+                    self.assertNotIn("BT-81", shown)
 
     def counted(self, doc) -> str:
         """The intake's findings as the draft counts them: blocking are `fatal`, `error` and "no
@@ -3522,6 +3670,13 @@ TEN_DAYS = "#SKONTO#TAGE=10#PROZENT=2.00#"
 
 
 class TestSkonto(DraftTestCase):
+    def setUp(self):
+        super().setUp()
+        # The invoices' date, so that their Skonto isn't past.
+        today = patch.object(intake, "_today", return_value=date(2026, 11, 2))
+        today.start()
+        self.addCleanup(today.stop)
+
     def skonto(self, doc) -> str:
         """What the intake's or purchase invoice's form shows of the e-invoice's Skonto."""
         doc = frappe.get_doc(doc.doctype, doc.name)
@@ -3632,6 +3787,15 @@ class TestSkonto(DraftTestCase):
         self.shows(draft, "2.00", 14, "2026-11-16")
         self.warns(draft, "3.00", "2026-11-10")
         self.assertNotIn(formatdate("2026-11-16"), self.warning(draft))
+
+    def test_a_past_skonto_shows_without_a_warning(self):
+        terms = "#SKONTO#TAGE=8#PROZENT=3.00#\n#SKONTO#TAGE=14#PROZENT=2.00#"
+        draft = self.draft(self.intake_of(number=self.unique("R"), terms=terms))
+        with patch.object(intake, "_today", return_value=date(2026, 11, 11)):
+            self.warns(draft, "2.00", "2026-11-16")
+        with patch.object(intake, "_today", return_value=date(2026, 11, 17)):
+            self.shows(draft, "3.00", 8, "2026-11-10")
+            self.assertEqual(self.warning(draft), "")
 
     def test_a_skonto_the_schedule_cant_hold_shows_without_a_warning(self):
         cases = (

@@ -213,7 +213,7 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 **Related URS**: REQ-001-URS-F001 | **Rationale**: ERPNext stores both as typed, often with spaces, while the e-invoice and the official rules expect them without. One rule for both directions keeps an identifier the same going out and coming in. The official rules check whether the two letters are an ISO 3166-1 alpha-2 code or `EL` (BR-CO-9), so the app holds no list of countries. Ireland's older VAT identifiers, still valid, hold `+` or `*`.
 
-**Definition of Done**: a tax ID `DE 123 456 789` and an IBAN stored in groups of four reach the model without spaces; `de123456789` and `IE1+23456X` are VAT identifiers and `12/345/67890` isn't; an incoming VAT identifier with spaces matches the same one stored without (tests).
+**Definition of Done**: a tax ID `DE 123 456 789` and an IBAN stored in groups of four reach the model without spaces; `de123456789` and `IE1+23456X` are VAT identifiers and `12/345/67890` isn't; an incoming VAT identifier with spaces matches the same one stored without (tests); a supplier created from an e-invoice, and a tax ID recorded from one, get BT-31 without its spaces (`test_a_vat_identifier_with_spaces_is_recorded_without`, in a bench).
 
 #### REQ-001-PRS-F011: Addresses
 

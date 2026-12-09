@@ -142,6 +142,33 @@ def test_a_rate_that_had_to_be_rounded_is_reported() -> None:
     assert (report.term, report.field, report.row) == ("BT-131", "Rate", 1)
 
 
+def test_a_price_times_a_fraction_keeps_the_price() -> None:
+    # The supplier rounds each line's net amount half up: 21.375 and 149.625.
+    for quantity, amount in (("0.25", "21.38"), ("1.75", "149.63")):
+        priced = line(
+            quantity=Decimal(quantity), net_price=Decimal("85.50"), net_amount=Decimal(amount)
+        )
+        draft = to_draft(invoice(lines=(priced,)), PRECISIONS)
+        assert (str(draft.lines[0].rate), draft.reports) == ("85.50", ())
+    # ERPNext rounds a return's negative half cent toward 0: only an exact price is taken.
+    priced = line(quantity=Decimal("0.25"), net_price=Decimal("85.50"), net_amount=Decimal("21.38"))
+    negative = line(
+        quantity=Decimal("-0.25"), net_price=Decimal("85.50"), net_amount=Decimal("-21.38")
+    )
+    for returned in (
+        invoice(type_code="381", lines=(priced,)),
+        invoice(lines=(negative,), totals=Totals(total_without_vat=Decimal("-21.38"))),
+    ):
+        draft = to_draft(returned, PRECISIONS)
+        assert (str(draft.lines[0].rate), draft.reports) == ("85.52", ())
+    exact = line(quantity=Decimal("0.5"), net_price=Decimal("85.50"), net_amount=Decimal("42.75"))
+    credit_note = to_draft(invoice(type_code="381", lines=(exact,)), PRECISIONS)
+    assert (str(credit_note.lines[0].rate), credit_note.reports) == ("85.50", ())
+    # A price that doesn't give the net amount, rounded, isn't taken.
+    off = line(quantity=Decimal("0.25"), net_price=Decimal("85.50"), net_amount=Decimal("21.39"))
+    assert str(to_draft(invoice(lines=(off,)), PRECISIONS).lines[0].rate) == "85.56"
+
+
 def test_a_quantity_with_more_places_than_its_field_waits() -> None:
     with pytest.raises(MappingError) as refused:
         to_draft(invoice(lines=(line(quantity=Decimal("1.2345")),)), PRECISIONS)
@@ -258,6 +285,33 @@ def test_a_line_of_quantity_zero_waits_naming_it() -> None:
         assert (refused.value.term, refused.value.row) == ("BT-129", 1)
 
 
+def test_a_line_of_text_is_left_out() -> None:
+    text = line(
+        id="2",
+        quantity=Decimal(0),
+        net_amount=Decimal("0.00"),
+        net_price=None,
+        unit_code=None,
+        item_name="Lieferung frei Haus",
+    )
+    unpriced = dataclasses.replace(text, id="3", net_amount=None, item_name="Hinweis")
+    draft = to_draft(invoice(lines=(line(), text, unpriced)), PRECISIONS)
+    assert [row.item_name for row in draft.lines] == ["Sattelpflege"]
+    assert draft.left_out == ("Lieferung frei Haus", "Hinweis")
+    # The rows after it are the draft's.
+    charged = invoice(lines=(text, line()), charges=(AllowanceCharge(amount=Decimal(1)),))
+    with pytest.raises(MappingError) as refused:
+        to_draft(charged, PRECISIONS)
+    assert refused.value.row == 2
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(lines=(text,)), PRECISIONS)
+    assert refused.value.term == "BG-25"
+    # While the intake waits, a line is named by its place in the e-invoice.
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(lines=(text, line(unit_code=None))), PRECISIONS)
+    assert (refused.value.term, refused.value.row) == ("BT-130", 2)
+
+
 def test_a_long_item_name_is_cut_and_kept_whole_in_the_description() -> None:
     name = " ".join(["Schraube"] * 20)
     (row,) = to_draft(invoice(lines=(line(item_name=name),)), PRECISIONS).lines
@@ -358,6 +412,28 @@ def test_bt_111_is_checked_only_in_the_companys_currency() -> None:
     assert [total.term for total in checked_totals(usd, "CHF")] == ["BT-110"]
 
 
+def test_the_rounding_is_checked_where_the_amount_due_is_stated() -> None:
+    rounded = Totals(
+        total_with_vat=Decimal("357.00"),
+        rounding_amount=Decimal("0.40"),
+        amount_due=Decimal("357.40"),
+    )
+    checked = checked_totals(invoice(totals=rounded), "EUR")
+    assert [(total.term, total.field, str(total.stated)) for total in checked][-1] == (
+        "BT-114",
+        "rounding_adjustment",
+        "0.40",
+    )
+    credit_note = checked_totals(invoice(type_code="381", totals=rounded), "EUR")
+    assert (credit_note[-1].term, str(credit_note[-1].stated)) == ("BT-114", "-0.40")
+    # None stated is none made.
+    unrounded = Totals(total_with_vat=Decimal("357.00"), amount_due=Decimal("357.00"))
+    last = checked_totals(invoice(totals=unrounded), "EUR")[-1]
+    assert (last.term, last.stated) == ("BT-114", Decimal(0))
+    without = Totals(total_with_vat=Decimal("357.00"))
+    assert [total.term for total in checked_totals(invoice(totals=without), "EUR")] == ["BT-112"]
+
+
 def test_accounts_the_supplier_doesnt_hold_are_named_with_another_payee() -> None:
     transfers = (
         CreditTransfer(account_id="DE79 0000 0000 1234 5678 90"),
@@ -406,6 +482,32 @@ def test_an_invoice_collected_names_no_account_to_pay_to() -> None:
     assert unknown_accounts(invoice(payment_instructions=collected), set()) == []
 
 
+def test_a_credit_note_asks_for_no_payment() -> None:
+    debited = PaymentInstructions(
+        means_code="59", credit_transfers=(CreditTransfer(account_id="DE16000000002345678901"),)
+    )
+    transfer = PaymentInstructions(
+        means_code="58", credit_transfers=(CreditTransfer(account_id="DE16000000002345678901"),)
+    )
+    nothing_due = Totals(total_with_vat=Decimal("357.00"), amount_due=Decimal("0.00"))
+    for asks_nothing in (
+        invoice(type_code="381"),
+        invoice(totals=nothing_due),
+    ):
+        for instructions in (debited, transfer):
+            stated = dataclasses.replace(asks_nothing, payment_instructions=instructions)
+            assert unknown_accounts(stated, set()) == []
+            assert paid_already(stated) == (None, None)
+
+
+def test_cash_is_to_be_checked_and_paid_by_no_transfer() -> None:
+    cash = PaymentInstructions(
+        means_code="10", credit_transfers=(CreditTransfer(account_id="DE16000000002345678901"),)
+    )
+    assert paid_already(invoice(payment_instructions=cash)) == (None, "10")
+    assert unknown_accounts(invoice(payment_instructions=cash), set()) == []
+
+
 def skonto_invoice(terms: str, **totals: str) -> Invoice:
     """An invoice dated 2026-11-02 with the payment terms `terms`, its total with VAT and its
     amount due 357.00 unless `totals` gives them."""
@@ -452,6 +554,19 @@ def test_a_skonto_on_less_than_the_grand_total_is_for_the_reviewer(
 def test_a_skonto_of_nothing_is_for_no_row() -> None:
     # ERPNext keeps no discount date on a row without a discount (REQ-003-PRS-F025).
     assert skonto_for_schedule(skonto_invoice("#SKONTO#TAGE=10#PROZENT=0.00#")) is None
+
+
+def test_a_past_skonto_gives_no_warning() -> None:
+    terms = "#SKONTO#TAGE=8#PROZENT=3.00#\n#SKONTO#TAGE=14#PROZENT=2.00#"
+    on = {
+        date(2026, 11, 10): Decimal("3.00"),
+        date(2026, 11, 11): Decimal("2.00"),
+        date(2026, 11, 16): Decimal("2.00"),
+        date(2026, 11, 17): None,
+    }
+    for today, percent in on.items():
+        found = skonto_for_schedule(skonto_invoice(terms), today=today)
+        assert (found.percent if found else None) == percent, today
 
 
 def term(

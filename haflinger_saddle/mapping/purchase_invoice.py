@@ -37,8 +37,10 @@ from haflinger_saddle.mapping.identifiers import compact
 # negative.
 _INVOICE = "380"
 _CORRECTED = "384"
-# BT-81: a direct debit, and a card, which the supplier collects (REQ-003-PRS-F024).
+# BT-81: a direct debit, and a card, which the supplier collects, and cash (REQ-003-PRS-F024):
+# none asks for a credit transfer.
 _COLLECTED = ("49", "59", "48", "54", "55")
+_CASH = "10"
 # The longest text ERPNext's Data fields keep, as the supplier invoice number, a line's item name
 # and the supplier's part number.
 _DATA = 140
@@ -89,7 +91,8 @@ class ScheduleRow:
 class Draft:
     """The values of a purchase invoice draft, and the rates the mapping had to round; the VAT
     category and rate of its VAT breakdown group with the largest taxable amount, the first
-    among equal ones, which its purchase taxes template follows (REQ-003-PRS-F020)."""
+    among equal ones, which its purchase taxes template follows (REQ-003-PRS-F020); and the item
+    names of the lines of text it leaves out."""
 
     bill_no: str | None
     bill_date: date | None
@@ -104,6 +107,7 @@ class Draft:
     vat_rate: Decimal | None = None
     schedule: tuple[ScheduleRow, ...] = ()
     schedule_warning: str | None = None
+    left_out: tuple[str, ...] = ()
 
 
 # The draft's fields that may hold each term, by their labels on the form, a line's with its
@@ -128,6 +132,7 @@ TERM_LABELS: dict[str, str | tuple[str, ...]] = {
     "BT-109": "Net Total",
     "BT-110": "Total Taxes and Charges",
     "BT-112": "Grand Total",
+    "BT-114": "Rounding Adjustment",
     "BT-118": "Purchase Taxes and Charges Template",
     "BT-119": "Purchase Taxes and Charges Template",
     "BT-129": f"Accepted Qty {_LINE}",
@@ -174,6 +179,12 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
         raise MappingError("The e-invoice states no currency", term="BT-5", field="Currency")
     if not invoice.lines:
         raise MappingError("The e-invoice has no lines", term="BG-25", field="Items")
+    text = [line for line in invoice.lines if _text_line(line)]
+    priced = [line for line in invoice.lines if not _text_line(line)]
+    if not priced:
+        raise MappingError(
+            "The e-invoice has only lines of quantity 0 and amount 0", term="BG-25", field="Items"
+        )
     bill_no = no_tags(invoice.number) if invoice.number is not None else None
     if bill_no is not None and len(bill_no) > _DATA:
         raise MappingError(
@@ -208,10 +219,17 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
             reason += f". It corrects {', '.join(corrected)} (BT-25): check that it isn't booked"
         raise MappingError(no_tags(reason), term="BT-3", field="Is Return")
     reports: list[MappingError] = []
-    lines = [
-        _line(line, row, precisions, sign, reports)
-        for row, line in enumerate(invoice.lines, start=1)
-    ]
+    # A line's row on the draft; while the intake waits, its place among the e-invoice's lines,
+    # which the intake shows.
+    places = [place for place, line in enumerate(invoice.lines, start=1) if not _text_line(line)]
+    lines: list[DraftLine] = []
+    for row, (place, line) in enumerate(zip(places, priced, strict=True), start=1):
+        try:
+            lines.append(_line(line, row, precisions, sign, reports))
+        except MappingError as error:
+            raise MappingError(
+                error.reason, term=error.term, field=error.field, row=place
+            ) from None
     lines += [
         _charge(charge, row, precisions, sign)
         for row, charge in enumerate(invoice.charges, start=len(lines) + 1)
@@ -239,7 +257,14 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
         vat_rate=main.rate if main else None,
         schedule=schedule,
         schedule_warning=schedule_warning,
+        left_out=tuple(_cut(line.item_name or "-") for line in text),
     )
+
+
+def _text_line(line: InvoiceLine) -> bool:
+    """A line of text: of quantity 0, and a net amount (BT-131) of 0 or none, which the draft
+    leaves out (REQ-003-PRS-F015)."""
+    return line.quantity == 0 and not line.net_amount
 
 
 def _corrected(invoice: Invoice) -> list[str]:
@@ -378,7 +403,7 @@ def _line(
         supplier_part_no=_cut(line.seller_item_id) if line.seller_item_id else None,
         qty=_signed(qty, sign),
         unit_code=line.unit_code,
-        rate=_rate(line, qty, row, precisions.rate, reports),
+        rate=_rate(line, qty, row, precisions, reports, negative=qty * sign < 0),
         buyer_item_id=line.buyer_item_id,
         gtin=line.standard_item_id.value if line.standard_item_id else None,
         vat_category=line.vat_category_code,
@@ -394,13 +419,31 @@ def _delivery_note(line: InvoiceLine) -> str | None:
     return as_data(note.reference) if note is not None and note.reference else None
 
 
+def _gives(amount: Decimal, net_amount: Decimal, precision: int) -> bool:
+    """Whether the amount, rounded half up to ERPNext's amounts' precision, as the supplier
+    rounds a line's net amount, is the net amount."""
+    try:
+        return amount.quantize(Decimal(1).scaleb(-precision), rounding=ROUND_HALF_UP) == net_amount
+    except InvalidOperation:
+        return False
+
+
 def _rate(
-    line: InvoiceLine, qty: Decimal, row: int, precision: int, reports: list[MappingError]
+    line: InvoiceLine,
+    qty: Decimal,
+    row: int,
+    precisions: Precisions,
+    reports: list[MappingError],
+    *,
+    negative: bool = False,
 ) -> Decimal:
-    """The net price per its base quantity, where that times the quantity gives the line's net
-    amount and the rate field keeps it; else the net amount per the quantity, rounded to the
-    field's precision and reported where it had to be. A rate ERPNext's columns can't hold is
-    refused."""
+    """The net price per its base quantity, where that times the quantity, rounded half up to
+    the amounts' precision, gives the line's net amount, and the rate field keeps it; else the
+    net amount per the quantity, rounded to the field's precision and reported where it had to
+    be. A rate ERPNext's columns can't hold is refused. Where ERPNext stores the quantity as
+    `negative`, as on a return, the price only where it gives the net amount exactly: ERPNext's
+    default rounding rounds a negative half cent toward 0, where the supplier rounds away."""
+    precision, amount_precision = precisions.rate, precisions.amount
     net_amount = line.net_amount
     base = Decimal(1) if line.base_quantity is None else line.base_quantity
     if base <= 0:
@@ -409,7 +452,13 @@ def _rate(
         )
     if line.net_price is not None:
         price = line.net_price / base
-        if net_amount is None or price * qty == net_amount:
+        exact = net_amount is not None and price * qty == net_amount
+        rounded = not negative and net_amount is not None
+        if (
+            net_amount is None
+            or exact
+            or (rounded and _gives(price * qty, net_amount, amount_precision))
+        ):
             try:
                 return _stored(price, precision, term="BT-146", field="Rate", row=row)
             except MappingError:
@@ -525,9 +574,10 @@ class CheckedTotal:
 
 def checked_totals(invoice: Invoice, company_currency: str) -> tuple[CheckedTotal, ...]:
     """The e-invoice's net total (BT-109), VAT total (BT-110) and total with VAT (BT-112), for a
-    credit note negative, as ERPNext stores a return, and its VAT total in the company's
-    currency (BT-111) where its VAT accounting currency (BT-6) is that; each where it states
-    it."""
+    credit note negative, as ERPNext stores a return, its VAT total in the company's currency
+    (BT-111) where its VAT accounting currency (BT-6) is that, each where it states it; and,
+    where it states its amount due (BT-115), its rounding amount (BT-114), 0 where it states
+    none, which ERPNext's rounding adjustment gives its outstanding amount."""
     totals = invoice.totals
     if totals is None:
         return ()
@@ -539,6 +589,8 @@ def checked_totals(invoice: Invoice, company_currency: str) -> tuple[CheckedTota
     ]
     if invoice.tax_currency_code == company_currency:
         stated.append(("BT-111", "base_total_taxes_and_charges", totals.vat_total_in_tax_currency))
+    if totals.amount_due is not None:
+        stated.append(("BT-114", "rounding_adjustment", totals.rounding_amount or Decimal(0)))
     return tuple(
         CheckedTotal(term, field, _signed(value, sign), value)
         for term, field, value in stated
@@ -551,8 +603,13 @@ def unknown_accounts(invoice: Invoice, known: set[str]) -> list[tuple[str, str |
     isn't among the `known` ones, with the payee's name (BT-59) where it isn't the seller
     (REQ-003-PRS-F019)."""
     instructions = invoice.payment_instructions
-    # An invoice the supplier collects asks for no credit transfer (REQ-003-PRS-F024).
-    if instructions is None or instructions.means_code in _COLLECTED:
+    # An invoice the supplier collects, or paid in cash, asks for no credit transfer
+    # (REQ-003-PRS-F024).
+    if (
+        instructions is None
+        or instructions.means_code in (*_COLLECTED, _CASH)
+        or not asks_payment(invoice)
+    ):
         return []
     payee = invoice.payee.name if invoice.payee else None
     if invoice.seller is not None and payee == invoice.seller.name:
@@ -565,16 +622,31 @@ def unknown_accounts(invoice: Invoice, known: set[str]) -> list[tuple[str, str |
     return unknown
 
 
+def asks_payment(invoice: Invoice) -> bool:
+    """Whether the e-invoice asks for a payment: it isn't a credit note, and its amount due
+    (BT-115), where stated, is above 0 (REQ-003-PRS-F019)."""
+    if is_credit_note(invoice.type_code):
+        return False
+    due = invoice.totals.amount_due if invoice.totals is not None else None
+    return due is None or due > 0
+
+
 def paid_already(invoice: Invoice) -> tuple[Decimal | None, str | None]:
     """What the e-invoice says was paid already (BT-113), where it is above 0, and the payment
-    means code (BT-81) where the supplier collects the amount, by direct debit or card
-    (REQ-003-PRS-F024). The difference between BT-112 and BT-115 also holds the rounding
-    amount (BT-114), so it doesn't tell what was paid."""
+    means code (BT-81) where it asks for a payment that the supplier collects, by direct debit
+    or card, or that is made in cash (REQ-003-PRS-F024). The difference between BT-112 and
+    BT-115 also holds the rounding amount (BT-114), so it doesn't tell what was paid."""
     totals = invoice.totals
     prepaid = totals.prepaid_amount if totals is not None else None
     paid = prepaid if prepaid is not None and prepaid > 0 else None
     code = invoice.payment_instructions.means_code if invoice.payment_instructions else None
-    return paid, code if code in _COLLECTED else None
+    asked = code in (*_COLLECTED, _CASH) and asks_payment(invoice)
+    return paid, code if asked else None
+
+
+def is_cash(code: str | None) -> bool:
+    """Whether the payment means code (BT-81) is cash."""
+    return code == _CASH
 
 
 @dataclass(frozen=True)
@@ -608,10 +680,11 @@ def skontos(invoice: Invoice) -> list[DatedSkonto]:
     return dated
 
 
-def skonto_for_schedule(invoice: Invoice) -> DatedSkonto | None:
-    """The discount that ends first, where each has a last day and applies to the whole amount
-    due (BT-115), and that equals the grand total (BT-112), and none is 0 %: a row of ERPNext's
-    payment schedule can hold it, as a percentage of the grand total (REQ-003-PRS-F025)."""
+def skonto_for_schedule(invoice: Invoice, *, today: date | None = None) -> DatedSkonto | None:
+    """The discount that ends first, of those whose last day isn't before `today`, where each
+    has a last day and applies to the whole amount due (BT-115), and that equals the grand total
+    (BT-112), and none is 0 %: a row of ERPNext's payment schedule can hold it, as a percentage
+    of the grand total (REQ-003-PRS-F025). None where each one's last day is past."""
     dated = skontos(invoice)
     totals = invoice.totals
     if not dated or totals is None or totals.amount_due is None:
@@ -625,4 +698,9 @@ def skonto_for_schedule(invoice: Invoice) -> DatedSkonto | None:
     # ERPNext keeps no discount date on a row without a discount.
     if any(skonto.percent <= 0 for skonto in dated):
         return None
-    return min(dated, key=lambda skonto: skonto.last_day or date.max)
+    current = [
+        skonto
+        for skonto in dated
+        if today is None or (skonto.last_day is not None and skonto.last_day >= today)
+    ]
+    return min(current, key=lambda skonto: skonto.last_day or date.max, default=None)
