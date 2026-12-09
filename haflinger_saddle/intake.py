@@ -461,10 +461,12 @@ def _draft_step(doc: Document) -> str:
     reason = doc.draft_reason
     if not reason:
         return _("Click Create draft.")
-    if reason.startswith(_text(_unit_reason(""))) and any(not row.uom for row in doc.units):
-        return _(
-            "Pick the unit of measure for each code under Units, save, then click Create draft."
-        )
+    if reason.startswith(_text(_unit_reason(""))):
+        if any(not row.uom for row in doc.units):
+            return _(
+                "Pick the unit of measure for each code under Units, save, then click Create draft."
+            )
+        return _("The units are picked: click Create draft.")
     if reason == _text(_("draft deleted")):
         return _(
             "Click Create draft for a new draft; to reject the invoice, close the intake with the "
@@ -948,8 +950,13 @@ def tax_id_offer(doc: Document) -> str | None:
     identifier (BT-31), else its tax number (BT-32) (REQ-003-PRS-F011)."""
     if not doc.supplier or frappe.db.get_value("Supplier", doc.supplier, "tax_id"):
         return None
-    seller = _seller(doc)
-    return seller.get("vat_id") or seller.get("tax_registration_id") or None
+    return _tax_id(_seller(doc))
+
+
+def _tax_id(seller: dict[str, Any]) -> str | None:
+    """The seller's VAT identifier (BT-31), without white space and in capital letters
+    (REQ-001-PRS-F010), else its tax number (BT-32), as stated."""
+    return compact(seller.get("vat_id")) or seller.get("tax_registration_id") or None
 
 
 @frappe.whitelist(methods=["POST"])
@@ -995,7 +1002,7 @@ def create_supplier(intake: str) -> str:
     else:
         missing.append(_("no country"))
     name = purchase_invoice.as_data(seller["name"])
-    tax_id = seller.get("vat_id") or seller.get("tax_registration_id")
+    tax_id = _tax_id(seller)
     supplier = frappe.get_doc(
         {
             "doctype": "Supplier",
@@ -1443,7 +1450,7 @@ def create_draft(intake: str) -> None:
     _save(doc)
 
 
-# More rates rounded than this are said in one line.
+# More rates rounded than this are said in one line; more lines left out are named so far.
 _ROUNDED_LISTED = 5
 
 
@@ -1476,7 +1483,8 @@ def make_draft(
         return
     invoice_doc, notes = made
     notes += _taxes_erpnext_changed(invoice_doc, taxes, doc.read_values or "{}")
-    notes = taxes.notes + notes + _without_items(invoice_doc)
+    notes = taxes.notes + notes + _without_items(invoice_doc) + _unconverted(invoice_doc)
+    notes += left_out_notes(draft.left_out)
     if draft.schedule_warning:
         notes.append(draft.schedule_warning)
     _keep_e_invoices(doc, invoice_doc, kept_files)
@@ -1506,6 +1514,38 @@ def _without_items(invoice: Document) -> list[str]:
     return [note.format(numbers, accounts)]
 
 
+def left_out_notes(names: tuple[str, ...]) -> list[str]:
+    """The note naming the lines of text left out of the draft, the first `_ROUNDED_LISTED` by
+    their item names and the number of further ones (REQ-003-PRS-F015)."""
+    if not names:
+        return []
+    named = "; ".join(names[:_ROUNDED_LISTED])
+    if len(names) > _ROUNDED_LISTED:
+        named += "; " + _("{0} further").format(len(names) - _ROUNDED_LISTED)
+    return [_("left out of the draft, as their quantity and amount are 0: {0}").format(named)]
+
+
+def _unconverted(invoice: Document) -> list[str]:
+    """A note per line whose item has neither its unit as stock unit nor a conversion for it,
+    which ERPNext then counts as one of the stock unit, for the reviewer to check its quantity
+    (REQ-003-PRS-F015)."""
+    notes = []
+    units: dict[str, set[str]] = {}
+    for row in invoice.items:
+        if not row.item_code or row.uom == row.stock_uom or flt(row.conversion_factor) != 1:
+            continue
+        if row.item_code not in units:
+            units[row.item_code] = _item_units(row.item_code)
+        if row.uom in units[row.item_code]:
+            continue
+        note = _(
+            "line {0}: its item {1} has no conversion from {2} to its stock unit {3}, so ERPNext "
+            "counts 1 {2} as 1 {3}: check the quantity, or add the conversion to the item"
+        )
+        notes.append(note.format(row.idx, row.item_code, row.uom, row.stock_uom))
+    return notes
+
+
 def _taxes_erpnext_changed(invoice: Document, taxes: _Taxes, read_values: str) -> list[str]:
     """Where ERPNext set an item's own item tax template, or its rates, over the one the app
     chose, a note per line; where it added tax rows for the templates' accounts and the VAT then
@@ -1526,7 +1566,7 @@ def _taxes_erpnext_changed(invoice: Document, taxes: _Taxes, read_values: str) -
             )
             notes.append(note.format(number, row.item_tax_template or "-", chosen or "-"))
     added = any(row.get("set_by_item_tax_template") for row in invoice.taxes)
-    if added and _total_differences(invoice, read_values):
+    if added and _total_differences(invoice, read_values, terms=_VAT_TERMS):
         note = _(
             "ERPNext added tax rows for the item tax templates' accounts ({0}, {1}): check the VAT"
         )
@@ -1866,23 +1906,27 @@ def _template(
     doctype: str, company: str, category: str, rate: Decimal | None, notes: list[str]
 ) -> str | None:
     """The company's one enabled template of the doctype linked to the category; within `S`,
-    an item tax template, or one of several purchase templates, holding the rate. Else None,
-    with a note."""
+    an item tax template, or one of several purchase templates, holding the rate. Of several
+    purchase templates, the company's default among those holding the rate, or, where none
+    holds it, among those that hold no rate other than 0. Else None, with a note."""
     linked = codes.templates_for(doctype, category)
-    names = (
-        frappe.get_all(
-            doctype,
-            filters={"name": ["in", linked], "company": company, "disabled": 0},
-            pluck="name",
-        )
-        if linked
-        else []
-    )
+    filters = {"name": ["in", linked], "company": company, "disabled": 0}
+    default: set[str] = set()
+    if doctype == PURCHASE_TAXES and linked:
+        default = set(frappe.get_all(doctype, filters={**filters, "is_default": 1}, pluck="name"))
+    names = frappe.get_all(doctype, filters=filters, pluck="name") if linked else []
     holding = names
     if category == "S" and (doctype == ITEM_TAX or len(names) > 1):
         holding = [name for name in names if rate in _rates(doctype, name)]
     if len(holding) == 1:
         return holding[0]
+    # Where none holds the rate, as in ERPNext's German setup, only one at 0 %, as its rates are
+    # the item tax templates'.
+    zero = {Decimal(0)}
+    candidates = holding or [name for name in names if not _rates(doctype, name) - zero]
+    defaults = [name for name in candidates if name in default]
+    if len(defaults) == 1:
+        return defaults[0]
     shown_rate = "-" if rate is None else rate
     if not names:
         note = _("{0}: none is linked to the VAT category {1} at {2} %, so the field is empty")
@@ -2078,7 +2122,8 @@ def draft_onload(invoice: Document, method: str | None = None) -> None:
     name, read_values = found
     invoice.set_onload("haflinger_intake", name)
     notes = read_notes(read_values, invoice.supplier, invoice)
-    invoice.set_onload("haflinger_notes", _findings_note(name) + notes.warnings)
+    made = _made_notes(name, invoice.name) if invoice.docstatus == 0 else []
+    invoice.set_onload("haflinger_notes", _findings_note(name) + made + notes.warnings)
     invoice.set_onload("haflinger_unknown_accounts", offered(notes.unknown_accounts))
     invoice.set_onload("haflinger_skonto", notes.skonto)
     if invoice.docstatus != 0:
@@ -2088,6 +2133,28 @@ def draft_onload(invoice: Document, method: str | None = None) -> None:
     except Exception as error:  # noqa: BLE001 - the form opens and saves whatever the check meets
         differences = [_("The totals couldn't be checked: {0}").format(_reason(error))]
     invoice.set_onload("haflinger_totals", differences)
+
+
+def _made_notes(intake: str, invoice: str) -> list[str]:
+    """The intake's warnings, and the notes of its draft as it was made, as text, which the
+    form escapes, for the draft alone, not an amendment, which the reviewer made after them
+    (REQ-003-PRS-F015)."""
+    stored = frappe.db.get_value(
+        DOCTYPE, intake, ["purchase_invoice", "warnings", "draft_warnings"], as_dict=True
+    )
+    if not stored or stored.purchase_invoice != invoice:
+        return []
+    texts = (stored.warnings, stored.draft_warnings)
+    lines = "\n".join(text for text in texts if text).splitlines()
+    note = _("When the draft was made: {0}")
+    return [note.format(_unmarked(line)) for line in lines if line.strip()]
+
+
+def _unmarked(text: str) -> str:
+    """Text the intake's fields hold, with `_MARKUP`'s escapes undone, and nothing else."""
+    for character, escaped in _MARKUP.items():
+        text = text.replace(str(escaped), chr(character))
+    return text
 
 
 def offered(accounts: list[str]) -> list[str]:
@@ -2119,6 +2186,7 @@ def read_notes(read_values: str, supplier: str | None, draft: Document | None = 
     try:
         read = json.loads(read_values)
         needed = (
+            "type_code",
             "currency_code",
             "issue_date",
             "seller",
@@ -2170,9 +2238,9 @@ def _skonto_lines(model: Any) -> list[str]:
 def _skonto_warning(model: Any, draft: Document) -> list[str]:
     """Until the draft is submitted, while it isn't marked as paid and has a payment schedule
     that holds no Skonto the e-invoice grants on the whole amount, the warning naming the
-    percentage and last day of the one ending first, and where no row is due by then, to move a
-    row's due date there (REQ-003-PRS-F025). The app sets no discount itself."""
-    skonto = purchase_invoice.skonto_for_schedule(model)
+    percentage and last day of the one ending first that isn't past, and where no row is due by
+    then, to move a row's due date there (REQ-003-PRS-F025). The app sets no discount itself."""
+    skonto = purchase_invoice.skonto_for_schedule(model, today=_today())
     rows = draft.get("payment_schedule") or []
     if skonto is None or skonto.last_day is None or draft.docstatus != 0 or draft.is_paid:
         return []
@@ -2188,6 +2256,10 @@ def _skonto_warning(model: Any, draft: Document) -> list[str]:
             "{0} % Skonto until {1} (BT-20): move a schedule row's due date there, then enter it"
         )
     return [note.format(percent, last_day)]
+
+
+def _today() -> date:
+    return getdate()
 
 
 def _holds(row: Any, percent: Decimal, last_day: date) -> bool:
@@ -2260,7 +2332,13 @@ def payment_notes(model: Any, supplier: str | None) -> tuple[list[str], list[str
     if paid is not None:
         note = _("{0} was paid already (BT-113): ERPNext shows the grand total as outstanding")
         notes.append(note.format(fmt_money(paid, currency=model.currency_code)))
-    if means:
+    if means and purchase_invoice.is_cash(means):
+        note = _(
+            "Its payment means is {0} (BT-81): check whether it was paid already; don't pay it by "
+            "transfer"
+        )
+        notes.append(note.format(codes.named(codes.PAYMENT_MEANS, means)))
+    elif means:
         note = _(
             "The supplier collects it by its payment means {0} (BT-81); don't pay it by transfer"
         )
@@ -2287,7 +2365,15 @@ def _intake_of(invoice: Document) -> tuple[str, str] | None:
     return None
 
 
-def _total_differences(invoice: Document, read_values: str) -> list[str]:
+# The totals whose difference is one of VAT (REQ-003-PRS-F020).
+_VAT_TERMS = ("BT-110", "BT-111", "BT-112")
+
+
+def _total_differences(
+    invoice: Document, read_values: str, *, terms: tuple[str, ...] | None = None
+) -> list[str]:
+    """Each total of the draft that differs from the e-invoice's, with both values, of the
+    `terms` where given (REQ-003-PRS-F021)."""
     read = json.loads(read_values)
     # Only what the check needs, rather than the whole e-invoice, on each load and save.
     needed = {key: read[key] for key in ("type_code", "tax_currency_code", "totals") if key in read}
@@ -2296,6 +2382,8 @@ def _total_differences(invoice: Document, read_values: str) -> list[str]:
     meta = frappe.get_meta(PURCHASE_INVOICE)
     differences = []
     for total in purchase_invoice.checked_totals(model, company_currency):
+        if terms is not None and total.term not in terms:
+            continue
         df = meta.get_field(total.field)
         computed = from_stored(
             invoice.get(total.field) or 0,
