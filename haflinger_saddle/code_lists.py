@@ -42,6 +42,8 @@ SHA256 = "679f7bd6b4656b0dc5da2566b79449e0269e7e4fd01394136d0fbd5c11f5d796"
 MAX_BYTES = 10 * 1024 * 1024
 # Seconds for the whole download, not only for each read of it.
 TIMEOUT = 60
+# The seconds a connection to each of the Commission's addresses may take (REQ-001-PRS-F008).
+CONNECT_TIMEOUT = 10
 # The most bytes taken in one read.
 CHUNK = 65536
 # The paths of files uploaded to the site; a link to elsewhere isn't read.
@@ -79,7 +81,10 @@ def fetch() -> bytes:
     try:
         # The file as sent, not decoded on the way: its SHA-256 is that of the file.
         with requests.get(
-            URL, timeout=TIMEOUT, stream=True, headers={"Accept-Encoding": "identity"}
+            URL,
+            timeout=(CONNECT_TIMEOUT, TIMEOUT),
+            stream=True,
+            headers={"Accept-Encoding": "identity"},
         ) as response:
             response.raise_for_status()
             # Each read returns what has come, so that the time is checked after every read

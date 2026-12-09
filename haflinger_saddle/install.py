@@ -138,7 +138,8 @@ def protect_attachments() -> None:
 
 
 def index_file_hashes() -> None:
-    """An index on the hash of the site's Files, which the app looks up at each change of a File
+    """An index on the hash of the site's Files, by which Frappe looks for a File's bytes each
+    time the app stores or deletes a file, and the app for the Files of a hash a File takes
     (`haflinger_saddle.intake.refuse_file_moving`); added again after each migrate, which may
     drop an index the File's DocType doesn't name."""
     frappe.db.add_index("File", ["content_hash"])
@@ -150,6 +151,15 @@ def after_install() -> None:
     create_custom_fields(custom_fields())
     _default_profile()
     code_lists.after_install()
+
+
+def before_uninstall() -> None:
+    """The app's scheduled tasks, which Frappe's uninstall leaves, to fail at each run
+    (REQ-001-PRS-NF003)."""
+    filters = {"method": ["like", "haflinger_saddle.%"]}
+    for name in frappe.get_all("Scheduled Job Type", filters=filters, pluck="name"):
+        # As Frappe deletes one, with its logs.
+        frappe.delete_doc("Scheduled Job Type", name, ignore_permissions=True)
 
 
 def after_migrate() -> None:

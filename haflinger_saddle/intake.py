@@ -128,6 +128,8 @@ _MANGLED = re.compile(r"[<>/\\]")
 _PDF = ".pdf"
 # What Frappe refuses in a record's name.
 _UNNAMEABLE = re.compile(r"[<>]")
+# The hash Frappe gives a File: the MD5 of its bytes, which no file the app holds has.
+_FRAPPES_HASH = re.compile(r"[0-9a-f]{32}")
 # An address's title, which its name holds with its type, and a number where the name is taken.
 _ADDRESS_TITLE = 120
 # The extensions of received, held and kept files that Frappe's own links send as downloads or
@@ -265,13 +267,20 @@ def receive(communication: str, intake: str | None = None) -> None:
     where no one has touched it yet, else on one of its own, whose reading is then queued. An
     e-mail Frappe added to an earlier intake is shown on its own; the earlier intake stays as it
     was (REQ-003-PRS-F004). An error the job doesn't expect gives the e-mail's intake Failed,
-    "reading stopped", logged, rather than one left Received or none."""
+    "reading stopped", logged, rather than one left Received or none; a deadlock, and a wait for
+    a lock, is left to Frappe, which runs the job again."""
     email = frappe.get_doc("Communication", communication)
     frappe.db.savepoint("haflinger_intake_receive")
     try:
         name = _take(email, intake)
-    except Exception:  # noqa: BLE001 - no e-mail is left without an intake (REQ-003-URS-F002)
+    except Exception as error:
+        # No e-mail is left without an intake (REQ-003-URS-F002), but for a deadlock, or a wait
+        # for a lock, which Frappe retries the job for.
         _roll_back("haflinger_intake_receive")
+        if isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError)) or (
+            frappe.db.is_deadlocked(error) or frappe.db.is_timedout(error)
+        ):
+            raise
         frappe.log_error(title=_("Receiving the e-mail {0} stopped").format(communication))
         doc = _intake_for(email, intake)
         doc.status, doc.reason = "Failed", READING_STOPPED
@@ -1101,8 +1110,12 @@ def refuse_file_moving(file: Document, method: str | None = None) -> None:
     REQ-001-PRS-F006); refused before Frappe's own `validate` moves a file made public on disk.
     The app moves a file to an intake split off in the database alone."""
     before = None if file.is_new() else file.get_doc_before_save()
-    # Frappe moves every File of one hash with the one made public: none takes a held one's.
-    if file.content_hash and (before is None or before.content_hash != file.content_hash):
+    # Frappe moves every File of one hash with the one made public: none takes a held one's. A
+    # held one's hash is never Frappe's MD5 of its bytes, so the Files of such a hash, of which
+    # a site may have thousands, as of a logo in every e-mail's signature, aren't looked up;
+    # those of any other are, as the database finds them, whatever the letter case.
+    changed = before is None or before.content_hash != file.content_hash
+    if file.content_hash and changed and not _FRAPPES_HASH.fullmatch(file.content_hash):
         holders = frappe.get_all(
             "File",
             filters={"content_hash": file.content_hash, "name": ["!=", file.name or ""]},
@@ -2294,8 +2307,7 @@ def refuse_deletion(doc: Document) -> None:
                 escape_html(doc.purchase_invoice)
             )
         )
-    # An intake closed before the mark was recorded counts while it is closed.
-    if doc.closed_with_e_invoice or (doc.status == "Closed" and doc.read_values):
+    if doc.closed_with_e_invoice:
         frappe.throw(
             _("A closed intake that holds an e-invoice stays on record, as a rejected invoice.")
         )
