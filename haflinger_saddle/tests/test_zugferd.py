@@ -226,7 +226,7 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
     def test_without_ghostscript(self):
         with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", "haflinger-saddle-no-such-program"):
             self.assert_without_zugferd_pdf(
-                self.sales_invoice(), "Ghostscript", "installed", pop_up=False
+                self.sales_invoice(), "Ghostscript", "installed", "administrator", pop_up=False
             )
 
     def test_without_chromium(self):
