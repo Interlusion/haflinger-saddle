@@ -29,6 +29,7 @@ from xml.sax.saxutils import escape
 import frappe
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import PurchaseInvoice
 from erpnext.stock.get_item_details import get_item_tax_map
+from frappe.client import set_value
 from frappe.desk.form.save import savedocs
 from frappe.email.receive import InboundMail
 from frappe.locale import get_number_format
@@ -1750,6 +1751,21 @@ class TestIntakePermissions(RecognitionTestCase):
         with self.assertRaises(frappe.PermissionError):
             frappe.get_doc(DOCTYPE, theirs.name).check_permission("read")
 
+    def test_no_user_takes_over_another_companys_intake(self):
+        ours, theirs, _ = self.intakes()
+        self.assertEqual(theirs.status, "Waiting")
+        frappe.set_user(BUYER)
+        # Their own company, or none, which every user who makes purchase invoices sees.
+        for company in (COMPANY, ""):
+            with self.subTest(company=company), self.assertRaises(frappe.PermissionError):
+                set_value(DOCTYPE, theirs.name, "company", company)
+        # Nor the other way round.
+        with self.assertRaises(frappe.PermissionError):
+            set_value(DOCTYPE, ours.name, "company", SECOND_COMPANY)
+        frappe.set_user("Administrator")
+        self.assertEqual(frappe.db.get_value(DOCTYPE, theirs.name, "company"), SECOND_COMPANY)
+        self.assertEqual(frappe.db.get_value(DOCTYPE, ours.name, "company"), COMPANY)
+
     def test_the_intake_offers_only_what_its_user_may_do(self):
         seller = self.unique("Example Werkstatt")
         self.supplier(seller)
@@ -2584,6 +2600,24 @@ class TestDraft(DraftTestCase):
         # Not a known invoice number of the draft deleted.
         self.assertEqual(doc.reason, "draft deleted")
         self.draft(self.create_draft(doc))
+
+    def test_intakes_and_their_drafts_keep_their_names(self):
+        doc = self.intake_of(number=self.unique("R"))
+        draft = self.draft(doc)
+        # As Frappe's API lets a user who may change them force it.
+        new = "PROBE-RENAMED"
+        renames = (
+            lambda: frappe.get_doc(PURCHASE_INVOICE, draft.name).rename(new, force=True),
+            lambda: frappe.rename_doc(PURCHASE_INVOICE, draft.name, new, force=True),
+            lambda: frappe.get_doc(DOCTYPE, doc.name).rename(new, force=True),
+        )
+        for number, rename in enumerate(renames):
+            with self.subTest(number), self.assertRaises(frappe.ValidationError):
+                rename()
+        with self.assertRaises(frappe.ValidationError):
+            frappe.get_doc(DOCTYPE, doc.name).discard()
+        self.assertTrue(frappe.db.exists(PURCHASE_INVOICE, draft.name))
+        self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "docstatus"), 0)
 
     def test_an_intake_with_its_purchase_invoice_can_not_be_deleted(self):
         doc = self.intake_of(number=self.unique("R"))
