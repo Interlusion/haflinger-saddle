@@ -264,6 +264,20 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
         self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 0)
         self.assertEqual(self.kept_files(invoice), [])
 
+    def test_a_draft_the_setting_refuses_says_so_where_the_caller_goes_on(self):
+        frappe.db.set_single_value("Haflinger Saddle Settings", REFUSE, 1)
+        invoice = self.sales_invoice()
+        missing = patch("haflinger_saddle.zugferd.GHOSTSCRIPT", "haflinger-saddle-no-such-program")
+        # Refused before the submit writes anything; the caller commits what is there.
+        with missing, self.assertRaises(frappe.ValidationError):
+            invoice.submit()
+        frappe.db.after_commit.run()
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 0)
+        attempt = submit.last_attempt(invoice.name)
+        self.assertIsNotNone(attempt)
+        self.assertTrue(attempt["refused"])
+        self.assertIn("isn't submitted", attempt["message"])
+
     def test_the_setting_keeps_the_xml_where_the_caller_goes_on(self):
         frappe.db.set_single_value("Haflinger Saddle Settings", REFUSE, 1)
         failing = self.ghostscript('echo "Error: /undefined in --showpage--" >&2\nexit 1\n')
@@ -276,6 +290,14 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
         name, content = self.kept_file(invoice)
         self.assertEqual(name, f"{invoice.name}.xml")
         self.assertTrue(content.startswith(b"<?xml"))
+        # Committed as the caller goes on: submitted, and the invoice says so.
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 1)
+        frappe.db.after_commit.run()
+        attempt = submit.last_attempt(invoice.name)
+        self.assertIsNotNone(attempt)
+        self.assertFalse(attempt["refused"])
+        self.assertIn("submitted with the XML", attempt["message"])
+        self.assertIn("/undefined", attempt["message"])
 
     def test_the_settings_show_the_programs_of_the_zugferd_pdf(self):
         settings = frappe.get_single("Haflinger Saddle Settings")

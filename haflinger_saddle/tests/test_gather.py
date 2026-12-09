@@ -418,6 +418,26 @@ class TestGather(GatherTestCase):
             {("S", "19.00"), ("E", "0.00")},
         )
 
+    def test_an_item_tax_template_the_invoice_doesnt_apply(self):
+        # An intra-community supply under a template without rows: ERPNext charges no 19 %, and
+        # the lines take the template's category, not their item tax template's.
+        invoice = self.sales_invoice(taxes_and_charges=EU_GOODS, taxes=[])
+        self.assertEqual(invoice.total_taxes_and_charges, 0)
+        records = self.gather(invoice)
+        self.assertEqual([codes["vat_category"] for codes in records["line_codes"]], ["K", "K"])
+        mapped = self.assert_written(invoice)["EN 16931"]
+        (group,) = mapped.vat_breakdown
+        self.assertEqual((group.category_code, group.exemption_reason_code), ("K", "VATEX-EU-IC"))
+        # On the domestic invoice, whose rows hold its accounts, the item tax template's; and on
+        # one without a taxes and charges template, which has nothing else to go by.
+        for invoice in (
+            self.sales_invoice(),
+            self.sales_invoice(taxes_and_charges=None, taxes=[]),
+        ):
+            records = self.gather(invoice)
+            categories = [codes["vat_category"] for codes in records["line_codes"]]
+            self.assertEqual(categories, ["S", "S"])
+
     def set_for_the_test(self, doctype, field, value):
         """Set a setting for the test: it is cached, which outlasts the rollback that ends it."""
         before = frappe.db.get_single_value(doctype, field)

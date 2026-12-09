@@ -13,11 +13,17 @@ from unittest.mock import patch
 import frappe
 from erpnext.controllers.sales_and_purchase_return import make_return_doc
 from frappe.model.document import Document
+from frappe.utils import getdate
 from haflinger import Finding, Identifier, Invoice, Party, write_cii
 from haflinger.pdf import extract_xml
 
 from haflinger_saddle import codes, kept, submit
-from haflinger_saddle.invoice_fields import DEFAULT_MODE_OF_PAYMENT, PROFILE, SETTINGS
+from haflinger_saddle.invoice_fields import (
+    DEFAULT_MODE_OF_PAYMENT,
+    DELIVERY_DATE_FOLLOWED,
+    PROFILE,
+    SETTINGS,
+)
 from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE
 from haflinger_saddle.tests.test_code_lists import remove_files_written_since
 from haflinger_saddle.tests.test_codes import DOMESTIC, EU_GOODS, EXPORT, ITEM_TAX, SALES, make_list
@@ -157,8 +163,10 @@ class SubmitTestCase(GatherTestCase):
         frappe.db.savepoint("submit")
         with self.assertRaises(frappe.ValidationError) as refused:
             invoice.submit()
-        # What Frappe does with the transaction of a request or job that fails.
+        # What Frappe does with the transaction of a request or job that fails, with what it
+        # would have done once it is committed.
         frappe.db.rollback(save_point="submit")
+        frappe.db.after_commit.reset()
         message = str(refused.exception)
         # The app's refusal, not one of ERPNext's own validations.
         self.assertIn("e-invoice", message)
@@ -418,6 +426,36 @@ class TestSubmit(SubmitTestCase):
         self.assertEqual((stored[PROFILE], stored[BUYER_REFERENCE]), ("XRechnung", LEITWEG_ID))
         self.assertIn(LEITWEG_ID.encode(), self.kept_e_invoice(invoice))
 
+    def test_an_invoice_submitted_without_validation_gets_its_delivery_date(self):
+        invoice = self.sales_invoice()
+        # As an insert without validation leaves it (REQ-002-PRS-F008).
+        frappe.db.set_value(
+            "Sales Invoice",
+            invoice.name,
+            {DELIVERY_DATE: None, DELIVERY_DATE_FOLLOWED: None},
+        )
+        invoice.reload()
+        invoice.flags.ignore_validate = True
+        invoice.submit()
+        stored = frappe.db.get_value("Sales Invoice", invoice.name, DELIVERY_DATE)
+        # Not `getdate(None)`, which is today.
+        self.assertIsNotNone(stored)
+        self.assertEqual(getdate(stored), getdate(invoice.posting_date))
+
+    def test_a_refusal_once_written_says_the_invoice_is_submitted(self):
+        # Submitted without validation, the e-invoice is made once the submit is written.
+        invoice = self.sales_invoice(customer_address=self.without_post_code())
+        invoice.flags.ignore_validate = True
+        with self.assertRaises(frappe.ValidationError):
+            invoice.submit()
+        # The caller, as Auto Repeat, commits what is there.
+        frappe.db.after_commit.run()
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 1)
+        attempt = submit.last_attempt(invoice.name)
+        self.assertIsNotNone(attempt)
+        self.assertIn("submitted without an e-invoice", attempt["message"])
+        self.assertIn("BR-DE-9", attempt["message"])
+
     def test_a_submit_without_validation_replaces_the_last_attempts_messages(self):
         missing = self.without_post_code()
         invoice = self.sales_invoice(customer_address=missing)
@@ -503,6 +541,42 @@ class TestSubmit(SubmitTestCase):
         )
         label = frappe.get_meta("Sales Invoice Item").get_label("uom")
         self.assert_refused(invoice, "BT-130", label, "row 2", "Box")
+
+    def test_a_refusal_says_what_to_do(self):
+        message = self.assert_refused(
+            self.sales_invoice(customer_address=self.without_post_code()), "BR-DE-9"
+        )
+        self.assertIn("submit it again", message)
+        self.assertIn("None", message)
+        # A unit without a code: where to link one.
+        invoice = self.sales_invoice(
+            items=[{"item_code": self.services, "qty": 1, "rate": 50, "uom": "Box"}]
+        )
+        self.assert_refused(invoice, "Box", "Applies To", "Common Code")
+
+    def test_a_user_who_may_not_submit_gets_no_e_invoice(self):
+        user = "example-no-submit@example.com"
+        if not frappe.db.exists("User", user):
+            frappe.get_doc(
+                {
+                    "doctype": "User",
+                    "email": user,
+                    "first_name": "Example",
+                    "send_welcome_email": 0,
+                    "roles": [{"role": "Sales User"}],
+                }
+            ).insert(ignore_permissions=True)
+        invoice = self.sales_invoice()
+        self.addCleanup(frappe.set_user, "Administrator")
+        frappe.set_user(user)
+        with (
+            patch.object(submit, "_attempt") as attempt,
+            self.assertRaises(frappe.PermissionError),
+        ):
+            invoice.submit()
+        frappe.set_user("Administrator")
+        attempt.assert_not_called()
+        self.assertEqual(self.kept_files(invoice), [])
 
 
 class TestRefusedCases(SubmitTestCase):
