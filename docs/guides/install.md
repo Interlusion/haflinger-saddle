@@ -77,6 +77,10 @@ German law owes an e-invoice to a business in Germany, not to a buyer abroad. Gi
 
 ERPNext's German setup keeps its purchase taxes templates at 0 % and names seven accounts in each item tax template, all at its rate, such as `19% - EX`. With "Automatically add Taxes and Charges from Item Tax Template" on in the Accounts Settings, as it is unless set, ERPNext adds a tax row for each of them to an invoice, and charges 133 % on a line at 19 %: in the form, and in the drafts the app makes, which then say so (REQ-003-PRS-F020). With that setup, switch the setting off. A setup with a purchase taxes template per rate, whose item tax templates name only the account of another rate, needs it on.
 
+The German setup has several purchase taxes templates for one VAT category, such as for domestic supplies and for other services; linked to the category, the draft takes the company's default one (REQ-003-PRS-F020). Tick "Default" on the one to take, or link only one.
+
+Leave System Settings' Rounding Method at its default, "Banker's Rounding (legacy)", or set "Commercial Rounding". With "Banker's Rounding", ERPNext rounds a line's amount that ends in half a cent to the even cent, where the supplier rounds it up: such a line, as 1.75 hours at 85.50, is then a cent off the e-invoice, and the draft shows the totals that differ (REQ-003-PRS-F021).
+
 ## Skonto
 
 A draft shows the e-invoice's Skonto, and warns until the payment schedule holds it (REQ-003-PRS-F025). Paying with the discount is ERPNext's:
