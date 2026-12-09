@@ -68,7 +68,7 @@ _INTRA_COMMUNITY = "K"
 # Not subject to VAT, which the e-invoice can't state (REQ-002-PRS-F011).
 _NOT_SUBJECT_TO_VAT = "O"
 # The payment means codes of a credit transfer, which state the account to pay into (BG-17).
-_CREDIT_TRANSFERS = frozenset({"30", "58"})
+_CREDIT_TRANSFERS = frozenset({"30", "42", "58"})
 # What ERPNext's item tax rates hold for a tax account that doesn't apply to the line.
 _NOT_APPLICABLE = "N/A"
 # The one kind of tax row the mapping states, and the one kind of discount Skonto states.
@@ -98,7 +98,6 @@ _LABELS = {
     "to_date": "To Date",
     "net_total": "Net Total",
     "total_taxes_and_charges": "Total Taxes and Charges",
-    "base_total_taxes_and_charges": "Total Taxes and Charges (Company Currency)",
     "grand_total": "Grand Total",
     "rounding_adjustment": "Rounding Adjustment",
     "is_pos": "Include Payment (POS)",
@@ -128,6 +127,7 @@ _TAX_LABELS = {
     "rate": "Tax Rate",
     "charge_type": "Type",
     "included_in_print_rate": "Is this Tax included in Basic Rate?",
+    "base_tax_amount_after_discount_amount": "Tax Amount After Discount Amount (Company Currency)",
 }
 # The labels of the fields of the invoice's payment schedule and POS payments.
 _SCHEDULE_LABELS = {
@@ -161,7 +161,6 @@ NUMBER_FIELDS = {
     "invoice": (
         "net_total",
         "total_taxes_and_charges",
-        "base_total_taxes_and_charges",
         "grand_total",
         "rounding_adjustment",
         "paid_amount",
@@ -171,7 +170,7 @@ NUMBER_FIELDS = {
         "discount_amount",
     ),
     "items": ("qty", "rate", "amount", "net_amount"),
-    "taxes": ("rate",),
+    "taxes": ("rate", "base_tax_amount_after_discount_amount"),
     "payment_schedule": ("discount",),
     "payments": ("amount",),
     "advances": ("allocated_amount",),
@@ -182,7 +181,6 @@ _AMOUNTS = {
     "invoice": {
         "net_total",
         "total_taxes_and_charges",
-        "base_total_taxes_and_charges",
         "grand_total",
         "rounding_adjustment",
         "paid_amount",
@@ -191,6 +189,7 @@ _AMOUNTS = {
         "discount_amount",
     },
     "items": {"amount", "net_amount"},
+    "taxes": {"base_tax_amount_after_discount_amount"},
     "payments": {"amount"},
     "advances": {"allocated_amount"},
 }
@@ -253,6 +252,9 @@ class Records(TypedDict):
     # names it, and line by line where Accounts Settings' "Round Tax Amount Row-wise" is on.
     rounding: str
     round_row_wise: bool
+    # The earliest and latest posting date of the delivery notes the lines come from, where they
+    # differ (REQ-002-PRS-F008).
+    delivery_period: tuple[date, date] | None
 
 
 def _text(
@@ -636,11 +638,40 @@ def _delivery(records: Records) -> Delivery | None:
     return delivery if delivery != Delivery() else None
 
 
-def _invoicing_period(invoice: Mapping[str, object]) -> Period | None:
-    """BG-14, where "From Date" and "To Date" are both set."""
+def _invoicing_period(records: Records) -> Period | None:
+    """BG-14: "From Date" and "To Date" where both are set, else the period of the delivery notes
+    the lines come from, where they are of several days."""
+    invoice = records["invoice"]
     start = _date(invoice, "from_date", term="BT-73")
     end = _date(invoice, "to_date", term="BT-74")
-    return Period(start=start, end=end) if start is not None and end is not None else None
+    if start is not None and end is not None:
+        return Period(start=start, end=end)
+    if (notes := records["delivery_period"]) is not None:
+        return Period(start=notes[0], end=notes[1])
+    return None
+
+
+def _booked_taxes(records: Records, is_return: bool) -> Decimal:
+    """BT-111: the invoice's tax rows in the company's currency, as ERPNext books them; without
+    rows, zero at the field's places."""
+    places = records["precisions"]["taxes"]["base_tax_amount_after_discount_amount"]
+    return _signed(
+        sum(
+            (
+                _number(
+                    tax,
+                    "base_tax_amount_after_discount_amount",
+                    records["precisions"],
+                    "taxes",
+                    term="BT-111",
+                    row=number,
+                )
+                for number, tax in enumerate(_rows(records["invoice"], "taxes", _TAXES), 1)
+            ),
+            Decimal(0).scaleb(-places),
+        ),
+        is_return,
+    )
 
 
 def _preceding_invoices(records: Records, is_return: bool) -> tuple[PrecedingInvoice, ...]:
@@ -939,7 +970,7 @@ def _vat_breakdown(
         for key, group in groups.items()
     }
     precision = records["precisions"]["invoice"]["total_taxes_and_charges"]
-    # The invoice's own text, which its print shows, for a group with an exemption reason code.
+    # The invoice's own text, which its print shows, for a group `_takes_own_reason` names.
     own_reason = _own_exemption_reason(records["invoice"])
 
     def rounded(amount: Decimal, rate: Decimal | None) -> Decimal:
@@ -1006,11 +1037,17 @@ def _own_exemption_reason(invoice: Mapping[str, object]) -> str | None:
     return text.strip() if text is not None else None
 
 
+# The VAT categories whose VAT breakdown states an exemption reason, as EN 16931's rules ask;
+# the others forbid one (BR-S-10, BR-Z-10, BR-AF-10, BR-AG-10).
+_EXEMPTION_CATEGORIES = frozenset({"E", "AE", "K", "G", "O"})
+
+
 def _takes_own_reason(group: list[_Line]) -> bool:
-    """Whether a VAT group states the invoice's own exemption text: its exemption reason code
-    comes from the invoice's taxes and charges template, whose text that field takes."""
+    """Whether a VAT group states the invoice's own exemption text: its category states an
+    exemption reason, and its lines take their category from the invoice's taxes and charges
+    template, whose text that field takes, with or without an exemption reason code."""
     return all(
-        line["codes"]["exemption_reason_code"] is not None
+        line["codes"]["vat_category"] in _EXEMPTION_CATEGORIES
         and not line["codes"]["from_item_template"]
         for line in group
     )
@@ -1113,9 +1150,8 @@ def _totals(
         ),
         total_without_vat=net_total,
         vat_total=vat_total,
-        vat_total_in_tax_currency=(  # BT-111
-            number("base_total_taxes_and_charges", "BT-111") if tax_currency else None
-        ),
+        # BT-111, as ERPNext books the tax rows, which its own total may miss by a cent.
+        vat_total_in_tax_currency=_booked_taxes(records, is_return) if tax_currency else None,
         total_with_vat=total_with_vat,  # BT-112
         prepaid_amount=_unless_zero(prepaid),  # BT-113
         rounding_amount=_unless_zero(rounding),  # BT-114
@@ -1184,7 +1220,7 @@ def to_invoice(records: Records) -> Invoice:
         seller=_seller(records),  # BG-4
         buyer=_buyer(records),  # BG-7
         delivery=_delivery(records),  # BG-13
-        invoicing_period=_invoicing_period(invoice),  # BG-14
+        invoicing_period=_invoicing_period(records),  # BG-14
         payment_instructions=_payment_instructions(records, is_return),  # BG-16
         allowances=allowances,  # BG-20
         totals=totals,  # BG-22
@@ -1211,7 +1247,6 @@ _INVOICE_TERMS = {
     "BT-74": "to_date",
     "BT-109": "net_total",
     "BT-110": "total_taxes_and_charges",
-    "BT-111": "base_total_taxes_and_charges",
 }
 # The terms read from one field of another record, by that field's label.
 _RECORD_TERMS = {
@@ -1250,11 +1285,17 @@ def term_labels(records: Records) -> dict[str, str]:
     term worked out from several fields, such as a total of the lines, names none."""
     invoice = records["invoice"]
     labels = {term: _LABELS[name] for term, name in _INVOICE_TERMS.items()}
+    # BG-14 from the delivery notes names no field of the invoice.
+    if _invoicing_period(records) is not None and not (
+        invoice.get("from_date") and invoice.get("to_date")
+    ):
+        labels.pop("BT-73")
+        labels.pop("BT-74")
     labels.update(_RECORD_TERMS)
     # Where a group states the invoice's own exemption text.
-    own = [codes for codes in records["line_codes"] if codes["exemption_reason_code"] is not None]
     if _own_exemption_reason(invoice) is not None and any(
-        not codes["from_item_template"] for codes in own
+        codes["vat_category"] in _EXEMPTION_CATEGORIES and not codes["from_item_template"]
+        for codes in records["line_codes"]
     ):
         labels["BT-120"] = _OWN_REASON_LABEL
     labels.update({term: f"{label} (Sales Invoice Item)" for term, label in _LINE_TERMS.items()})

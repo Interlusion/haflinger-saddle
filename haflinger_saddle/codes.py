@@ -133,6 +133,10 @@ def _required_code(
                 if raw
                 else " nor in its Common Code field"
             )
+        reason += (
+            f". To link one, open the Common Code of its code in the list of {LIST_NAMES[uri]} "
+            f'and add the {doctype} under "Applies To"'
+        )
         raise MappingError(reason, term=term, field=field, row=row)
     return code[0]
 
@@ -401,7 +405,7 @@ def line_tax_template(
     row: int | None = None,
 ) -> tuple[str, str]:
     """The tax template a line's VAT category comes from: its item tax template where it has
-    one, else the invoice's taxes and charges template."""
+    one that applies, else the invoice's taxes and charges template."""
     if item_tax_template:
         return ITEM_TAX_TEMPLATE, item_tax_template
     if taxes_and_charges:

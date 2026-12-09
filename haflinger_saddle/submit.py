@@ -144,7 +144,7 @@ def on_submit(doc: Document, method: str | None = None) -> None:
     if profile is None:
         return
     if made is None or not _unchanged(doc, profile, made):
-        made = _attempt(doc, profile, deadline)
+        made = _attempt(doc, profile, deadline, written=True)
     without_pdf = None
     if profile == "EN 16931":
         try:
@@ -155,7 +155,7 @@ def on_submit(doc: Document, method: str | None = None) -> None:
                 # A caller that rolls back, as the form does, keeps nothing; one that goes on,
                 # as Auto Repeat does, keeps the XML.
                 kept.keep(doc, made.content, f"{doc.name}.xml")
-                _refuse_without_pdf(doc, error, made)
+                _refuse_without_pdf(doc, error, made, written=True)
         else:
             kept.keep(doc, pdf, f"{doc.name}.pdf")
     if profile != "EN 16931" or without_pdf is not None:
@@ -182,9 +182,12 @@ def on_submit(doc: Document, method: str | None = None) -> None:
         frappe.db.after_commit.add(lambda: _remember(doc, message, refused=False))
 
 
-def _refuse_without_pdf(doc: Document, error: NoZugferdPdfError, made: Made) -> None:
+def _refuse_without_pdf(
+    doc: Document, error: NoZugferdPdfError, made: Made, *, written: bool = False
+) -> None:
     """The submit refused, as the settings ask, where the ZUGFeRD PDF can't be made, with the
-    step and its cause and the German VAT check's other findings, the message kept
+    step and its cause and the German VAT check's other findings, the message kept; where the
+    submit was `written`, with the XML kept, another kept once a caller that goes on commits it
     (REQ-002-PRS-F005)."""
     setting = _("Refuse the submit without the ZUGFeRD PDF")
     why = _("{0}: {1}").format(error.step, error.cause)
@@ -197,16 +200,39 @@ def _refuse_without_pdf(doc: Document, error: NoZugferdPdfError, made: Made) -> 
         "setting {0} asks."
     ).format(escape_html(setting)) + _html(sections)
     _remember(doc, message, refused=True)
+    if written:
+        # Committed all the same, by a caller that goes on, as Auto Repeat: submitted with the
+        # XML.
+        gone_on = _(
+            "The invoice is submitted with the XML as its e-invoice: the setting {0} refused the "
+            "submit, but what submitted it went on."
+        ).format(escape_html(setting)) + _html(sections)
+        frappe.db.after_commit.add(lambda: _remember(doc, gone_on, refused=False))
     frappe.throw(message, exc=EInvoiceRefusedError, title=_("No e-invoice"))
 
 
-def _attempt(doc: Document, profile: str, deadline: float) -> Made:
-    """The e-invoice made by the deadline, or the submit refused with the messages kept."""
+def _attempt(doc: Document, profile: str, deadline: float, *, written: bool = False) -> Made:
+    """The e-invoice made by the deadline, or the submit refused with the messages kept; where
+    the submit was `written`, another kept once a caller that goes on commits it
+    (REQ-002-PRS-F003)."""
     try:
         return _make_e_invoice(doc, profile, deadline)
     except _RefusedError as refused:
-        message = _("The e-invoice can't be made, so the invoice isn't submitted.") + _html(
-            refused.sections
+        if written:
+            gone_on = _(
+                "The invoice is submitted without an e-invoice: it was refused, but what "
+                "submitted the invoice went on. Cancel and amend the invoice to make one."
+            ) + _html(refused.sections)
+            frappe.db.after_commit.add(lambda: _remember(doc, gone_on, refused=True))
+        message = (
+            _("The e-invoice can't be made, so the invoice isn't submitted.")
+            + _html(refused.sections)
+            + "<p>"
+            + _(
+                "Correct what is named, then submit it again. An invoice that needs no "
+                "e-invoice gets the E-invoice profile None."
+            )
+            + "</p>"
         )
         _remember(doc, message, refused=True)
         frappe.throw(message, exc=EInvoiceRefusedError, title=_("No e-invoice"))
