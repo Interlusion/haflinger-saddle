@@ -30,6 +30,7 @@ import frappe
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import PurchaseInvoice
 from erpnext.stock.get_item_details import get_item_tax_map
 from frappe.client import set_value
+from frappe.core.doctype.file.file import File
 from frappe.desk.form.save import savedocs
 from frappe.email.receive import InboundMail
 from frappe.locale import get_number_format
@@ -550,6 +551,18 @@ class TestIntakeLifecycle(IntakeTestCase):
         frappe.delete_doc(DOCTYPE, none.name)
         self.assertFalse(frappe.db.exists(DOCTYPE, none.name))
 
+    def test_an_intake_closed_before_stays(self):
+        doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        intake.close(doc.name, "Example rejected")
+        # As version 0.1.0 closed it: without the mark.
+        frappe.db.set_value(DOCTYPE, doc.name, "closed_with_e_invoice", 0)
+        # As `bench migrate` runs the patch.
+        frappe.get_attr("haflinger_saddle.patches.mark_closed_intakes.execute")()
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        with self.assertRaisesRegex(frappe.ValidationError, "stays on record"):
+            frappe.delete_doc(DOCTYPE, doc.name)
+
     def test_each_intake_says_what_to_do_next(self):
         next_step = self.next_step
         unknown = self.read(
@@ -1012,13 +1025,16 @@ class TestFiles(IntakeTestCase):
                 self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
                 self.assertEqual(doc.held_files, [])
 
-    def test_the_file_records_are_found_by_an_index(self):
-        # Each change of a File looks for the rows that name it, and for the Files of its hash.
+    def test_records_are_found_by_an_index(self):
+        # Each change of a File looks for the rows that name it, and Frappe for the Files of its
+        # hash; taking an e-mail looks for its intake with a lock, which, without an index, holds
+        # every intake.
         columns = (
             ("E-Invoice Intake File", "file"),
             ("E-Invoice Intake Held File", "file"),
             (kept.ROW, "file"),
             ("File", "content_hash"),
+            (DOCTYPE, "communication"),
         )
         for doctype, column in columns:
             with self.subTest(doctype):
@@ -1256,6 +1272,20 @@ class TestEmail(IntakeTestCase):
         with patch("frappe.enqueue"), patch.object(frappe.db, "commit"):
             intake.receive(communication.name, made)
         self.assertIsNone(frappe.db.get_value(DOCTYPE, made, "reason"))
+
+    def test_a_taking_the_database_stops_is_retried(self):
+        communication, _ = self.message(("rechnung.xml", ubl_invoice()))
+        made = communication.reference_name
+        for error in (frappe.QueryDeadlockError("Example"), frappe.QueryTimeoutError("Example")):
+            with (
+                self.subTest(type(error).__name__),
+                patch.object(intake, "_add_file", side_effect=error),
+                patch("frappe.log_error"),
+                self.assertRaises(type(error)),
+            ):
+                intake.receive(communication.name, made)
+            doc = frappe.get_doc(DOCTYPE, made)
+            self.assertEqual((doc.status, doc.communication), ("Received", None))
 
     def test_an_email_taken_has_its_reading_queued_again_by_the_scheduler(self):
         # Without attachments, its intake has no files once taken.
@@ -2235,7 +2265,7 @@ class TestDraft(DraftTestCase):
     def test_files_stored_before_get_a_hash_of_their_own(self):
         drafts = [self.draft(self.intake_of(number=self.unique("R"))) for _ in range(2)]
         rows = [draft.get(kept.TABLE)[0] for draft in drafts]
-        # As version 0.1.0 stored them: the hash is the SHA-256 alone.
+        # As version 0.1.0 kept them: the hash is the SHA-256 alone.
         for row in rows:
             frappe.db.set_value("File", row.file, "content_hash", row.sha256)
         # A File that points at the second's file on disk as well, as Frappe's copy does.
@@ -2249,10 +2279,103 @@ class TestDraft(DraftTestCase):
         )
         shared.flags.copy_from_existing_file = True
         shared.insert(ignore_permissions=True)
+        # As version 0.1.0 stored an intake's received and held files: as Frappe does, on the
+        # file on disk of an e-mail's attachment of the same bytes, with its MD5.
+        invoice = ubl_invoice(
+            number=self.unique("R"), held=(("zeiten.csv", "text/csv", b"Example times"),)
+        )
+        doc = self.read(self.received(("rechnung.xml", invoice)))
+        stored = [doc.files[0].file, doc.held_files[0].file]
+        attachments = []
+        for name in stored:
+            file = frappe.get_doc("File", name)
+            content = file.get_content(encodings=())
+            attachment = frappe.get_doc(
+                {"doctype": "File", "file_name": file.file_name, "is_private": 1}
+            )
+            attachment.content = content
+            attachment.insert(ignore_permissions=True)
+            os.remove(file.get_full_path())
+            frappe.db.set_value(
+                "File",
+                name,
+                {"file_url": attachment.file_url, "content_hash": attachment.content_hash},
+                update_modified=False,
+            )
+            attachments.append((attachment, content))
         # As `bench migrate` runs the patch.
-        frappe.get_attr("haflinger_saddle.patches.own_kept_hashes.execute")()
+        frappe.get_attr("haflinger_saddle.patches.own_file_hashes.execute")()
         hashes = [frappe.db.get_value("File", row.file, "content_hash") for row in rows]
-        self.assertEqual(hashes, [f"{rows[0].sha256}-{rows[0].file}", rows[1].sha256])
+        self.assertEqual(hashes, [f"{row.sha256}-{row.file}" for row in rows])
+        moved = frappe.db.get_value("File", rows[1].file, "file_url")
+        self.assertNotEqual(moved, shared.file_url)
+        # The row links to the kept e-invoice's own file.
+        self.assertEqual(frappe.db.get_value(kept.ROW, rows[1].name, "file_url"), moved)
+        self.assertEqual(
+            frappe.get_doc("File", rows[1].file).get_content(encodings=()),
+            shared.get_content(encodings=()),
+        )
+        for name, (attachment, content) in zip(stored, attachments, strict=True):
+            file = frappe.get_doc("File", name)
+            self.assertEqual(file.content_hash, f"{kept.sha256(content)}-{name}")
+            self.assertNotEqual(file.file_url, attachment.file_url)
+            # The attachment's file leaves the disk with it, the intake's stays.
+            attachment._delete_file_on_disk()
+            self.assertEqual(file.get_content(encodings=()), content)
+            # Another File of those bytes is stored and attached as any other.
+            note = frappe.get_doc({"doctype": "Note", "title": self.unique("Example")}).insert()
+            frappe.get_doc(
+                {
+                    "doctype": "File",
+                    "file_name": "anhang.bin",
+                    "attached_to_doctype": "Note",
+                    "attached_to_name": note.name,
+                    "is_private": 1,
+                    "content": content,
+                }
+            ).insert()
+
+    def test_a_file_the_upgrade_can_not_copy_stays_as_it_was(self):
+        drafts = [self.draft(self.intake_of(number=self.unique("R"))) for _ in range(2)]
+        rows = sorted((draft.get(kept.TABLE)[0] for draft in drafts), key=lambda row: row.file)
+        for row in rows:
+            # As version 0.1.0 kept it, beside a File on the same file on disk.
+            frappe.db.set_value("File", row.file, "content_hash", row.sha256)
+            shared = frappe.get_doc(
+                {
+                    "doctype": "File",
+                    "file_url": frappe.db.get_value("File", row.file, "file_url"),
+                    "is_private": 1,
+                    "content_hash": "Example",
+                }
+            )
+            shared.flags.copy_from_existing_file = True
+            shared.insert(ignore_permissions=True)
+        write = File.write_file
+
+        def refuse_first(file):
+            # As Frappe's check of a PDF refuses one it once took.
+            if file.name == rows[0].file:
+                raise frappe.ValidationError("Example")
+            return write(file)
+
+        with (
+            patch.object(File, "write_file", autospec=True, side_effect=refuse_first),
+            patch("frappe.log_error") as log_error,
+        ):
+            frappe.get_attr("haflinger_saddle.patches.own_file_hashes.execute")()
+        log_error.assert_called_once()
+        hashes = [frappe.db.get_value("File", row.file, "content_hash") for row in rows]
+        self.assertEqual(hashes, [rows[0].sha256, f"{rows[1].sha256}-{rows[1].file}"])
+
+    def test_a_file_is_checked_without_the_files_of_its_bytes(self):
+        # A logo in every e-mail's signature: thousands of Files of the same bytes.
+        file = frappe.get_doc(
+            {"doctype": "File", "file_name": "logo.png", "content_hash": "0" * 32}
+        )
+        with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+            intake.refuse_file_moving(file)
+        self.assertEqual(sql.call_count, 0)
 
     def test_a_drafts_kept_file_goes_from_disk_with_the_draft(self):
         # The intake keeps the same bytes; Frappe keeps a file on disk that another record's
@@ -3856,9 +3979,14 @@ class TestWhatWasReceived(DraftTestCase):
         mine = frappe.get_doc(
             {"doctype": "File", "file_name": "notiz.txt", "content": b"Example", "is_private": 1}
         ).insert()
-        with self.assertRaisesRegex(frappe.ValidationError, "kept e-invoice"):
-            held = frappe.db.get_value("File", row.file, "content_hash")
-            frappe.client.set_value("File", mine.name, {"content_hash": held})
+        held = frappe.db.get_value("File", row.file, "content_hash")
+        # The database compares hashes without regard to letter case.
+        for taken in (held, held.upper()):
+            with (
+                self.subTest(taken=taken),
+                self.assertRaisesRegex(frappe.ValidationError, "kept e-invoice"),
+            ):
+                frappe.client.set_value("File", mine.name, {"content_hash": taken})
 
     def test_an_amendment_of_an_invoice_elsewhere_is_refused(self):
         second_company_and_users()
