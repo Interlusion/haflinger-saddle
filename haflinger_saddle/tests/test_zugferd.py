@@ -10,6 +10,7 @@ import io
 import os
 import shutil
 import struct
+import subprocess
 import tempfile
 import time
 import zlib
@@ -21,6 +22,7 @@ from frappe import _
 from haflinger import Finding, write_cii
 from haflinger.pdf import embed
 from pypdf import PdfReader
+from rq.timeouts import JobTimeoutException
 
 from haflinger_saddle import submit, zugferd
 from haflinger_saddle.tests.test_gather import VAT_19
@@ -310,6 +312,23 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
                 self.sales_invoice(), "print", "Example print format failed"
             )
 
+    def test_a_deadlock_while_printing_stops_the_submit(self):
+        invoice = self.sales_invoice()
+        with (
+            patch(
+                "haflinger_saddle.zugferd.frappe.get_print",
+                side_effect=frappe.QueryDeadlockError("Example"),
+            ),
+            self.assertRaises(frappe.QueryDeadlockError),
+        ):
+            invoice.submit()
+
+    def test_a_print_format_whose_query_fails(self):
+        # As a query naming a column that was removed: MariaDB keeps the transaction.
+        unknown = frappe.db.OperationalError(1054, "Unknown column 'custom_example'")
+        with patch("haflinger_saddle.zugferd.frappe.get_print", side_effect=unknown):
+            self.assert_without_zugferd_pdf(self.sales_invoice(), "print", "custom_example")
+
     def test_a_ghostscript_that_fails_without_saying_error(self):
         failing = self.ghostscript('echo "Example failure"\nexit 1\n')
         with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", failing):
@@ -387,6 +406,37 @@ class TestGhostscriptLimit(ZugferdTestCase):
             started = time.monotonic()
             self.assert_without_zugferd_pdf(self.sales_invoice(), "Ghostscript", "1 s")
         self.assertLess(time.monotonic() - started, 30)
+
+    def test_a_stopped_submit_stops_ghostscript(self):
+        # It marks that it runs, then becomes `sleep`, the one process of its group.
+        marker = Path(self.programs) / "started"
+        sleeping = self.ghostscript(f"touch {marker}\nexec sleep 60\n")
+        started: list[subprocess.Popen] = []
+        popen = subprocess.Popen
+
+        def recording(*args, **kwargs):
+            started.append(popen(*args, **kwargs))
+            return started[-1]
+
+        def stopped_once_running(*args, **kwargs):
+            # As RQ's own timeout stops a job while Ghostscript runs.
+            deadline = time.monotonic() + 10
+            while not marker.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            raise JobTimeoutException("Example")
+
+        with (
+            patch.object(zugferd.subprocess, "Popen", side_effect=recording),
+            patch.object(popen, "communicate", side_effect=stopped_once_running),
+            self.assertRaises(JobTimeoutException),
+        ):
+            zugferd._run(sleeping, b"%PDF-1.7", 30.0)
+        self.assertTrue(marker.exists())
+        (process,) = started
+        self.assertIsNotNone(process.poll())
+        # Its group is gone.
+        with self.assertRaises(ProcessLookupError):
+            os.killpg(process.pid, 0)
 
     def test_ghostscript_gets_only_the_time_left(self):
         sleeping = self.ghostscript("sleep 60\n")

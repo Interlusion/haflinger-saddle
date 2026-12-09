@@ -4,6 +4,7 @@ ADR-004), and what is an XML file or a PDF (REQ-003, Terms)."""
 import dataclasses
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import NoReturn
 
@@ -288,3 +289,25 @@ def test_a_check_that_finds_nothing_has_its_verdict() -> None:
 def test_the_child_names_each_check_it_did() -> None:
     lines = list(reading_child.lines(ubl_invoice(), "xml", reading.MAX_SIZE, 60, 45))
     assert [line.get("list") for line in lines[1:]] == ["Official rules", "German VAT check"]
+
+
+def test_what_was_read_beyond_the_limit_is_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reading, "MAX_VALUES", 100)
+    with pytest.raises(reading.TooLarge, match="what was read"):
+        reading.read_file(ubl_invoice(), timeout=60)
+
+
+@pytest.mark.skipif(not Path("/proc/self/oom_score_adj").exists(), reason="Linux only")
+def test_the_reading_is_ended_first_for_memory() -> None:
+    # The child, and a process it starts, as Saxon's worker.
+    script = (
+        "import subprocess, sys\n"
+        "from haflinger_saddle import reading_child\n"
+        "reading_child.first_to_end()\n"
+        "own = open('/proc/self/oom_score_adj').read().strip()\n"
+        "started = subprocess.check_output([sys.executable, '-c', "
+        "\"print(open('/proc/self/oom_score_adj').read().strip())\"]).decode().strip()\n"
+        "print(own, started)\n"
+    )
+    run = subprocess.run([sys.executable, "-c", script], capture_output=True, check=True)  # noqa: S603 - the test's own script
+    assert run.stdout.decode().split() == ["1000", "1000"]

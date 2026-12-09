@@ -73,6 +73,7 @@ from frappe.utils.background_jobs import is_job_enqueued
 from rq.timeouts import BaseTimeoutException
 
 from haflinger_saddle import codes, intake_permissions, kept, reading, recognition
+from haflinger_saddle.database import ends_the_transaction, of_the_database
 from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.addresses import read_address_fields
 from haflinger_saddle.mapping.decimals import from_stored
@@ -97,6 +98,8 @@ NOT_STARTED = "reading not started"
 _QUEUE_SPARE = 60
 # The time for the job that takes an e-mail's attachments onto its intake, in seconds.
 _TAKE_TIME_LIMIT = 300
+# The attachments of one e-mail taken (REQ-003-PRS-F004).
+_ATTACHMENTS = 50
 STOPPED_AFTER = 600
 # The longest seller name, invoice number and file name the intake's own fields show, and the
 # longest other text from a received file or about it, as a reason or a finding's text; what was
@@ -123,11 +126,14 @@ _ACTIVE = ("Draft made", "Waiting")
 # What an intake that came by e-mail keeps of it, on each intake it gives.
 _EMAIL = ("communication", "email_sender", "email_subject", "email_date")
 # What Frappe takes for markup or a folder in a received file's name, which it then can't read
-# again: replaced by `_` in the name the file is stored under; the intake shows the name as sent.
-_MANGLED = re.compile(r"[<>/\\]")
+# again, and control characters, as a line break, which break its download: replaced by `_` in
+# the name the file is stored under; the intake shows the name as sent.
+_MANGLED = re.compile(r"[<>/\\\x00-\x1f\x7f]")
 _PDF = ".pdf"
 # What Frappe refuses in a record's name.
 _UNNAMEABLE = re.compile(r"[<>]")
+# Control characters, which a header can't carry.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 # The hash Frappe gives a File: the MD5 of its bytes, which no file the app holds has.
 _FRAPPES_HASH = re.compile(r"[0-9a-f]{32}")
 # An address's title, which its name holds with its type, and a number where the name is taken.
@@ -188,12 +194,16 @@ def create(files: Iterable[tuple[str, bytes]]) -> Document:
     return doc
 
 
-def _add_file(doc: Document, file_name: str, content: bytes) -> None:
-    """A received file, kept as a private file of the intake, as its row."""
+def _add_file(
+    doc: Document, file_name: str, content: bytes, *, written: list[Document] | None = None
+) -> None:
+    """A received file, kept as a private file of the intake, as its row; added to `written`
+    once inserted."""
     # Frappe takes a File without content for one stored already under its name.
     if not content:
         frappe.throw(_("{0} is empty.").format(escape_html(file_name)))
-    file = _own_file_of(doc, safe_name(_MANGLED.sub("_", file_name)), content)
+    name = safe_name(_MANGLED.sub("_", file_name))
+    file = _own_file_of(doc, name, content, written=written)
     doc.append("files", {"file": file.name, "file_name": _shown(file_name)})
 
 
@@ -271,15 +281,16 @@ def receive(communication: str, intake: str | None = None) -> None:
     a lock, is left to Frappe, which runs the job again."""
     email = frappe.get_doc("Communication", communication)
     frappe.db.savepoint("haflinger_intake_receive")
+    written: list[Document] = []
     try:
-        name = _take(email, intake)
+        name = _take(email, intake, written)
     except Exception as error:
         # No e-mail is left without an intake (REQ-003-URS-F002), but for a deadlock, or a wait
-        # for a lock, which Frappe retries the job for.
+        # for a lock, which Frappe retries the job for. The files written leave the disk, which a
+        # rollback to a savepoint leaves them on.
+        _remove(written)
         _roll_back("haflinger_intake_receive")
-        if isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError)) or (
-            frappe.db.is_deadlocked(error) or frappe.db.is_timedout(error)
-        ):
+        if ends_the_transaction(error):
             raise
         frappe.log_error(title=_("Receiving the e-mail {0} stopped").format(communication))
         doc = _intake_for(email, intake)
@@ -290,25 +301,38 @@ def receive(communication: str, intake: str | None = None) -> None:
         _queue(name)
 
 
-def _take(email: Document, intake: str | None) -> str | None:
-    """The intake that takes the e-mail, with its attachments; None where one took it already,
-    however often its taking was queued (REQ-003-PRS-F004)."""
+def _take(email: Document, intake: str | None, written: list[Document]) -> str | None:
+    """The intake that takes the e-mail, with its first `_ATTACHMENTS` attachments that hold
+    anything, the others named in its timeline, as the app's note; None where one took it
+    already, however often its taking was queued (REQ-003-PRS-F004). Each File written is added
+    to `written`."""
     # Locked, so that a second taking waits for the first; then looked for with a lock, as that
     # reads what the first committed, where a plain read sees what was there before the wait.
     frappe.db.get_value("Communication", email.name, "name", for_update=True)
     if frappe.db.get_value(DOCTYPE, {"communication": email.name}, "name", for_update=True):
         return None
     doc = _intake_for(email, intake)
-    for file in frappe.get_all(
+    attachments = frappe.get_all(
         "File",
         filters={"attached_to_doctype": "Communication", "attached_to_name": email.name},
         fields=["name", "file_name"],
         order_by="creation, name",
-    ):
-        content = frappe.get_doc("File", file.name).get_content(encodings=())
-        if content:
-            _add_file(doc, file.file_name, content)
+    )
+    further = []
+    for file in attachments:
+        if len(doc.files) == _ATTACHMENTS:
+            further.append(file)
+        elif content := frappe.get_doc("File", file.name).get_content(encodings=()):
+            _add_file(doc, file.file_name, content, written=written)
     _save(doc, ignore_permissions=True)
+    if further:
+        names = ", ".join(_text(file.file_name) for file in further)
+        doc.add_comment(
+            "Info",
+            _("Not taken, as the first {0} attachments of an e-mail are: {1}").format(
+                _ATTACHMENTS, names
+            ),
+        )
     return doc.name
 
 
@@ -490,9 +514,12 @@ def _invoice_step(name: str, *, may_change: bool) -> str | None:
 def read_again(intake: str) -> None:
     """The intake Received again, without what was read and found, and its reading queued, unless
     it has a draft or is being read (REQ-003-PRS-F002). An intake of an e-mail without files, as
-    one whose take failed or never ran, takes the e-mail's attachments again (REQ-003-PRS-F004)."""
+    one whose take failed or never ran, takes the e-mail's attachments again, unless their taking
+    waits or runs already (REQ-003-PRS-F004)."""
     doc = _changeable(intake)
     email = None if doc.files else _email_of(doc)
+    if email and is_job_enqueued(_take_job(email)):
+        frappe.throw(_("The e-mail is being taken; wait until it is, then read the intake again."))
     held = _clear(doc)
     doc.status, doc.reason, doc.reading_started = "Received", None, None
     for row in doc.files:
@@ -1261,7 +1288,7 @@ def _keep(
         # The job's time up, or the database's error, ends the reading (ADR-004); anything else,
         # as Frappe's refusal or a PDF it can't check, leaves the file not kept
         # (REQ-003-PRS-F009).
-        if isinstance(error, BaseTimeoutException) or _of_the_database(error):
+        if isinstance(error, BaseTimeoutException) or of_the_database(error):
             raise
         _remove(kept[written:])
         del kept[written:]
@@ -1270,15 +1297,6 @@ def _keep(
     else:
         row["file"], row["result"] = file.name, _("kept")
     return row
-
-
-def _of_the_database(error: Exception) -> bool:
-    """Whether the error is the database's: Frappe's for a deadlock or a timeout, else one of the
-    driver Frappe uses, PyMySQL or mysqlclient: its DatabaseError, which its OperationalError
-    extends, or its InterfaceError."""
-    db = frappe.db
-    driver = db.OperationalError.__base__, getattr(db, "InterfaceError", db.OperationalError)
-    return isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError, *driver))
 
 
 def held_name(name: str | None, number: int) -> str:
@@ -1307,6 +1325,8 @@ def download(intake: str, file: str) -> None:
     # A held file under the name the intake shows; a received one under the name it is stored
     # under, as the one the intake shows has its markup escaped.
     name = row.file_name if row.doctype == "E-Invoice Intake Held File" else stored.file_name
+    # Without control characters, which an earlier version kept, and which break the header.
+    name = _CONTROL.sub("_", name)
     response = frappe.local.response
     # Frappe decodes the name as Python's escapes, and its header can't carry other than ASCII:
     # an ASCII name, and the whole one beside it as RFC 6266 says.
@@ -2404,6 +2424,9 @@ _CODE_LISTS = {
 # The terms holding a country code, named by ERPNext's countries.
 _COUNTRIES = ("country_code", "item_country_of_origin")
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# The entries of a repeated group shown, of which a crafted e-invoice can hold hundreds of
+# thousands (REQ-003-PRS-F001).
+_LISTED = 500
 
 
 def _html(value: object, key: str | None, names: dict[tuple[str, str], str]) -> str:
@@ -2414,7 +2437,10 @@ def _html(value: object, key: str | None, names: dict[tuple[str, str], str]) -> 
         )
         return f"<dl>{items}</dl>"
     if isinstance(value, list):
-        return "<ol>" + "".join(f"<li>{_html(item, key, names)}</li>" for item in value) + "</ol>"
+        items = "".join(f"<li>{_html(item, key, names)}</li>" for item in value[:_LISTED])
+        further = len(value) - _LISTED
+        more = f"<p>{escape_html(_('{0} further').format(further))}</p>" if further > 0 else ""
+        return f"<ol>{items}</ol>{more}"
     return escape_html(_shown_value(key, str(value), names))
 
 

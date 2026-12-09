@@ -297,6 +297,15 @@ class TestIntake(IntakeTestCase):
 
 
 class TestWhatWasRead(IntakeTestCase):
+    def test_a_long_list_is_shown_in_part(self):
+        notes = [{"text": f"Example {number}"} for number in range(501)]
+        doc = frappe._dict(read_values=json.dumps({"notes": notes}))
+        shown = intake.read_values_html(doc)
+        self.assertEqual(shown.count("<li>"), 500)
+        self.assertIn("Example 499", shown)
+        self.assertNotIn("Example 500", shown)
+        self.assertIn("1 further", shown)
+
     def test_what_was_read_is_readable(self):
         make_list(codes.PAYMENT_MEANS, "2026-12-01", {"58": []})
         make_list(codes.VAT_CATEGORIES, "2026-12-01", {"S": []})
@@ -1053,6 +1062,18 @@ class TestFiles(IntakeTestCase):
             doc = self.read(doc)
         self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
 
+    def test_a_name_with_a_line_break_is_stored_without_it(self):
+        # As an e-mail's encoded name, `%0D%0A`, gives it.
+        doc = self.read(self.received(("rech\r\nnung.xml", ubl_invoice())))
+        stored = frappe.get_doc("File", doc.files[0].file)
+        self.assertEqual(stored.file_name, "rech__nung.xml")
+        response = self.download(doc, stored.name)
+        self.assertIn("rech__nung.xml", response.headers["Content-Disposition"])
+        # As an earlier version stored it.
+        stored.db_set("file_name", "rech\r\nnung.xml")
+        response = self.download(doc, stored.name)
+        self.assertIn("rech__nung.xml", response.headers["Content-Disposition"])
+
     def test_a_name_with_umlauts_is_downloaded_as_it_is(self):
         doc = self.read(self.received(("Lieferschein_Müller.xml", ubl_invoice())))
         response = self.download(doc, doc.files[0].file)
@@ -1242,6 +1263,71 @@ class TestEmail(IntakeTestCase):
         (doc,), _ = self.emailed(("rechnung.xml", ubl_invoice()), ("leer.pdf", b""))
         self.assertEqual(self.names(doc), ["rechnung.xml"])
 
+    def test_a_taking_that_fails_leaves_no_file(self):
+        written: list[str] = []
+        write_own = kept.write_own
+
+        def write_then_fail(*args, **kwargs):
+            # The first attachment written, the second refused.
+            if written:
+                raise RuntimeError("Example")
+            file = write_own(*args, **kwargs)
+            written.append(file.get_full_path())
+            return file
+
+        with (
+            patch.object(kept, "write_own", side_effect=write_then_fail),
+            patch("frappe.log_error"),
+        ):
+            (doc,), _ = self.emailed(("a.txt", b"Example a"), ("b.txt", b"Example b"))
+        self.assertEqual((doc.status, self.names(doc)), ("Failed", []))
+        self.assertEqual(len(written), 1)
+        self.assertFalse(os.path.exists(written[0]))
+
+    def test_an_email_with_more_attachments_than_the_limit(self):
+        files = [(f"{name}.txt", f"Example {name}".encode()) for name in ("leer", "a", "b", "c")]
+        content = File.get_content
+
+        def empty_first(file, *args, **kwargs):
+            # Frappe drops an empty attachment of an e-mail; one it kept may read as empty.
+            if file.file_name == "leer.txt" and file.attached_to_doctype == "Communication":
+                return b""
+            return content(file, *args, **kwargs)
+
+        communication, _ = self.message(*files)
+        # An empty one holds nothing to take, and doesn't count.
+        with (
+            patch.object(intake, "_ATTACHMENTS", 2),
+            patch.object(File, "get_content", autospec=True, side_effect=empty_first),
+        ):
+            (doc,) = self.take(communication.name)
+        self.assertEqual(self.names(doc), ["a.txt", "b.txt"])
+        # The app's note, not a user's comment.
+        comments = frappe.get_all(
+            "Comment",
+            filters={
+                "reference_doctype": DOCTYPE,
+                "reference_name": doc.name,
+                "comment_type": "Info",
+            },
+            pluck="content",
+        )
+        self.assertTrue(any("c.txt" in (comment or "") for comment in comments))
+
+    def test_an_email_being_taken_is_not_read_again(self):
+        with (
+            patch.object(intake, "_add_file", side_effect=RuntimeError("Example")),
+            patch("frappe.log_error"),
+        ):
+            (doc,), _ = self.emailed(("rechnung.xml", ubl_invoice()))
+        with (
+            patch.object(intake, "is_job_enqueued", return_value=True),
+            patch("frappe.enqueue") as enqueue,
+            self.assertRaisesRegex(frappe.ValidationError, "being taken"),
+        ):
+            intake.read_again(doc.name)
+        enqueue.assert_not_called()
+
     def test_an_email_the_app_can_not_take_fails_its_intake(self):
         with (
             patch.object(intake, "_add_file", side_effect=RuntimeError("Example")),
@@ -1307,7 +1393,7 @@ class TestEmail(IntakeTestCase):
             with self.subTest(operator_first=operator_first):
                 communication, _ = self.message(("rechnung.xml", ubl_invoice()))
                 made = communication.reference_name
-                # The operator reads it again before Frappe's queued taking ran.
+                # The operator reads it again where Frappe's taking seemed lost; it runs after all.
                 with patch("frappe.enqueue"):
                     intake.read_again(made)
                 takings = [(communication.name, None), (communication.name, made)]
