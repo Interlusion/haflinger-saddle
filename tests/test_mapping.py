@@ -76,7 +76,6 @@ PRECISIONS = {
     "invoice": {
         "net_total": 2,
         "total_taxes_and_charges": 2,
-        "base_total_taxes_and_charges": 2,
         "grand_total": 2,
         "rounding_adjustment": 2,
         "paid_amount": 2,
@@ -86,7 +85,7 @@ PRECISIONS = {
         "discount_amount": 2,
     },
     "items": {"qty": 3, "rate": 2, "amount": 2, "net_amount": 2},
-    "taxes": {"rate": 3},
+    "taxes": {"rate": 3, "base_tax_amount_after_discount_amount": 2},
     "payment_schedule": {"discount": 3},
     "payments": {"amount": 2},
     "advances": {"allocated_amount": 2},
@@ -131,12 +130,14 @@ def codes(
     )
 
 
-def tax(account: str, rate: float, amount: float) -> dict[str, object]:
+def tax(account: str, rate: float, amount: float, base: float | None = None) -> dict[str, object]:
+    """A tax row of `amount`, `base` in the company's currency, as ERPNext books it."""
     return {
         "charge_type": "On Net Total",
         "account_head": account,
         "rate": rate,
         "tax_amount": amount,
+        "base_tax_amount_after_discount_amount": amount if base is None else base,
     }
 
 
@@ -226,6 +227,9 @@ def records(**changes: Any) -> Records:
         # not line by line.
         "rounding": "Commercial Rounding",
         "round_row_wise": False,
+        # The earliest and latest posting date of the delivery notes the lines come from, where
+        # they differ.
+        "delivery_period": None,
     }
     values.update(changes)
     return Records(**values)
@@ -522,6 +526,14 @@ def test_a_shipping_address_other_than_the_customer_address_is_the_deliver_to_ad
     ) == ("Lagerstraße 3", "Graz", "8010", "AT")
 
 
+def test_payment_to_a_bank_account_states_the_iban() -> None:
+    # The means code 42, as for a "Bank" mode of payment.
+    instructions = to_invoice(records(means_code="42")).payment_instructions
+    assert instructions is not None
+    (transfer,) = instructions.credit_transfers
+    assert transfer.account_id == "DE79000000001234567890"  # BT-84
+
+
 def test_from_date_and_to_date_give_the_invoicing_period() -> None:
     invoice = to_invoice(
         records(invoice={"from_date": date(2026, 11, 1), "to_date": date(2026, 11, 30)})
@@ -531,6 +543,29 @@ def test_from_date_and_to_date_give_the_invoicing_period() -> None:
         date(2026, 11, 1),
         date(2026, 11, 30),
     )
+
+
+def test_delivery_notes_of_several_days_give_the_invoicing_period() -> None:
+    notes = (date(2026, 11, 3), date(2026, 11, 5))
+    invoice = to_invoice(records(delivery_period=notes))
+    assert invoice.invoicing_period is not None
+    assert (invoice.invoicing_period.start, invoice.invoicing_period.end) == notes  # BG-14
+    assert invoice.delivery is not None
+    assert invoice.delivery.date == date(2026, 11, 25)  # BT-72, the field's
+    # The invoice's own From and To Date first.
+    own = {"from_date": date(2026, 11, 1), "to_date": date(2026, 11, 30)}
+    invoice = to_invoice(records(invoice=own, delivery_period=notes))
+    assert invoice.invoicing_period is not None
+    assert invoice.invoicing_period.start == date(2026, 11, 1)
+
+
+def test_the_period_of_delivery_notes_names_no_field() -> None:
+    notes = (date(2026, 11, 3), date(2026, 11, 5))
+    labels = term_labels(records(delivery_period=notes))
+    assert "BT-73" not in labels
+    assert "BT-74" not in labels
+    own = {"from_date": date(2026, 11, 1), "to_date": date(2026, 11, 30)}
+    assert term_labels(records(invoice=own, delivery_period=notes))["BT-73"] == "From Date"
 
 
 def test_from_date_alone_gives_no_invoicing_period() -> None:
@@ -889,14 +924,23 @@ def test_the_invoices_own_exemption_text_is_its_groups_exemption_reason() -> Non
     (group,) = invoice.vat_breakdown
     assert group.exemption_reason_code == "VATEX-EU-132-1I"  # BT-121
     assert group.exemption_reason == "Steuerfrei nach § 4 Nr. 14 UStG"  # BT-120
-    # A group without an exemption reason code states none.
-    (group,) = to_invoice(records(invoice=values, line_codes=[codes("E")])).vat_breakdown
-    assert (group.exemption_reason, group.exemption_reason_code) == (None, None)
+    # A group without an exemption reason code states the text alone, as the official rules ask
+    # of some categories (BR-IC-10, BR-G-10).
+    (group,) = to_invoice(records(invoice=values, line_codes=[codes("G")])).vat_breakdown
+    assert (group.exemption_reason, group.exemption_reason_code) == (
+        "Steuerfrei nach § 4 Nr. 14 UStG",
+        None,
+    )
     # A group whose code comes from an item tax template, the code's name: the invoice's text
     # is its taxes and charges template's.
     own = codes("E", code="VATEX-EU-132-1I", text="Exempt", item_template=True)
     (group,) = to_invoice(records(invoice=values, line_codes=[own])).vat_breakdown
     assert group.exemption_reason == "Exempt"
+    # A group of a category that states no exemption reason, none (BR-S-10, BR-Z-10).
+    for category in ("S", "Z"):
+        plain = [codes(category)]
+        (group,) = to_invoice(records(invoice=values, line_codes=plain)).vat_breakdown
+        assert (group.exemption_reason, group.exemption_reason_code) == (None, None)
     # Empty, the code's name.
     values["tax_exemption_reason"] = " "
     (group,) = to_invoice(records(invoice=values, line_codes=[exempt])).vat_breakdown
@@ -1037,7 +1081,10 @@ def test_a_foreign_currency_invoice_states_its_vat_in_the_companys_currency_too(
             invoice={
                 "currency": "USD",
                 "conversion_rate": 0.9,
-                "base_total_taxes_and_charges": 37.62,
+                # A cent off the tax rows, as ERPNext converts the total on its own; the rows
+                # are what it books.
+                "base_total_taxes_and_charges": 37.63,
+                "taxes": [tax(VAT_19, 19.0, 41.8, base=37.62)],
                 # The receivable account is in euros, and so is the advance: 90 EUR, 100 USD.
                 "party_account_currency": "EUR",
                 "advances": [{"allocated_amount": 90.0}],
@@ -1051,6 +1098,20 @@ def test_a_foreign_currency_invoice_states_its_vat_in_the_companys_currency_too(
     assert str(totals.vat_total_in_tax_currency) == "37.62"  # BT-111
     assert str(totals.prepaid_amount) == "100.00"  # BT-113, in dollars
     assert str(totals.amount_due) == "161.80"  # BT-115
+    # Without tax rows, as an export, at the field's places.
+    export: dict[str, object] = {
+        "currency": "USD",
+        "conversion_rate": 0.9,
+        "party_account_currency": "EUR",
+        "taxes": [],
+        "total_taxes_and_charges": 0.0,
+        "grand_total": 220.0,
+    }
+    totals = to_invoice(
+        records(invoice=export, line_codes=[codes("G"), codes("G", unit="HUR")])
+    ).totals
+    assert totals is not None
+    assert str(totals.vat_total_in_tax_currency) == "0.00"  # BT-111
 
 
 def test_an_advance_in_another_currency_without_an_exchange_rate_is_refused() -> None:
@@ -1509,11 +1570,16 @@ def test_each_term_names_the_field_the_mapping_filled_it_from() -> None:
     labels = term_labels(records())
     assert labels["BT-2"] == "Posting Date"
     assert "BT-120" not in labels
-    # Only where a group states the invoice's text.
-    assert "BT-120" not in term_labels(records(invoice={"tax_exemption_reason": "Steuerfrei"}))
-    exempt = codes("E", code="VATEX-EU-132-1I", text="Exempt")
-    stated = records(invoice={"tax_exemption_reason": "Steuerfrei"}, line_codes=[exempt, exempt])
-    assert term_labels(stated)["BT-120"] == "Tax Exemption Reason"
+    # Only where a group states the invoice's text: one whose lines take their category from the
+    # invoice's taxes and charges template, with or without a code.
+    by_item = [codes(item_template=True), codes(unit="HUR", item_template=True)]
+    unstated = records(invoice={"tax_exemption_reason": "Steuerfrei"}, line_codes=by_item)
+    assert "BT-120" not in term_labels(unstated)
+    for exempt in (codes("E", code="VATEX-EU-132-1I", text="Exempt"), codes("G")):
+        stated = records(
+            invoice={"tax_exemption_reason": "Steuerfrei"}, line_codes=[exempt, exempt]
+        )
+        assert term_labels(stated)["BT-120"] == "Tax Exemption Reason"
     assert labels["BT-10"] == "Buyer reference"
     assert labels["BT-31"] == labels["BT-32"] == "Company Tax ID"
     assert labels["BT-72"] == "Delivery date"

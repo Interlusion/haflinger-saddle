@@ -166,6 +166,23 @@ def _derived_delivery_date(doc: Document) -> date | None:
     return getdate(latest) if latest else None
 
 
+def delivery_period(doc: Document) -> tuple[date, date] | None:
+    """The earliest and latest posting date of the submitted delivery notes the lines come from,
+    where they differ (REQ-002-PRS-F008)."""
+    notes = {item.delivery_note for item in doc.get("items") if item.get("delivery_note")}
+    if len(notes) < 2:
+        return None
+    dates = {
+        getdate(posting_date)
+        for posting_date in frappe.get_all(
+            "Delivery Note",
+            filters={"name": ["in", sorted(notes)], "docstatus": 1},
+            pluck="posting_date",
+        )
+    }
+    return (min(dates), max(dates)) if len(dates) > 1 else None
+
+
 def _same_date(a: object, b: object) -> bool:
     return (getdate(a) if a else None) == (getdate(b) if b else None)
 
@@ -194,10 +211,14 @@ def validate(doc: Document, method: str | None = None) -> None:
 
 
 def taken_at_submit(doc: Document) -> dict[str, object]:
-    """What an invoice still without them takes from its customer at submit: its profile, and
-    its buyer reference, as for one inserted without validation (REQ-002-PRS-F001,
-    REQ-002-PRS-F009)."""
+    """What an invoice still without them takes at submit, as one inserted without validation:
+    from its customer its profile and its buyer reference (REQ-002-PRS-F001, REQ-002-PRS-F009),
+    and its delivery date, where it follows (REQ-002-PRS-F008)."""
     values: dict[str, object] = {}
+    current, followed = doc.get(DELIVERY_DATE), doc.get(DELIVERY_DATE_FOLLOWED)
+    if not current and not followed:
+        derived = _derived_delivery_date(doc)
+        values[DELIVERY_DATE] = values[DELIVERY_DATE_FOLLOWED] = derived
     if not doc.get(PROFILE):
         values[PROFILE] = profile_for(doc.get("customer"))
     customer = doc.get("customer")

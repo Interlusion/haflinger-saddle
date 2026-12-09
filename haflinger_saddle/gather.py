@@ -17,7 +17,7 @@ from erpnext.accounts.doctype.bank_account.bank_account import get_default_compa
 from frappe.model.document import Document
 from frappe.utils import get_fullname
 
-from haflinger_saddle import codes
+from haflinger_saddle import codes, invoice_fields
 from haflinger_saddle.mapping.sales_invoice import (
     NUMBER_FIELDS,
     AddressRecord,
@@ -50,17 +50,35 @@ def _address(invoice: Document, fieldname: str, term: str) -> AddressRecord | No
 
 def _line_codes(invoice: Document) -> list[LineCodes]:
     """Each line's unit code, VAT category and exemption reason, in the order of the lines; each
-    unit and tax template looked up once, as most lines share them. A refusal names the first
-    line it concerns."""
+    unit and tax template looked up once, as most lines share them. A line's item tax template
+    counts only where one of its accounts is among the invoice's tax rows, as ERPNext then
+    charges its rate, or where the invoice has no taxes and charges template
+    (REQ-001-PRS-F003). A refusal names the first line it concerns."""
     unit_label = _label("Sales Invoice Item", "uom")
     units: dict[str, str] = {}
     templates: dict[tuple[str, str], tuple[str, tuple[str, str] | None]] = {}
+    tax_accounts = {tax.account_head for tax in invoice.get("taxes") or ()}
+    applies: dict[str, bool] = {}
     lines: list[LineCodes] = []
     for number, item in enumerate(invoice.get("items"), 1):
         if item.uom not in units:
             units[item.uom] = codes.unit_code(item.uom, term="BT-130", field=unit_label, row=number)
+        item_template = item.item_tax_template
+        if item_template and item_template not in applies:
+            accounts = frappe.get_all(
+                "Item Tax Template Detail",
+                filters={"parent": item_template, "parenttype": codes.ITEM_TAX_TEMPLATE},
+                pluck="tax_type",
+            )
+            # Without a taxes and charges template, nothing else gives the category.
+            applies[item_template] = not invoice.get("taxes_and_charges") or not (
+                tax_accounts.isdisjoint(accounts)
+            )
         key = codes.line_tax_template(
-            _SALES_INVOICE, invoice.get("taxes_and_charges"), item.item_tax_template, row=number
+            _SALES_INVOICE,
+            invoice.get("taxes_and_charges"),
+            item_template if item_template and applies[item_template] else None,
+            row=number,
         )
         if key not in templates:
             doctype, template = key
@@ -137,6 +155,7 @@ def sales_invoice_records(
         # As ERPNext rounds a tax row (REQ-002-PRS-F010).
         rounding=frappe.get_system_settings("rounding_method") or _DEFAULT_ROUNDING,
         round_row_wise=bool(frappe.get_single_value("Accounts Settings", "round_row_wise_tax")),
+        delivery_period=invoice_fields.delivery_period(invoice),
         invoice=values,
         profile=profile,
         company=frappe.get_doc("Company", invoice.company).as_dict(),

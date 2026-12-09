@@ -287,6 +287,27 @@ class TestDeliveryDate(FieldsTestCase):
         )
         self.assertEqual(getdate(invoice.get(DELIVERY_DATE)), getdate("2026-11-05"))
 
+    def test_delivery_notes_of_several_days_give_a_period(self):
+        notes = [self.delivery_note("2026-11-05"), self.delivery_note("2026-11-03")]
+        items = [
+            {
+                "item_code": SERVICE,
+                "qty": 1,
+                "rate": 100,
+                "delivery_note": note.name,
+                "dn_detail": note.items[0].name,
+            }
+            for note in notes
+        ]
+        invoice = sales_invoice(customer("Example Firma"), items=items)
+        self.assertEqual(
+            invoice_fields.delivery_period(invoice),
+            (getdate("2026-11-03"), getdate("2026-11-05")),
+        )
+        # Of one day, none.
+        invoice = sales_invoice(customer("Example Firma"), items=items[:1])
+        self.assertIsNone(invoice_fields.delivery_period(invoice))
+
     def test_without_delivery_notes_the_posting_date_also_at_submit(self):
         invoice = sales_invoice(
             customer("Example Firma"),
