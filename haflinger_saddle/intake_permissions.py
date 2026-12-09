@@ -55,11 +55,17 @@ def file_query_conditions(user: str | None = None) -> str:
 
 def has_permission(doc: Document, ptype: str | None = None, user: str | None = None) -> bool:
     """Frappe's `has_permission`: whether the user may see the intake, or for `delete`, delete
-    it."""
+    it. Of a saved intake, the company it holds decides too, as Frappe checks a save against the
+    values it sends, so that no user takes over another company's intake by changing its company
+    (REQ-003-PRS-NF001)."""
     allowed = companies(user or frappe.session.user, "delete" if ptype == "delete" else "create")
     if allowed is None:
         return True
     # A new intake holds Frappe's default company until it is recognized or chosen.
-    if doc.is_new() or not doc.get("company"):
+    if doc.is_new():
         return bool(allowed)
-    return doc.company in allowed
+    stored = frappe.db.get_value(doc.doctype, doc.name, "company")
+    # An intake without a company is open to every user who may make purchase invoices.
+    return bool(allowed) and all(
+        company in allowed for company in (stored, doc.get("company")) if company
+    )

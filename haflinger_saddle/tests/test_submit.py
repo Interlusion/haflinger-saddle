@@ -323,6 +323,21 @@ class TestSubmit(SubmitTestCase):
         self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": invoice.name}))
         self.assertEqual(self.kept_files(invoice), [])
 
+    def test_a_kept_e_invoice_and_its_invoice_keep_their_names(self):
+        # The invoice number its e-invoice states, and the file its row names (REQ-001-PRS-F006).
+        self.profile("XRechnung", LEITWEG_ID)
+        invoice = self.sales_invoice()
+        invoice.submit()
+        (row,) = invoice.get(kept.TABLE)
+        for doctype, name in (("Sales Invoice", invoice.name), ("File", row.file)):
+            with (
+                self.subTest(doctype),
+                self.assertRaisesRegex(frappe.ValidationError, "keeps its name"),
+            ):
+                frappe.rename_doc(doctype, name, "PROBE-RENAMED", force=True)
+        self.assertTrue(frappe.db.exists("Sales Invoice", invoice.name))
+        self.assertTrue(frappe.db.exists("File", row.file))
+
     def test_a_discount_on_the_grand_total(self):
         # 249.50 at 19 % less 2 % of the grand total, ERPNext's default: it keeps the grand
         # total a cent below the net total plus the taxes (REQ-002-PRS-F010).
