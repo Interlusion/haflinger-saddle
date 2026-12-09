@@ -49,7 +49,7 @@ The app reads in Frappe's background job (REQ-003-PRS-F005). The job's own timeo
 
 **Positive:**
 
-- A file that hangs, crashes or exhausts memory ends its child only; the job goes on with the next file, and the intake shows why at once.
+- A file that hangs, crashes or exhausts memory ends its child only; the job goes on with the next file, and the intake shows why at once. The child, and Saxon's worker it starts, ask the system to end them first where memory runs out, so that it ends the reading rather than the database or a web worker.
 - Each file's checks have its own 2 minutes, which the files after it can't take.
 - The child imports Haflinger only, so what it touches is what the file needs.
 

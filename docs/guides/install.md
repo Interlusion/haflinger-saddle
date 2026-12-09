@@ -26,7 +26,7 @@ Installing the app also sets up what the whole site then has:
 
 ### Memory
 
-Haflinger checks each e-invoice with the official rules in Saxon, which runs in a process of its own beside the process that asked (HAFL-ADR-010): about 220 MB, measured on 2026-12-07. It ends after 5 minutes without a check, and the next check starts it again, which takes less than a second. So a web worker holds it only while it makes e-invoices: a bench with four web workers needs up to about 900 MB more than without the app while all four submit at once. The environment variable `HAFLINGER_WORKER_IDLE`, set in the bench's environment, gives the seconds instead, and `0` keeps the process as long as the worker lives. Received files are read in a child process for each file, which ends with it (ADR-004).
+Haflinger checks each e-invoice with the official rules in Saxon, which runs in a process of its own beside the process that asked (HAFL-ADR-010): about 220 MB, measured on 2026-12-07. It ends after 5 minutes without a check, and the next check starts it again, which takes less than a second. So a web worker holds it only while it makes e-invoices: a bench with four web workers needs up to about 900 MB more than without the app while all four submit at once. The environment variable `HAFLINGER_WORKER_IDLE`, set in the bench's environment, gives the seconds instead, and `0` keeps the process as long as the worker lives. Received files are read in a child process for each file, which ends with it (ADR-004). A large XML file can take many times its size in memory as it is read; where the system runs out of memory, it ends that reading first, and the intake gets Failed, "reading stopped".
 
 ### The ZUGFeRD PDF
 
