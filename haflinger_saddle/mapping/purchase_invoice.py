@@ -622,6 +622,18 @@ def unknown_accounts(invoice: Invoice, known: set[str]) -> list[tuple[str, str |
     return unknown
 
 
+def account_bics(invoice: Invoice) -> dict[str, str]:
+    """The BIC (BT-86) the e-invoice states for each account it asks to be paid to by credit
+    transfer (BT-84), both compacted (REQ-003-PRS-F019)."""
+    instructions = invoice.payment_instructions
+    bics: dict[str, str] = {}
+    for transfer in instructions.credit_transfers if instructions else ():
+        account, bic = compact(transfer.account_id), compact(transfer.provider_id)
+        if account and bic:
+            bics.setdefault(account, bic)
+    return bics
+
+
 def asks_payment(invoice: Invoice) -> bool:
     """Whether the e-invoice asks for a payment: it isn't a credit note, and its amount due
     (BT-115), where stated, is above 0 (REQ-003-PRS-F019)."""

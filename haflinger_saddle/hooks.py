@@ -29,7 +29,8 @@ before_uninstall = "haflinger_saddle.install.before_uninstall"
 # what it amends (REQ-003-PRS-NF002) and who ticked "Findings checked", is submitted only with
 # the tick where a finding blocks and with its kept e-invoice, which an amendment keeps anew
 # (REQ-003-PRS-F022, REQ-003-PRS-F023), and at submit teaches its items the supplier's part
-# numbers (REQ-003-PRS-F018); one is made to amend another only where its user may read that
+# numbers (REQ-003-PRS-F018), and marks its intake booked while it is submitted
+# (REQ-003-PRS-F001); one is made to amend another only where its user may read that
 # one, and stays in the company of one made from an intake (REQ-003-PRS-F023). An intake's
 # files, and a draft's kept e-invoice, are deleted only with their record; they, and the kept
 # e-invoice of a submitted or cancelled invoice, stay attached, private, with their bytes and
@@ -61,7 +62,11 @@ doc_events = {
             "haflinger_saddle.intake.keep_for_amendment",
         ],
         "before_submit": "haflinger_saddle.intake.before_draft_submit",
-        "on_submit": "haflinger_saddle.intake.learn_part_numbers",
+        "on_submit": [
+            "haflinger_saddle.intake.learn_part_numbers",
+            "haflinger_saddle.intake.mark_booked",
+        ],
+        "on_cancel": "haflinger_saddle.intake.mark_booked",
         "after_delete": "haflinger_saddle.intake.draft_deleted",
         "before_rename": [
             "haflinger_saddle.kept.refuse_rename",

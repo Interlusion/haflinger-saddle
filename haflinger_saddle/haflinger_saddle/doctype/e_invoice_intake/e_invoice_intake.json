@@ -8,6 +8,7 @@
   "status",
   "reason",
   "closed_with_e_invoice",
+  "booked",
   "reading_started",
   "purchase_invoice",
   "draft_html",
@@ -71,6 +72,15 @@
    "fieldtype": "Check",
    "hidden": 1,
    "label": "Closed holding an e-invoice",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Its purchase invoice, or the last amendment of it, is submitted.",
+   "fieldname": "booked",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Booked",
    "read_only": 1
   },
   {
@@ -327,7 +337,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-09 12:00:00.000000",
+ "modified": "2026-12-09 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "E-Invoice Intake",
@@ -365,5 +375,6 @@
  "sort_order": "DESC",
  "states": [],
  "email_append_to": 1,
- "sender_field": "email_sender"
+ "sender_field": "email_sender",
+ "track_changes": 1
 }

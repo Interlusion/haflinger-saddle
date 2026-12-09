@@ -31,13 +31,23 @@ class EInvoiceIntake(Document):
         # Whether it is being read, for the form to offer Close and Read again otherwise
         # (REQ-003-PRS-F002).
         self.set_onload("being_read", intake.being_read(self.reading_started))
+        # Whether its purchase invoice is cancelled, for the form to offer Close
+        # (REQ-003-PRS-F002).
+        cancelled = bool(self.purchase_invoice) and (
+            intake.last_invoice(self.purchase_invoice)[1] == 2
+        )
+        self.set_onload("cancelled_invoice", cancelled)
         # The warnings of an account the supplier doesn't hold, and of what is paid already, the
         # accounts to offer adding, and the Skonto (REQ-003-PRS-F019, REQ-003-PRS-F024,
         # REQ-003-PRS-F025).
         if self.read_values:
             notes = intake.read_notes(self.read_values, self.supplier)
             self.set_onload("haflinger_notes", notes.warnings)
-            self.set_onload("haflinger_unknown_accounts", intake.offered(notes.unknown_accounts))
+            accounts = intake.offered(notes.unknown_accounts)
+            self.set_onload("haflinger_unknown_accounts", accounts)
+            # The bank of each, by the BIC the e-invoice states, for the bank account
+            # (REQ-003-PRS-F019).
+            self.set_onload("haflinger_banks", {a: notes.banks.get(a) for a in accounts})
             self.set_onload("haflinger_skonto", notes.skonto)
 
     def validate(self) -> None:

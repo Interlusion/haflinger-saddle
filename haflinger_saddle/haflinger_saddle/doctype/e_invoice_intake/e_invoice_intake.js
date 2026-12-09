@@ -18,7 +18,11 @@ frappe.ui.form.on("E-Invoice Intake", {
 			const shown = lines.map((line) => frappe.utils.escape_html(line)).join("<br>");
 			frm.set_intro(shown, notes.length ? "orange" : "blue");
 		}
-		offer_bank_accounts(frm, frm.doc.__onload?.haflinger_unknown_accounts || []);
+		offer_bank_accounts(
+			frm,
+			frm.doc.__onload?.haflinger_unknown_accounts || [],
+			frm.doc.__onload?.haflinger_banks || {},
+		);
 		// What to do next, at the top (REQ-003-PRS-F001).
 		frm.haflinger_next?.remove();
 		const next_step = frm.doc.__onload?.next_step;
@@ -26,7 +30,12 @@ frappe.ui.form.on("E-Invoice Intake", {
 			? frm.dashboard.set_headline_alert(frappe.utils.escape_html(next_step), "blue")
 			: null;
 		const being_read = frm.doc.__onload?.being_read;
-		if (frm.is_new() || !frm.has_perm("write") || frm.doc.status === "Draft made" || being_read) {
+		// One in Draft made is closed only with its purchase invoice cancelled.
+		const cancelled = frm.doc.__onload?.cancelled_invoice;
+		if (frm.is_new() || !frm.has_perm("write") || being_read) {
+			return;
+		}
+		if (frm.doc.status === "Draft made" && !cancelled) {
 			return;
 		}
 		if (frm.doc.status !== "Closed") {
@@ -44,7 +53,21 @@ frappe.ui.form.on("E-Invoice Intake", {
 				);
 			});
 		}
-		frm.add_custom_button(__("Read again"), () => call(frm, "read_again"));
+		// Nor is one that keeps its purchase invoice read again.
+		if (frm.doc.status === "Draft made" || frm.doc.purchase_invoice) {
+			return;
+		}
+		// A closed intake read again may get its draft at once (REQ-003-PRS-F002).
+		frm.add_custom_button(__("Read again"), () => {
+			if (frm.doc.status !== "Closed") {
+				call(frm, "read_again");
+				return;
+			}
+			frappe.confirm(
+				__("Read the closed intake again? Where its e-invoice is read, its draft may be made at once."),
+				() => call(frm, "read_again"),
+			);
+		});
 		// The draft made by the operator, with what was chosen or picked (REQ-003-PRS-F015).
 		if (frm.doc.status === "Waiting" && frm.doc.company && frm.doc.supplier) {
 			frm.add_custom_button(__("Create draft"), () => call(frm, "create_draft"));
@@ -85,9 +108,9 @@ function call(frm, method, args = {}) {
 }
 
 // Each account the e-invoice asks to be paid to that the supplier doesn't hold, offered to be
-// added as the saved supplier's bank account, where the user may make one, once confirmed
-// (REQ-003-PRS-F019).
-function offer_bank_accounts(frm, accounts) {
+// added as the saved supplier's bank account, with the bank of its BIC, where the user may make
+// one, once confirmed (REQ-003-PRS-F019).
+function offer_bank_accounts(frm, accounts, banks) {
 	if (!frm.doc.supplier || !frappe.model.can_create("Bank Account")) {
 		return;
 	}
@@ -103,12 +126,21 @@ function offer_bank_accounts(frm, accounts) {
 				"An invoice that asks for payment to an account the supplier never gave you is a common fraud. Add {0} only after checking it with the supplier by other means, such as a phone number you already have.",
 				[frappe.utils.escape_html(account)],
 			);
-			frappe.confirm(warning, () =>
+			// The bank of the BIC the e-invoice states, where ERPNext has it; else the user
+			// chooses it, and a System Manager adds a missing one.
+			const bank = banks[account];
+			const text = bank
+				? warning
+				: `${warning}<br><br>${__(
+						"Choose the account's bank in the form that opens; where it isn't listed, a System Manager adds it under Bank.",
+					)}`;
+			frappe.confirm(text, () =>
 				frappe.new_doc("Bank Account", {
 					account_name: account,
 					party_type: "Supplier",
 					party: frm.doc.supplier,
 					iban: account,
+					...(bank ? { bank } : {}),
 				}),
 			);
 		});
