@@ -18,6 +18,7 @@ e-invoice holds, which go in `held` (ADR-005). Imports Haflinger and nothing of 
 """
 
 import base64
+import contextlib
 import hashlib
 import json
 import math
@@ -25,6 +26,7 @@ import resource
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator
+from pathlib import Path
 
 from haflinger import (
     Finding,
@@ -154,7 +156,15 @@ def lines(
         yield {"list": listed, "findings": _checked(listed, check, xml, max_size, seconds_left)}
 
 
+def first_to_end() -> None:
+    """The child, and Saxon's worker it starts, which inherits it, the first process the system
+    ends where memory runs out, rather than the database or a web worker (ADR-004)."""
+    with contextlib.suppress(OSError):
+        Path("/proc/self/oom_score_adj").write_text("1000")
+
+
 def main() -> None:
+    first_to_end()
     kind, max_size = sys.argv[1], int(sys.argv[2])
     seconds, check_seconds = float(sys.argv[3]), float(sys.argv[4])
     # A backstop should the parent die before it ends the child: the CPU time it may take, which

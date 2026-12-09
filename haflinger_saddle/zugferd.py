@@ -15,6 +15,7 @@ names the step and its cause, and the XML stays the e-invoice, unless a setting 
 submit (REQ-002-PRS-F005).
 """
 
+import contextlib
 import os
 import platform
 import shutil
@@ -33,6 +34,9 @@ from frappe.utils import get_bench_path, strip_html
 from frappe.utils.print_utils import EXECUTABLE_PATHS, resolve_pdf_generator
 from haflinger import InvoiceWriteError
 from haflinger.pdf import embed
+from rq.timeouts import BaseTimeoutException
+
+from haflinger_saddle.database import ends_the_transaction
 
 # The program, as found on the PATH.
 GHOSTSCRIPT = "gs"
@@ -144,7 +148,11 @@ def _print(doc: Document, print_format: str) -> bytes:
                 doc=frappe.get_doc(doc.as_dict()),
                 as_pdf=True,
             )
-    except Exception as error:  # noqa: BLE001 - a print format may raise anything
+    except Exception as error:
+        # A print format may raise anything; the job's time up, or the database's end of the
+        # transaction, stops the submit, as without the app.
+        if isinstance(error, BaseTimeoutException) or ends_the_transaction(error):
+            raise
         del frappe.local.message_log[shown:]  # shown here, with the step
         raise NoZugferdPdfError(_("printing the invoice"), _cause(error)) from None
 
@@ -217,6 +225,12 @@ def _run(program: str, printed: bytes, left: float) -> bytes:
             raise NoZugferdPdfError(
                 _("Ghostscript"), _("it took longer than {0} s").format(f"{limit:g}")
             ) from None
+        except BaseException:
+            # The submit stopped, as by RQ's own timeout: Ghostscript doesn't outlive it.
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            raise
         if process.returncode != 0:
             # Ghostscript writes its errors to the output, its last words to the error stream;
             # where no line says error, its last lines.

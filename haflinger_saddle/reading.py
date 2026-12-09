@@ -18,6 +18,9 @@ from typing import Any, Literal
 
 # The largest XML file or PDF passed to Haflinger (REQ-003-PRS-F007): 20 MB, as Frappe counts.
 MAX_SIZE = 20 * 1_048_576
+# The most of what was read the intake keeps, as JSON (REQ-003-PRS-F007): 6 MB, which stays
+# below MariaDB's 16 MB for a statement also where escaping doubles every character.
+MAX_VALUES = 6 * 1_048_576
 # The time for reading one file, its rules and check included, and for each of those
 # (REQ-003-PRS-F008), in seconds.
 FILE_TIME_LIMIT = 120.0
@@ -181,7 +184,10 @@ def outcome(stdout: bytes, *, ended: bool, error: str) -> Read:
                     )
                     for item in first["held"]
                 )
-                return Read(dict(first["values"]), tuple(findings), held, str(first["xml_sha256"]))
+                values = dict(first["values"])
+                if len(json.dumps(values, ensure_ascii=False).encode()) > MAX_VALUES:
+                    raise TooLarge(f"what was read is larger than {MAX_VALUES // 1_048_576} MB")
+                return Read(values, tuple(findings), held, str(first["xml_sha256"]))
             case "no e-invoice":
                 raise NotAnEInvoice(str(first["reason"]))
             case "refused":
