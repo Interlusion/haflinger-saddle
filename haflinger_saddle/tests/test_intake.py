@@ -1752,9 +1752,14 @@ class TestIntakePermissions(RecognitionTestCase):
             frappe.get_doc(DOCTYPE, theirs.name).check_permission("read")
 
     def test_no_user_takes_over_another_companys_intake(self):
-        ours, theirs, _ = self.intakes()
+        ours, theirs, none = self.intakes()
         self.assertEqual(theirs.status, "Waiting")
+        other = self.supplier(self.unique("Example Andere"))
         frappe.set_user(BUYER)
+        # What the user may do: choose the company of an intake without one, and change their
+        # own intake's supplier (REQ-003-PRS-NF002).
+        set_value(DOCTYPE, none.name, "company", COMPANY)
+        set_value(DOCTYPE, ours.name, "supplier", other)
         # Their own company, or none, which every user who makes purchase invoices sees.
         for company in (COMPANY, ""):
             with self.subTest(company=company), self.assertRaises(frappe.PermissionError):
@@ -1765,6 +1770,8 @@ class TestIntakePermissions(RecognitionTestCase):
         frappe.set_user("Administrator")
         self.assertEqual(frappe.db.get_value(DOCTYPE, theirs.name, "company"), SECOND_COMPANY)
         self.assertEqual(frappe.db.get_value(DOCTYPE, ours.name, "company"), COMPANY)
+        self.assertEqual(frappe.db.get_value(DOCTYPE, none.name, "company"), COMPANY)
+        self.assertEqual(frappe.db.get_value(DOCTYPE, ours.name, "supplier"), other)
 
     def test_the_intake_offers_only_what_its_user_may_do(self):
         seller = self.unique("Example Werkstatt")
@@ -2612,11 +2619,26 @@ class TestDraft(DraftTestCase):
             lambda: frappe.get_doc(DOCTYPE, doc.name).rename(new, force=True),
         )
         for number, rename in enumerate(renames):
-            with self.subTest(number), self.assertRaises(frappe.ValidationError):
+            with self.subTest(number), self.assertRaisesRegex(frappe.ValidationError, "its name"):
                 rename()
-        with self.assertRaises(frappe.ValidationError):
+        with self.assertRaisesRegex(frappe.ValidationError, "discarded"):
             frappe.get_doc(DOCTYPE, doc.name).discard()
+        # Nor a file it received.
+        received = doc.files[0].file
+        with self.assertRaisesRegex(frappe.ValidationError, "its name"):
+            frappe.rename_doc("File", received, new, force=True)
+        # Nor a purchase invoice it names as earlier, entered by hand.
+        other = frappe.copy_doc(draft).insert()
+        doc.db_set({"earlier_doctype": PURCHASE_INVOICE, "earlier": other.name})
+        with self.assertRaisesRegex(frappe.ValidationError, "its name"):
+            frappe.rename_doc(PURCHASE_INVOICE, other.name, new, force=True)
+        # Nor another purchase invoice merged into the draft.
+        doc.db_set({"earlier_doctype": None, "earlier": None})
+        with self.assertRaisesRegex(frappe.ValidationError, "made from an intake"):
+            frappe.rename_doc(PURCHASE_INVOICE, other.name, draft.name, merge=True, force=True)
         self.assertTrue(frappe.db.exists(PURCHASE_INVOICE, draft.name))
+        self.assertTrue(frappe.db.exists(PURCHASE_INVOICE, other.name))
+        self.assertTrue(frappe.db.exists("File", received))
         self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "docstatus"), 0)
 
     def test_an_intake_with_its_purchase_invoice_can_not_be_deleted(self):

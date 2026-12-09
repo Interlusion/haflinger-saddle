@@ -45,6 +45,14 @@ class EInvoiceIntake(Document):
         intake.what_was_received(self)
         intake.validate(self)
 
+    def before_rename(self, old: str, new: str, merge: bool = False) -> None:
+        # Its name is the one its files, jobs and other intakes name (REQ-003-PRS-NF002).
+        frappe.throw(frappe._("An intake keeps its name."))
+
+    def before_discard(self) -> None:
+        # It stays as the app recorded it (REQ-003-PRS-NF002).
+        frappe.throw(frappe._("An intake isn't discarded."))
+
     def on_trash(self) -> None:
         # Not while its purchase invoice exists, nor once it was closed holding an e-invoice, for
         # the Administrator too (REQ-003-PRS-NF001).

@@ -50,6 +50,13 @@ def unchanged_rows(doc: Document, method: str | None = None) -> None:
         frappe.throw(_("The app alone records the {0}").format(_("Kept e-invoices")))
 
 
+def refuse_rename(doc: Document, method: str | None = None, *args: object) -> None:
+    """Frappe's `before_rename` of an invoice: one that keeps an e-invoice keeps its name, the
+    invoice number the e-invoice states (REQ-001-PRS-F006)."""
+    if doc.get(TABLE):
+        frappe.throw(_("An invoice that keeps an e-invoice keeps its name."))
+
+
 def drop_copies(doc: Document, method: str | None = None) -> None:
     """An amendment has none of the kept e-invoices of the invoice it amends. Frappe's insert
     copies every attachment of that invoice to it, after `after_insert`, each as a new file of

@@ -2301,6 +2301,34 @@ def refuse_deletion(doc: Document) -> None:
         )
 
 
+def refuse_draft_rename(
+    invoice: Document,
+    method: str | None = None,
+    old: str | None = None,
+    new: str | None = None,
+    merge: bool = False,
+) -> None:
+    """Frappe's `before_rename` of a Purchase Invoice: one made from an intake, or amended from
+    one, and one an intake names as earlier keep their names, which the intakes name; nor is
+    another merged into one made from an intake, which would move its links there
+    (REQ-003-PRS-NF002)."""
+    if _intake_of(invoice) is not None:
+        frappe.throw(_("A purchase invoice made from an intake keeps its name."))
+    if frappe.db.exists(DOCTYPE, {"earlier_doctype": PURCHASE_INVOICE, "earlier": invoice.name}):
+        frappe.throw(_("A purchase invoice an intake names keeps its name."))
+    merged_into = merge and new and frappe.db.exists(PURCHASE_INVOICE, new)
+    into = frappe.get_doc(PURCHASE_INVOICE, new) if merged_into else None
+    if into is not None and _intake_of(into) is not None:
+        frappe.throw(_("No purchase invoice is merged into one made from an intake."))
+
+
+def refuse_file_rename(file: Document, method: str | None = None, *args: object) -> None:
+    """Frappe's `before_rename` of a File: a file the rows of an intake or a kept e-invoice name
+    keeps its name, which they name (REQ-003-PRS-NF002, REQ-001-PRS-F006)."""
+    if _held_by(file.name, moving=True):
+        frappe.throw(_("The file of an intake or of a kept e-invoice keeps its name."))
+
+
 def draft_html(doc: Document) -> str:
     """The intake's purchase invoice draft, as a link; kept as text, so that it doesn't stop
     the draft's deletion (REQ-003-PRS-F001)."""
