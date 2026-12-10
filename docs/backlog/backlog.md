@@ -25,5 +25,4 @@ Quick items. Items with detail have their own file (`item-NNN-*.md`); done or re
 - [ ] Before the first release: `CHANGELOG.md`, a releasing guide and a release workflow; the pull request template then asks for the changelog entry.
 - [ ] A bench built again from a release tag installs the newest versions its bounds allow, of Haflinger and of what Haflinger needs, which no test ran with. Publish the versions the release was tested with, as a constraints file beside it, with the releasing guide.
 - [ ] The message of a refused attempt to make a sales invoice's e-invoice outlasts Frappe's clearing of its cache (REQ-001-PRS-F004) and has no expiry: it stays for good where the draft is deleted instead of submitted. Drop it with the invoice, or give it a long expiry, once a site has many.
-- [ ] The logo and the social preview, once the image exists.
 - [ ] `THIRD-PARTY-NOTICES`, if code from another app comes in, with its attribution ([ADR-003](../arc42/adr/ADR-003-licences-and-name.md)).

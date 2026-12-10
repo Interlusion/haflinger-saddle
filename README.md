@@ -1,4 +1,6 @@
-# Haflinger Saddle
+<p align="center"><img src="https://raw.githubusercontent.com/Interlusion/haflinger-saddle/main/docs/assets/logo.webp" alt="Haflinger Saddle's logo: a brown leather saddle with gold fittings on a teal saddle pad, on a Haflinger with a blond mane" width="160"></p>
+
+<h1 align="center">Haflinger Saddle</h1>
 
 XRechnung and ZUGFeRD e-invoicing for ERPNext, built on [Haflinger](https://github.com/Interlusion/haflinger).
 
