@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-09 |
+| **Date** | 2026-12-10 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -243,7 +243,7 @@ The list of intakes SHALL show an intake whose purchase invoice, or the last ame
 | Currency | BT-5 | The intake waits |
 | Return | The type code (BT-3) and the sign of the net total (BT-109), as below | Not a return |
 | Payment schedule | Where the e-invoice states several payment terms, or one with a partial amount (BT-X-275): a row per term, with its due date (BT-9), its partial amount as the row's payment amount, and its terms (BT-20) as the row's description, where each term has a due date and a partial amount, the due dates differ, and the amounts add up to the grand total (BT-112), which the amount due (BT-115) equals; otherwise, or where ERPNext refuses the rows, or their sum isn't exactly the draft's grand total, or rounded total, as ERPNext computes it, ERPNext's own schedule, with a warning on the draft naming the terms. A single term without a partial amount gives no rows and no warning: BT-9 and BT-20 say it. Never on a return, and never with a discount (REQ-003-PRS-F025) | ERPNext's own schedule |
-| Remarks | Where any of these is stated, ERPNext's own "Against Supplier Invoice" with BT-1 and BT-2 first, which ERPNext writes only into empty remarks and its ledger entries take, then: for a return and a corrected invoice (`384`), the numbers of the invoices it corrects (BT-25); for any, the purchase order (BT-13) and the supplier's sales order (BT-14), each as stated, with its date (BT-X-147, BT-X-146) | Empty, for ERPNext to fill |
+| Remarks | Where any of these is stated, ERPNext's own "Against Supplier Invoice" with BT-1 and BT-2 first, which ERPNext writes only into empty remarks and its ledger entries take, then: the numbers of the invoices it names (BT-25), as those it corrects for a return and a corrected invoice (`384`), as those it refers to for any other, such as a debit note sent as an invoice; for any, the purchase order (BT-13) and the supplier's sales order (BT-14), each as stated, with its date (BT-X-147, BT-X-146) | Empty, for ERPNext to fill |
 | Line: item | REQ-003-PRS-F017 | No item |
 | Line: item name, description | BT-153, BT-154 | The intake waits; for the description, the item name |
 | Line: supplier's part number, a field the app adds to the line | BT-155 | Empty |
@@ -276,7 +276,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 - Two payment terms, each with its due date and a partial amount, adding up to the grand total, give two schedule rows with their due dates, amounts and terms, and no discount; terms whose amounts don't add up give ERPNext's schedule and a warning naming them, and so do rows ERPNext refuses and rows a cent off the draft's grand total; a single term with a Skonto and no partial amount gives no rows and no warning (`test_payment_terms_give_the_payment_schedule`, `test_payment_terms_that_dont_add_up_leave_erpnexts_schedule`, `test_a_schedule_erpnext_refuses_leaves_erpnexts_own`, `test_a_schedule_a_cent_off_leaves_erpnexts_own`, in a bench).
 - An e-invoice naming its purchase order and the supplier's sales order, with their dates, gives remarks starting with ERPNext's "Against Supplier Invoice" and naming both; a line's delivery note gives its reference and date on the line; an EXTENDED invoice's freight charge gives a line with the freight's amount and the item tax template of its VAT category, and the draft's totals match the e-invoice's (`test_orders_delivery_notes_and_logistics_charges_reach_the_draft`, in a bench).
 - With "Nos" and "Stk" both carrying `H87`, a line of an item whose stock unit is "Stk" gets "Stk", and a line without an item gives Waiting, naming `H87` by its name in the reason and the row to pick in; the operator's pick of "Nos" then makes the draft (`test_the_unit_to_pick_is_named`, in a bench).
-- A credit note `381` naming invoice `RE-1001` gives a return against no purchase invoice, with negative quantities and `RE-1001` in its remarks; an invoice `384` with a negative net total gives a return; one `384` with a positive net total gives Waiting naming the code.
+- A credit note `381` naming invoice `RE-1001` gives a return against no purchase invoice, with negative quantities and `RE-1001` in its remarks; an invoice `380` naming `RE-1001` gives an invoice that refers to `RE-1001` in its remarks; an invoice `384` with a negative net total gives a return; one `384` with a positive net total gives Waiting naming the code.
 - A due date later than the supplier's payment terms allow gives ERPNext's due date and the warning naming BT-9.
 - A freight charge gives a line named after its reason, in the Default Stock UOM, with the company's Default Cost of Goods Sold Account.
 - A line of 1.5 `HUR` without an item gives a line of 1.5 hours whose stock unit is the hour, at a conversion factor of 1.

@@ -323,6 +323,37 @@ def test_a_return_gives_a_credit_note_naming_the_invoice_it_returns_against() ->
     )
 
 
+def test_a_debit_note_gives_an_invoice_naming_the_invoice_it_adjusts() -> None:
+    invoice = to_invoice(
+        records(
+            invoice={"is_debit_note": 1, "return_against": "ACC-SINV-2026-00000"},
+            returned_invoice={"posting_date": date(2026, 10, 30)},
+        )
+    )
+    assert invoice.type_code == "380"  # BT-3
+    assert invoice.preceding_invoices == (  # BT-25, BT-26
+        PrecedingInvoice(number="ACC-SINV-2026-00000", issue_date=date(2026, 10, 30)),
+    )
+
+
+def test_is_debit_note_that_is_neither_0_nor_1_is_refused_naming_the_reference() -> None:
+    with pytest.raises(MappingError) as refused:
+        to_invoice(records(invoice={"is_debit_note": 2, "return_against": "ACC-SINV-2026-00000"}))
+    assert (refused.value.term, refused.value.field) == (
+        "BT-25",
+        "Is Rate Adjustment Entry (Debit Note)",
+    )
+
+
+def test_a_debit_notes_reference_is_named_as_its_form_names_it() -> None:
+    debit_note = records(
+        invoice={"is_debit_note": 1, "return_against": "ACC-SINV-2026-00000"},
+        returned_invoice={"posting_date": date(2026, 10, 30)},
+    )
+    assert term_labels(debit_note)["BT-25"] == "Adjustment Against"
+    assert term_labels(records())["BT-25"] == "Return Against"
+
+
 def test_is_return_stored_as_text_is_read_as_its_number() -> None:
     assert to_invoice(records(invoice={"is_return": "0"})).type_code == "380"
     assert to_invoice(records(invoice={"is_return": "1"})).type_code == "381"
@@ -1519,7 +1550,30 @@ def test_skonto_without_a_posting_date_is_refused() -> None:
 @pytest.mark.parametrize(
     ("changes", "field", "row"),
     [
-        ({"invoice": {"is_debit_note": 1}}, "Is Rate Adjustment Entry (Debit Note)", None),
+        ({"invoice": {"is_debit_note": 1}}, "Adjustment Against", None),
+        (
+            {
+                "invoice": {
+                    "is_debit_note": 1,
+                    "return_against": "ACC-SINV-2026-00000",
+                    "items": [line(1, qty=0.0, rate=10.0, amount=10.0, net_amount=10.0)],
+                },
+                "line_codes": [codes()],
+            },
+            "Quantity",
+            1,
+        ),
+        (
+            {
+                "invoice": {
+                    "is_return": 1,
+                    "items": [line(1, qty=0.0, rate=10.0, amount=-10.0, net_amount=-10.0)],
+                },
+                "line_codes": [codes()],
+            },
+            "Quantity",
+            1,
+        ),
         ({"invoice": {"is_cash_or_non_trade_discount": 1}}, "Is Cash or Non Trade Discount", None),
         ({"invoice": {"write_off_amount": 1.8}}, "Write Off Amount", None),
         ({"invoice": {"discount_amount": -10.0}}, "Additional Discount Amount", None),

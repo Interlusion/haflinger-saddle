@@ -278,13 +278,15 @@ def _shown(value: object) -> str:
 
 
 def _remarks(invoice: Invoice, is_return: bool) -> str | None:
-    """The numbers of the invoices a return or a corrected invoice (`384`) corrects (BT-25), and
-    the purchase order (BT-13) and the supplier's sales order (BT-14), each with its date
+    """The numbers of the invoices the e-invoice names (BT-25), which a return or a corrected
+    invoice (`384`) corrects and another refers to, as a debit note sent as an invoice; and the
+    purchase order (BT-13) and the supplier's sales order (BT-14), each with its date
     (BT-X-147, BT-X-146)."""
     remarks: list[str] = []
     corrected = _corrected(invoice)
-    if (is_return or invoice.type_code == _CORRECTED) and corrected:
-        remarks.append(f"Corrects {', '.join(corrected)}")
+    if corrected:
+        corrects = is_return or invoice.type_code == _CORRECTED
+        remarks.append(f"{'Corrects' if corrects else 'Refers to'} {', '.join(corrected)}")
     orders = (
         ("Purchase order", invoice.purchase_order_reference, invoice.purchase_order_date),
         ("Supplier's sales order", invoice.sales_order_reference, invoice.sales_order_date),
