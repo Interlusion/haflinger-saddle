@@ -1,6 +1,7 @@
-"""The app's fields on the customer and the sales invoice, and its settings for them: the
-e-invoice profile (REQ-002-PRS-F001), the delivery date (REQ-002-PRS-F008), the buyer reference
-(REQ-002-PRS-F009) and the default mode of payment (REQ-002-PRS-F014).
+"""The app's fields on the company, the customer and the sales invoice, and its settings for
+them: the e-invoice profile (REQ-002-PRS-F001), the delivery date (REQ-002-PRS-F008), the buyer
+reference (REQ-002-PRS-F009), the default mode of payment (REQ-002-PRS-F014) and the company's
+tax number (REQ-002-PRS-F017).
 
 In the form, choosing the customer gives its profile and buyer reference (`customer_values`).
 The rules run when a sales invoice is validated, at each save and at submit, after ERPNext's
@@ -24,7 +25,7 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import getdate
 
-from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE
+from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE, TAX_NUMBER
 
 SETTINGS = "Haflinger Saddle Settings"
 DEFAULT_PROFILE = "default_e_invoice_profile"
@@ -47,6 +48,16 @@ CUSTOMER_TAB = "haflinger_e_invoice_tab"
 
 # The custom fields, with the app's module added by `haflinger_saddle.install`.
 CUSTOM_FIELDS = {
+    "Company": [
+        {
+            "fieldname": TAX_NUMBER,
+            "fieldtype": "Data",
+            "label": "Tax number",
+            "description": "The Steuernummer, such as 12/345/67890. The e-invoice states it beside "
+            "the VAT ID in Tax ID, and instead of it on an invoice not subject to VAT.",
+            "insert_after": "tax_id",
+        },
+    ],
     "Customer": [
         # A tab of their own: after a section, ERPNext's form shows them on its Items tab.
         {

@@ -48,7 +48,12 @@ from haflinger import (
 
 from haflinger_saddle import gather, invoice_fields, kept
 from haflinger_saddle.mapping.errors import MappingError
-from haflinger_saddle.mapping.sales_invoice import Records, term_labels, to_invoice
+from haflinger_saddle.mapping.sales_invoice import (
+    Records,
+    check_seller_named,
+    term_labels,
+    to_invoice,
+)
 from haflinger_saddle.zugferd import NoZugferdPdfError, missing_program, zugferd_pdf
 
 # Seconds for making the e-invoice, below the 120 a Frappe bench gives a web request.
@@ -272,6 +277,11 @@ def _make_e_invoice(doc: Document, profile: str, deadline: float) -> Made:
         _refuse([_Section(None, [escape_html(str(error))])], deadline)
     labels = term_labels(records)
     model = _before_write(doc, mapped, deadline)
+    try:
+        # With what other apps added, such as a seller identifier (REQ-002-PRS-F017).
+        check_seller_named(records, model)
+    except MappingError as error:
+        _refuse([_Section(None, [_refusal(error)])], deadline)
     try:
         content = write_cii(model, timeout=_remaining(deadline))
     except InvoiceWriteError as error:

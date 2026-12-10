@@ -49,6 +49,8 @@ from haflinger_saddle.mapping.identifiers import compact, vat_id
 # The app's fields on the sales invoice (REQ-002-PRS-F008, REQ-002-PRS-F009).
 DELIVERY_DATE = "haflinger_delivery_date"
 BUYER_REFERENCE = "haflinger_buyer_reference"
+# The company's tax number, the Steuernummer, a field the app adds (REQ-002-PRS-F017).
+TAX_NUMBER = "haflinger_tax_number"
 
 # BT-24 for each e-invoice profile (REQ-002-PRS-F001), as Haflinger writes them.
 _SPECIFICATIONS = {
@@ -65,8 +67,12 @@ _EMAIL = "EM"
 _DISCOUNT = "95"
 # An intra-community supply, whose deliver-to address is the customer's where no other is named.
 _INTRA_COMMUNITY = "K"
-# Not subject to VAT, which the e-invoice can't state (REQ-002-PRS-F011).
+# Not subject to VAT: an invoice of such lines alone, stated without VAT identifiers
+# (REQ-002-PRS-F017).
 _NOT_SUBJECT_TO_VAT = "O"
+# The company's fields of REQ-002-PRS-F017, as its form shows them.
+_TAX_NUMBER = "Tax number (Company)"
+_REGISTER_NUMBER = "Register Number (Company)"
 # The payment means codes of a credit transfer, which state the account to pay into (BG-17).
 _CREDIT_TRANSFERS = frozenset({"30", "42", "58"})
 # What ERPNext's item tax rates hold for a tax account that doesn't apply to the line.
@@ -595,14 +601,47 @@ def _seller_contact(records: Records) -> Contact | None:
     return terms if terms != Contact() else None
 
 
+def _not_subject_to_vat(records: Records) -> bool:
+    """Whether the invoice's lines are not subject to VAT, which they are all or none of
+    (REQ-002-PRS-F017)."""
+    line_codes = records["line_codes"]
+    return bool(line_codes) and all(
+        codes["vat_category"] == _NOT_SUBJECT_TO_VAT for codes in line_codes
+    )
+
+
+def _register_number(company: Mapping[str, object]) -> Identifier | None:
+    """BT-30: ERPNext Germany's register number of the company, after its register type."""
+    number = _text(company, "register_number", term="BT-30", label=_REGISTER_NUMBER)
+    if number is None:
+        return None
+    kind = _text(company, "register_type", term="BT-30", label="Register Type (Company)")
+    # As "HRB 12345", where the number doesn't hold its type already.
+    if kind and not number.strip().startswith(kind):
+        number = f"{kind} {number}"
+    return Identifier(value=number)
+
+
 def _seller(records: Records) -> Party:
     invoice, company = records["invoice"], records["company"]
     tax_id = _text(invoice, "company_tax_id", term="BT-31")
     vat = vat_id(tax_id)
+    tax_number = _text(company, TAX_NUMBER, term="BT-32", label=_TAX_NUMBER)
+    if tax_id is not None and vat is None and tax_number not in {None, tax_id.strip()}:
+        # Beside the tax number, a Tax ID that isn't a VAT identifier would go unstated.
+        label = _LABELS["company_tax_id"]
+        raise MappingError(
+            f"{label} holds {tax_id!r}, which is neither a VAT identifier nor the {_TAX_NUMBER}: "
+            "enter the VAT identifier, or clear it",
+            term="BT-31",
+            field=label,
+        )
     return Party(
         name=_text(company, "company_name", term="BT-27", label="Company"),
-        vat_id=vat,  # BT-31
-        tax_registration_id=tax_id if vat is None else None,  # BT-32
+        legal_registration_id=_register_number(company),  # BT-30
+        # BT-31; none on an invoice not subject to VAT (BR-O-02).
+        vat_id=None if _not_subject_to_vat(records) else vat,
+        tax_registration_id=tax_number or (tax_id if vat is None else None),  # BT-32
         electronic_address=_email(  # BT-34
             _text(company, "email", term="BT-34", label="Email (Company)")
         ),
@@ -616,9 +655,10 @@ def _buyer(records: Records) -> Party:
     email = _text(invoice, "contact_email", term="BT-49") or _text(
         records["customer"], "email_id", term="BT-49", label="Email Id (Customer)"
     )
+    buyer_vat = vat_id(_text(invoice, "tax_id", term="BT-48"))
     return Party(
         name=_text(invoice, "customer_name", term="BT-44"),
-        vat_id=vat_id(_text(invoice, "tax_id", term="BT-48")),
+        vat_id=None if _not_subject_to_vat(records) else buyer_vat,  # BR-O-02
         electronic_address=_email(email),  # BT-49
         **_address(invoice, "customer_address", records["customer_address"]),  # BG-8
     )
@@ -712,7 +752,7 @@ def _preceding_invoices(records: Records, adjusts: bool) -> tuple[PrecedingInvoi
 
 def _refuse_cases(invoice: Mapping[str, object], records: Records, is_return: bool) -> None:
     """Stop where the e-invoice can't state the invoice as the books hold it
-    (REQ-002-PRS-F011); a line not subject to VAT is refused with the lines."""
+    (REQ-002-PRS-F011)."""
     precisions = records["precisions"]
     for name, term, reason in (
         (
@@ -890,16 +930,21 @@ def _lines(records: Records, is_return: bool) -> list[_Line]:
         raise MappingError(
             f"{len(line_codes)} lines' codes were looked up for {len(items)} items", field=_ITEMS
         )
+    categories = [codes["vat_category"] for codes in line_codes]
+    if _NOT_SUBJECT_TO_VAT in categories:
+        # Not subject to VAT, all lines or none (BR-O-12, BR-O-11).
+        for number, category in enumerate(categories, 1):
+            if category != categories[0]:
+                raise MappingError(
+                    f"The VAT category of line {number} is {category} and of line 1 "
+                    f"{categories[0]}: an invoice not subject to VAT ({_NOT_SUBJECT_TO_VAT}) "
+                    "has no line of another category (BR-O-12)",
+                    term="BT-151",
+                    field=_ITEMS,
+                    row=number,
+                )
     lines: list[_Line] = []
     for number, (item, codes) in enumerate(zip(items, line_codes, strict=True), 1):
-        if codes["vat_category"] == _NOT_SUBJECT_TO_VAT:
-            raise MappingError(
-                f"The VAT category of line {number} is {_NOT_SUBJECT_TO_VAT}, not subject to VAT, "
-                "which forbids the VAT identifiers the e-invoice states (BR-O-02)",
-                term="BT-151",
-                field=_ITEMS,
-                row=number,
-            )
 
         def amount(
             name: str, term: str, item: Mapping[str, object] = item, row: int = number
@@ -931,7 +976,10 @@ def _lines(records: Records, is_return: bool) -> list[_Line]:
                     net_amount=net_amount,  # BT-131
                     net_price=price,  # BT-146
                     vat_category_code=codes["vat_category"],  # BT-151
-                    vat_rate=_line_rate(item, taxes, records, number),  # BT-152
+                    # BT-152; none where the line is not subject to VAT (BR-O-05).
+                    vat_rate=None
+                    if codes["vat_category"] == _NOT_SUBJECT_TO_VAT
+                    else _line_rate(item, taxes, records, number),
                     item_name=_text(
                         item,
                         "item_name",
@@ -1050,7 +1098,9 @@ def _vat_breakdown(
                 taxable_amount=taxable[key],  # BT-116
                 tax_amount=_signed(tax[key], False),  # BT-117
                 category_code=key[0],  # BT-118
-                rate=key[1],  # BT-119
+                # BT-119; 0 where the lines state none, not subject to VAT, as XRechnung
+                # requires a rate (BR-DE-14).
+                rate=Decimal(0) if key[1] is None else key[1],
                 exemption_reason=reason,  # BT-120
                 exemption_reason_code=reason_code,  # BT-121
             )
@@ -1325,6 +1375,11 @@ def term_labels(records: Records) -> dict[str, str]:
         labels.pop("BT-73")
         labels.pop("BT-74")
     labels.update(_RECORD_TERMS)
+    company = records["company"]
+    if _text(company, TAX_NUMBER, label=_TAX_NUMBER) is not None:
+        labels["BT-32"] = _TAX_NUMBER
+    if _text(company, "register_number", label=_REGISTER_NUMBER) is not None:
+        labels["BT-30"] = _REGISTER_NUMBER
     # Where a group states the invoice's own exemption text.
     if _own_exemption_reason(invoice) is not None and any(
         codes["vat_category"] in _EXEMPTION_CATEGORIES and not codes["from_item_template"]
@@ -1371,3 +1426,27 @@ def term_labels(records: Records) -> dict[str, str]:
         if delivery is not None:
             labels[deliver_to] = f"{label} ({_LABELS[delivery]})"
     return labels
+
+
+def check_seller_named(records: Records, invoice: Invoice) -> None:
+    """An invoice not subject to VAT, as other apps leave it (REQ-002-PRS-F013), names the
+    seller by its tax number, which German law then needs, and by a register number or another
+    seller identifier (BR-CO-26), as it states no VAT identifier (REQ-002-PRS-F017)."""
+    if not _not_subject_to_vat(records):
+        return
+    seller = invoice.seller or Party()
+    if seller.tax_registration_id is None:
+        raise MappingError(
+            f"{_TAX_NUMBER} is empty: an invoice not subject to VAT states no VAT identifier, and "
+            "German law then asks for the tax number",
+            term="BT-32",
+            field=_TAX_NUMBER,
+        )
+    if seller.legal_registration_id is None and not seller.identifiers:
+        raise MappingError(
+            f"{_REGISTER_NUMBER} is empty: an invoice not subject to VAT states no VAT "
+            "identifier, and names the company by its register number, ERPNext Germany's, or by "
+            "a seller identifier another app adds",
+            term="BT-30",
+            field=_REGISTER_NUMBER,
+        )
