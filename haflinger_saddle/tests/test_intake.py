@@ -33,6 +33,7 @@ from frappe.client import set_value
 from frappe.core.doctype.file.file import File
 from frappe.desk.form.save import savedocs
 from frappe.email.receive import InboundMail
+from frappe.gettext.translate import compile_translations
 from frappe.locale import get_number_format
 from frappe.model.document import Document
 from frappe.utils import fmt_money, formatdate, now_datetime
@@ -617,6 +618,56 @@ class TestIntakeLifecycle(IntakeTestCase):
         # A company not recognized: its VAT identifier, as the company's tax ID, recognizes it.
         unknown.db_set("company", None)
         self.assertIn("Tax ID", next_step(unknown))
+
+    def in_language(self, lang: str) -> None:
+        """The current user's language, with the app's German compiled, for the test."""
+        compile_translations("haflinger_saddle", "de", force=True)
+        frappe.translate.clear_cache()
+        self.addCleanup(frappe.translate.clear_cache)
+        self.addCleanup(setattr, frappe.local, "lang", frappe.local.lang)
+        frappe.local.lang = lang
+
+    def test_the_next_step_is_the_same_in_any_of_the_apps_languages(self):
+        # The reason stays in the language it was written in (REQ-001-PRS-NF004).
+        waiting = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        waiting.append("units", {"unit_code": "H87"}).db_insert()
+        cases = {
+            "en": {
+                "Einheit zu wählen für H87: Stück, Einheit": "Pick the unit",
+                "Einheit zu wählen für H87: keiner Einheit zugeordnet": "code list",
+                "Entwurf gelöscht": "for a new draft",
+                "die Zeit zum Lesen war abgelaufen, bevor der Entwurf erstellt war": (
+                    "Click Create draft."
+                ),
+                "der Entwurf konnte nicht erstellt werden; ein Administrator findet den Grund im "
+                "Fehlerprotokoll": "Error Log",
+            },
+            "de": {
+                "a unit to pick for H87: Nos, Unit": "Maßeinheit für jeden Code",
+                "a unit to pick for H87: no unit carries it": "Code-Liste",
+                "draft deleted": "für einen neuen Entwurf",
+                "the reading's time was up before the draft was made": (
+                    "Klicken Sie auf Entwurf erstellen."
+                ),
+                "the draft couldn't be made; an administrator finds why in the Error Log": (
+                    "Fehlerprotokoll"
+                ),
+            },
+        }
+        for lang, reasons in cases.items():
+            self.in_language(lang)
+            for reason, step in reasons.items():
+                waiting.db_set("draft_reason", intake._text(reason))
+                with self.subTest(lang=lang, reason=reason):
+                    self.assertIn(step, self.next_step(waiting))
+
+    def test_what_was_read_is_labelled_in_german(self):
+        doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        self.in_language("de")
+        shown = intake.read_values_html(doc)
+        for said in ("Rechnungsdatum", "Positionen", "Umsatzsteueraufschlüsselung"):
+            self.assertIn(said, shown)
+        self.assertNotIn("Issue date", shown)
 
     def test_several_intakes_are_closed_at_once(self):
         waiting = self.read(self.received(("rechnung.xml", ubl_invoice())))

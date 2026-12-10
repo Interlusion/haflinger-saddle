@@ -15,6 +15,10 @@ USER frappe
 # Only what pip needs to install the app and its dependencies, so that the image is built again
 # when they change, not when the code does.
 WORKDIR /home/frappe/frappe-bench
+# The mounted checkout belongs to the host's user, which in CI isn't frappe's uid: Git refuses
+# such a repository, and Frappe's extraction of the texts to translate asks Git what it ignores
+# (REQ-001-PRS-NF004).
+RUN git config --global --add safe.directory /home/frappe/frappe-bench/apps/haflinger_saddle
 # Frappe would download it on the first print otherwise (REQ-002-PRS-F004).
 RUN bench setup-chrome
 COPY --chown=frappe:frappe pyproject.toml README.md LICENSE apps/haflinger_saddle/
