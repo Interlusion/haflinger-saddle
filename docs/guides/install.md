@@ -35,6 +35,27 @@ The ZUGFeRD PDF of an outgoing invoice needs two programs on the system. Without
 - **Ghostscript**, as the package `ghostscript` on Debian and Ubuntu.
 - **The Chromium Frappe prints with**, where the print format prints with Chrome, as ERPNext's do. Run `bench setup-chrome` in the bench once, which downloads it, about 300 MB. Without it, the app doesn't let Frappe download it during a submit: the invoice keeps its XML, and says to run the command. On x86-64 Debian and Ubuntu, Chromium also needs ATK's bridge, the package `libatk-bridge2.0-0t64` (`libatk-bridge2.0-0` before Debian 13 and Ubuntu 24.04), which ERPNext's official image lacks.
 
+### Coming from eu_einvoice
+
+eu_einvoice, another app for e-invoices, keeps each received e-invoice on its E Invoice Import, which goes when the app is uninstalled. Before uninstalling it, attach each import's E-Invoice file to its purchase invoice where the purchase invoice doesn't hold it already, and upload the e-invoices of imports not yet booked again in the E-Invoice Intake list, once Haflinger Saddle is installed.
+
+Uninstalling eu_einvoice leaves its custom fields on the forms. One of them, Purchase Invoice's "E Invoice Import", links to a DocType that went with that app, and installing Haflinger Saddle then fails with `WrongOptionsDoctypeLinkError`, as would any other change to the Purchase Invoice form (seen with eu_einvoice 16.4.0 on 2026-12-10). Delete that field after the uninstall, before the install:
+
+```bash
+bench --site <site> uninstall-app eu_einvoice
+bench --site <site> execute frappe.delete_doc --args '["Custom Field", "Purchase Invoice-e_invoice_import"]'
+bench --site <site> install-app haflinger_saddle
+```
+
+The app reads none of eu_einvoice's other fields, which are on its "E Invoicing" tab and named without the app's `haflinger_` in front; the app's own are on the "E-Invoice" tab. Carry over, for each customer:
+
+- **Its buyer reference**: copy eu_einvoice's Buyer Reference (`buyer_reference`), a public buyer's Leitweg-ID or another customer's reference, into the app's Buyer reference (`haflinger_buyer_reference`).
+- **Its profile**, from eu_einvoice's E Invoice Profile: XRECHNUNG gives XRechnung; an empty one, which gave no e-invoice, gives None; the others give EN 16931. Set it where it isn't the app's default ([The company and its customers](#the-company-and-its-customers)).
+
+A sales invoice takes the customer's Buyer reference, at the latest at the submit. Where a draft sales invoice or an open sales order holds another one in eu_einvoice's field, such as a Leitweg-ID for one office, enter it in the invoice's Buyer reference. The app doesn't read eu_einvoice's Electronic Address of the company or the customer either: it states the company's e-mail address as the seller's and the invoice contact's as the buyer's (BT-34, BT-49).
+
+eu_einvoice's fields can then be deleted, logged in as Administrator, who created them, in the Custom Field list, or with `frappe.delete_doc` as above.
+
 ## Setting up
 
 What the app reads from ERPNext, and where to set it. A record that lacks what it needs refuses the submit, naming the record and the field (REQ-001-PRS-F004).
