@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import patch
 
 import frappe
+from erpnext.controllers.sales_and_purchase_return import make_return_doc
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, getdate, nowdate
 
@@ -334,6 +335,25 @@ class TestDeliveryDate(FieldsTestCase):
         invoice.submit()
         self.assertEqual(getdate(invoice.posting_date), getdate(nowdate()))
         self.assertEqual(getdate(invoice.get(DELIVERY_DATE)), getdate(nowdate()))
+
+    def test_a_return_or_debit_note_takes_the_date_of_the_invoice_it_names(self):
+        original = sales_invoice(
+            customer("Example Firma"),
+            posting_date="2026-11-03",
+            set_posting_time=1,
+            due_date=add_days(nowdate(), 30),
+        )
+        original.submit()
+        debit_note = sales_invoice(
+            customer("Example Firma"),
+            is_debit_note=1,
+            return_against=original.name,
+            due_date=add_days(nowdate(), 30),
+        )
+        self.assertEqual(getdate(debit_note.get(DELIVERY_DATE)), getdate("2026-11-03"))
+        returned = make_return_doc("Sales Invoice", original.name)
+        returned.insert()
+        self.assertEqual(getdate(returned.get(DELIVERY_DATE)), getdate("2026-11-03"))
 
     def test_a_date_the_operator_changes_stays_and_isnt_copied(self):
         invoice = sales_invoice(

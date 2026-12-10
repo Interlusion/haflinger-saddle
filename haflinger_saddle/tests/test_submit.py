@@ -14,7 +14,15 @@ import frappe
 from erpnext.controllers.sales_and_purchase_return import make_return_doc
 from frappe.model.document import Document
 from frappe.utils import getdate
-from haflinger import Finding, Identifier, Invoice, Party, write_cii
+from haflinger import (
+    Finding,
+    Identifier,
+    Invoice,
+    Party,
+    PrecedingInvoice,
+    read_invoice,
+    write_cii,
+)
 from haflinger.pdf import extract_xml
 
 from haflinger_saddle import codes, kept, submit
@@ -604,9 +612,21 @@ class TestRefusedCases(SubmitTestCase):
         account = self.expense_account()
         cost_center = frappe.get_cached_value("Company", COMPANY, "cost_center")
         cases: dict[str, tuple[str, dict[str, Any]]] = {
-            "a debit note": (
-                "Debit Note",
-                {"is_debit_note": 1, "return_against": original.name},
+            "a debit note naming no invoice": ("Adjustment Against", {"is_debit_note": 1}),
+            "a line of quantity 0": (
+                "Quantity",
+                {
+                    "is_debit_note": 1,
+                    "return_against": original.name,
+                    "items": [
+                        {
+                            "item_code": self.services,
+                            "qty": 0,
+                            "rate": 10,
+                            "item_tax_template": VAT_19,
+                        }
+                    ],
+                },
             ),
             "a tax row not on the net total": (
                 "Actual",
@@ -719,3 +739,15 @@ class TestReturn(SubmitTestCase):
         returned.insert()
         returned.submit()
         self.assertIn(b"<ram:TypeCode>381</ram:TypeCode>", self.kept_e_invoice(returned))
+
+    def test_a_debit_note_is_submitted_naming_the_invoice_it_adjusts(self):
+        invoice = self.sales_invoice(set_posting_time=1, posting_date="2026-11-03")
+        invoice.submit()
+        debit_note = self.sales_invoice(is_debit_note=1, return_against=invoice.name)
+        debit_note.submit()
+        stated = read_invoice(self.kept_e_invoice(debit_note)).invoice
+        self.assertEqual(stated.type_code, "380")
+        self.assertEqual(
+            stated.preceding_invoices,
+            (PrecedingInvoice(number=invoice.name, issue_date=getdate(invoice.posting_date)),),
+        )

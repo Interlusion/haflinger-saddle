@@ -707,6 +707,14 @@ def test_a_return_gets_no_schedule() -> None:
     assert (draft.is_return, draft.schedule, draft.schedule_warning) == (True, (), None)
 
 
+def test_an_invoice_naming_an_earlier_one_refers_to_it_in_the_remarks() -> None:
+    # As a debit note goes, an invoice for an amount added to an earlier one.
+    draft = to_draft(invoice(preceding_invoices=(PrecedingInvoice(number="RE-1001"),)), PRECISIONS)
+    assert not draft.is_return
+    assert draft.remarks is not None
+    assert "RE-1001" in draft.remarks
+
+
 def test_the_orders_are_named_in_the_remarks() -> None:
     draft = to_draft(
         invoice(
