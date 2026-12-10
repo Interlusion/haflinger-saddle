@@ -26,6 +26,7 @@ from frappe.model.document import Document
 from frappe.utils import getdate
 
 from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE, TAX_NUMBER
+from haflinger_saddle.texts import N_
 
 SETTINGS = "Haflinger Saddle Settings"
 DEFAULT_PROFILE = "default_e_invoice_profile"
@@ -36,12 +37,7 @@ PROFILE = "haflinger_e_invoice_profile"
 DELIVERY_DATE_FOLLOWED = "haflinger_delivery_date_followed"
 NO_E_INVOICE = "None"
 _PROFILES = "\nEN 16931\nXRechnung\nNone"
-# What each profile gives, as the fields' descriptions say it.
-_PROFILE_CHOICES = (
-    "EN 16931: a ZUGFeRD PDF, a readable invoice with the XML inside, for businesses. "
-    "XRechnung: the XML alone, as German public buyers require. "
-    "None: no e-invoice, as for consumers and buyers abroad."
-)
+
 
 # The customer's tab of the app's fields (REQ-002-PRS-F001).
 CUSTOMER_TAB = "haflinger_e_invoice_tab"
@@ -52,9 +48,11 @@ CUSTOM_FIELDS = {
         {
             "fieldname": TAX_NUMBER,
             "fieldtype": "Data",
-            "label": "Tax number",
-            "description": "The Steuernummer, such as 12/345/67890. The e-invoice states it beside "
-            "the VAT ID in Tax ID, and instead of it on an invoice not subject to VAT.",
+            "label": N_("Tax number"),
+            "description": N_(
+                "The Steuernummer, such as 12/345/67890. The e-invoice states it beside the VAT ID "
+                "in Tax ID, and instead of it on an invoice not subject to VAT."
+            ),
             "insert_after": "tax_id",
         },
     ],
@@ -63,23 +61,28 @@ CUSTOM_FIELDS = {
         {
             "fieldname": CUSTOMER_TAB,
             "fieldtype": "Tab Break",
-            "label": "E-Invoice",
+            "label": N_("E-Invoice"),
             "insert_after": "tax_withholding_category",
         },
         {
             "fieldname": PROFILE,
             "fieldtype": "Select",
-            "label": "E-invoice profile",
+            "label": N_("E-invoice profile"),
             "options": _PROFILES,
-            "description": f"The e-invoice this customer accepts. {_PROFILE_CHOICES} Empty: None "
-            "for an individual, else the default in Haflinger Saddle Settings.",
+            # Each profile's choices, in full in each description, which is translated whole.
+            "description": N_(
+                "The e-invoice this customer accepts. EN 16931: a ZUGFeRD PDF, a readable invoice "
+                "with the XML inside, for businesses. XRechnung: the XML alone, as German public "
+                "buyers require. None: no e-invoice, as for consumers and buyers abroad. Empty: "
+                "None for an individual, else the default in Haflinger Saddle Settings."
+            ),
             "insert_after": CUSTOMER_TAB,
         },
         {
             "fieldname": BUYER_REFERENCE,
             "fieldtype": "Data",
-            "label": "Buyer reference",
-            "description": "For a public buyer, its Leitweg-ID, which XRechnung requires.",
+            "label": N_("Buyer reference"),
+            "description": N_("For a public buyer, its Leitweg-ID, which XRechnung requires."),
             "insert_after": PROFILE,
         },
     ],
@@ -88,9 +91,14 @@ CUSTOM_FIELDS = {
             # Not taken over by a copy, nor by Auto Repeat: it follows the customer then.
             "fieldname": PROFILE,
             "fieldtype": "Select",
-            "label": "E-invoice profile",
+            "label": N_("E-invoice profile"),
             "options": _PROFILES,
-            "description": f"The e-invoice made at submit, from the customer's. {_PROFILE_CHOICES}",
+            "description": N_(
+                "The e-invoice made at submit, from the customer's. EN 16931: a ZUGFeRD PDF, a "
+                "readable invoice with the XML inside, for businesses. XRechnung: the XML alone, "
+                "as German public buyers require. None: no e-invoice, as for consumers and buyers "
+                "abroad."
+            ),
             "insert_after": "tax_id",
             "print_hide": 1,
             "no_copy": 1,
@@ -98,7 +106,7 @@ CUSTOM_FIELDS = {
         {
             "fieldname": BUYER_REFERENCE,
             "fieldtype": "Data",
-            "label": "Buyer reference",
+            "label": N_("Buyer reference"),
             "insert_after": PROFILE,
             "no_copy": 1,
         },
@@ -106,16 +114,18 @@ CUSTOM_FIELDS = {
             # Not taken over by a copy, an amendment or Auto Repeat.
             "fieldname": DELIVERY_DATE,
             "fieldtype": "Date",
-            "label": "Delivery date",
-            "description": "The date of supply the e-invoice states. Until you change it, the "
-            "latest posting date of the delivery notes the lines come from, else the posting date.",
+            "label": N_("Delivery date"),
+            "description": N_(
+                "The date of supply the e-invoice states. Until you change it, the latest posting "
+                "date of the delivery notes the lines come from, else the posting date."
+            ),
             "insert_after": "due_date",
             "no_copy": 1,
         },
         {
             "fieldname": DELIVERY_DATE_FOLLOWED,
             "fieldtype": "Date",
-            "label": "Delivery date followed",
+            "label": N_("Delivery date followed"),
             "insert_after": DELIVERY_DATE,
             "hidden": 1,
             "read_only": 1,

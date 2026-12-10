@@ -56,6 +56,7 @@ import frappe
 from erpnext.controllers.accounts_controller import _get_taxes_and_charges
 from erpnext.stock.get_item_details import get_item_tax_map
 from frappe import _
+from frappe.gettext.translate import get_locales
 from frappe.locale import get_number_format
 from frappe.model import no_value_fields, table_fields
 from frappe.model.document import Document
@@ -72,7 +73,7 @@ from frappe.utils import (
 from frappe.utils.background_jobs import is_job_enqueued
 from rq.timeouts import BaseTimeoutException
 
-from haflinger_saddle import codes, intake_permissions, kept, reading, recognition
+from haflinger_saddle import codes, intake_permissions, kept, read_labels, reading, recognition
 from haflinger_saddle.database import ends_the_transaction, of_the_database
 from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.addresses import read_address_fields
@@ -494,8 +495,11 @@ def _draft_step(doc: Document) -> str:
     reason = doc.draft_reason
     if not reason:
         return _("Click Create draft.")
-    if reason.startswith(_text(_unit_reason(""))):
-        if any(not row.uom for row in doc.units) and _text(_no_unit()) in reason:
+    # The reason is in the language it was written in, which may be another than the reader's.
+    languages = _languages()
+    if any(reason.startswith(_text(_unit_template(lang).split("{0}")[0])) for lang in languages):
+        no_unit = any(_text(_no_unit(lang)) in reason for lang in languages)
+        if any(not row.uom for row in doc.units) and no_unit:
             return _(
                 "Pick the unit of measure for each code under Units, save, then click Create "
                 "draft. So that the next e-invoice takes a code no unit carries, link its unit to "
@@ -507,14 +511,14 @@ def _draft_step(doc: Document) -> str:
                 "Pick the unit of measure for each code under Units, save, then click Create draft."
             )
         return _("The units are picked: click Create draft.")
-    if reason == _text(_time_up()):
+    if _written(reason, _time_up):
         return _("Click Create draft.")
-    if reason == _text(_("draft deleted")):
+    if _written(reason, _draft_deleted):
         return _(
             "Click Create draft for a new draft; to reject the invoice, close the intake with the "
             "reason."
         )
-    if reason == _text(_draft_stopped()):
+    if _written(reason, _draft_stopped):
         return _(
             "Click Create draft to try again; where it fails again, tell the administrator, who "
             "finds why in the Error Log."
@@ -524,6 +528,17 @@ def _draft_step(doc: Document) -> str:
         "e-invoice, as a credit note with a negative net total, enter the purchase invoice by "
         "hand from it, then close the intake."
     )
+
+
+def _languages() -> list[str]:
+    """The languages the app writes its texts in: English, and each it has a translation for."""
+    return ["en", *get_locales("haflinger_saddle")]
+
+
+def _written(reason: str, text: Callable[[str | None], str]) -> bool:
+    """Whether a stored reason is the app's text, in whichever of its languages it was written
+    (REQ-001-PRS-NF004)."""
+    return any(reason == _text(text(lang)) for lang in _languages())
 
 
 def last_invoice(name: str) -> tuple[str, int | None]:
@@ -1488,14 +1503,19 @@ def _draft_at_once(doc: Document) -> None:
             raise
 
 
-def _time_up() -> str:
+def _time_up(lang: str | None = None) -> str:
     """The reason an intake waits whose draft the reading's time ended before."""
-    return _("the reading's time was up before the draft was made")
+    return _("the reading's time was up before the draft was made", lang=lang)
 
 
-def _draft_stopped() -> str:
+def _draft_stopped(lang: str | None = None) -> str:
     """The reason an intake waits whose draft step ended in an error."""
-    return _("the draft couldn't be made; an administrator finds why in the Error Log")
+    return _("the draft couldn't be made; an administrator finds why in the Error Log", lang=lang)
+
+
+def _draft_deleted(lang: str | None = None) -> str:
+    """The reason an intake waits whose draft was deleted."""
+    return _("draft deleted", lang=lang)
 
 
 def _wait_after_error(intake: str, reason: str) -> None:
@@ -1871,13 +1891,17 @@ def _units(
     return None
 
 
-def _no_unit() -> str:
-    return _("no unit carries it")
+def _no_unit(lang: str | None = None) -> str:
+    return _("no unit carries it", lang=lang)
+
+
+def _unit_template(lang: str | None = None) -> str:
+    return _("a unit to pick for {0}", lang=lang)
 
 
 def _unit_reason(named: str) -> str:
     """The reason an intake waits for units to pick, naming the codes and their units."""
-    return _("a unit to pick for {0}").format(named)
+    return _unit_template().format(named)
 
 
 def _item_units(item_code: str) -> set[str]:
@@ -2183,7 +2207,7 @@ def draft_deleted(invoice: Document, method: str | None = None) -> None:
         doc.flags.from_reading = True
         # One closed with its cancelled purchase invoice stays closed.
         if doc.status != "Closed":
-            _wait_for_draft(doc, _("draft deleted"))
+            _wait_for_draft(doc, _draft_deleted())
         _save(doc, ignore_permissions=True)
 
 
@@ -2619,22 +2643,6 @@ def read_values_html(doc: Document) -> str:
 
 
 # The plain names of the model's terms whose own name isn't one, by the model's name.
-_READ_LABELS = {
-    "type_code": "Type",
-    "currency_code": "Currency",
-    "tax_currency_code": "VAT currency",
-    "country_code": "Country",
-    "means_code": "Payment means",
-    "means_text": "Payment means text",
-    "category_code": "VAT category",
-    "vat_category_code": "VAT category",
-    "unit_code": "Unit",
-    "base_quantity_unit_code": "Base quantity unit",
-    "exemption_reason_code": "VAT exemption reason code",
-    "exemption_reason": "VAT exemption reason",
-    "specification_id": "Specification",
-    "mime_code": "File type",
-}
 # Words written in capitals.
 _CAPITALS = {"vat": "VAT", "id": "ID"}
 # The code list of each term whose code is named, by the model's name.
@@ -2671,10 +2679,11 @@ def _html(value: object, key: str | None, names: dict[tuple[str, str], str]) -> 
 
 
 def _label(name: str) -> str:
-    if name in _READ_LABELS:
-        return _(_READ_LABELS[name])
+    if name in read_labels.LABELS:
+        return _(read_labels.LABELS[name], context=read_labels.CONTEXT)
     words = [_CAPITALS.get(word, word) for word in name.split("_")]
-    return _(" ".join([words[0][:1].upper() + words[0][1:], *words[1:]]))
+    label = " ".join([words[0][:1].upper() + words[0][1:], *words[1:]])
+    return _(label)
 
 
 def _shown_value(key: str | None, value: str, names: dict[tuple[str, str], str]) -> str:

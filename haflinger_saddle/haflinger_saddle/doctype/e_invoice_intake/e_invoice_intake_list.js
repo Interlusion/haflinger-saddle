@@ -11,6 +11,21 @@ const STATUS_COLOURS = {
 	Closed: "darkgrey",
 };
 
+// Each status in the intake's own words: "Duplicate" is Frappe's verb, which the intake means as a
+// noun, so each carries the intake's context (REQ-001-PRS-NF004).
+function status_label(status) {
+	const labels = {
+		Received: __("Received", null, "E-Invoice Intake"),
+		"Draft made": __("Draft made", null, "E-Invoice Intake"),
+		Waiting: __("Waiting", null, "E-Invoice Intake"),
+		Duplicate: __("Duplicate", null, "E-Invoice Intake"),
+		Failed: __("Failed", null, "E-Invoice Intake"),
+		"Not an e-invoice": __("Not an e-invoice", null, "E-Invoice Intake"),
+		Closed: __("Closed", null, "E-Invoice Intake"),
+	};
+	return labels[status] || __(status);
+}
+
 frappe.listview_settings["E-Invoice Intake"] = {
 	add_fields: ["booked"],
 	filters: [
@@ -21,7 +36,8 @@ frappe.listview_settings["E-Invoice Intake"] = {
 		if (doc.booked) {
 			return [__("Booked"), "green", "booked,=,1"];
 		}
-		return [__(doc.status), STATUS_COLOURS[doc.status] || "gray", `status,=,${doc.status}`];
+		const colour = STATUS_COLOURS[doc.status] || "gray";
+		return [status_label(doc.status), colour, `status,=,${doc.status}`];
 	},
 	onload(listview) {
 		if (frappe.perm.has_perm("E-Invoice Intake", 0, "write")) {

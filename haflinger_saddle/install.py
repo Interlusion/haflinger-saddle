@@ -11,6 +11,7 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
 from haflinger_saddle import code_lists, invoice_fields, kept
+from haflinger_saddle.texts import N_
 
 INVOICES = ("Sales Invoice", "Purchase Invoice")
 MODULE = "Haflinger Saddle"
@@ -22,7 +23,7 @@ CUSTOM_FIELDS = {
             # Connections, where a new section would go to the end of the form.
             "fieldname": "haflinger_e_invoice_tab",
             "fieldtype": "Tab Break",
-            "label": "E-Invoice",
+            "label": N_("E-Invoice"),
             "insert_after": "remarks",
             "depends_on": f"eval:(doc.{kept.TABLE} || []).length",
             "module": MODULE,
@@ -31,7 +32,7 @@ CUSTOM_FIELDS = {
             # REQ-001-PRS-F007: read-only in the form, not taken over by a copy or amendment.
             "fieldname": kept.TABLE,
             "fieldtype": "Table",
-            "label": "Kept e-invoices",
+            "label": N_("Kept e-invoices"),
             "options": kept.ROW,
             "insert_after": "haflinger_e_invoice_tab",
             "read_only": 1,
@@ -46,9 +47,11 @@ CUSTOM_FIELDS = {
         {
             "fieldname": "haflinger_findings_checked",
             "fieldtype": "Check",
-            "label": "Findings checked",
-            "description": "Tick once you have reviewed the e-invoice's findings on its intake; a "
-            "purchase invoice whose e-invoice has a blocking finding is submitted only then.",
+            "label": N_("Findings checked"),
+            "description": N_(
+                "Tick once you have reviewed the e-invoice's findings on its intake; a purchase "
+                "invoice whose e-invoice has a blocking finding is submitted only then."
+            ),
             "insert_after": kept.TABLE,
             "depends_on": "eval:doc.__onload && doc.__onload.haflinger_intake",
             "no_copy": 1,
@@ -59,7 +62,7 @@ CUSTOM_FIELDS = {
             "fieldname": "haflinger_findings_checked_by",
             "fieldtype": "Link",
             "options": "User",
-            "label": "Findings checked by",
+            "label": N_("Findings checked by"),
             "insert_after": "haflinger_findings_checked",
             "depends_on": "haflinger_findings_checked",
             "read_only": 1,
@@ -70,7 +73,7 @@ CUSTOM_FIELDS = {
         {
             "fieldname": "haflinger_findings_checked_on",
             "fieldtype": "Datetime",
-            "label": "Findings checked on",
+            "label": N_("Findings checked on"),
             "insert_after": "haflinger_findings_checked_by",
             "depends_on": "haflinger_findings_checked",
             "read_only": 1,
@@ -93,14 +96,14 @@ CUSTOM_FIELDS = {
         {
             "fieldname": "haflinger_delivery_note",
             "fieldtype": "Data",
-            "label": "Supplier's delivery note",
+            "label": N_("Supplier's delivery note"),
             "insert_after": "haflinger_supplier_part_no",
             "module": MODULE,
         },
         {
             "fieldname": "haflinger_delivery_note_date",
             "fieldtype": "Date",
-            "label": "Supplier's delivery note date",
+            "label": N_("Supplier's delivery note date"),
             "insert_after": "haflinger_delivery_note",
             "module": MODULE,
         },
