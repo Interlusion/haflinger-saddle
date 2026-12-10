@@ -73,7 +73,8 @@ function offer_download(frm) {
 
 // What ERPNext's e-mail dialog selects (`haflinger_saddle.hand_out.email_selection`), asked
 // at each refresh, so also after a workflow action: the kept e-invoice, checked as it is handed
-// out, and the newly printed PDF only beside an XML.
+// out, and the newly printed PDF only beside the XML of an EN 16931 invoice whose ZUGFeRD PDF
+// couldn't be made.
 function ask_email_selection(frm) {
 	const asked = (frm.haflinger_email_asked || 0) + 1;
 	frm.haflinger_email_asked = asked;

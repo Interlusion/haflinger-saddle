@@ -73,6 +73,7 @@ _NOT_SUBJECT_TO_VAT = "O"
 # The company's fields of REQ-002-PRS-F017, as its form shows them.
 _TAX_NUMBER = "Tax number (Company)"
 _REGISTER_NUMBER = "Register Number (Company)"
+_CONTACT_NUMBERS = "Contact Numbers (Contact)"
 # The payment means codes of a credit transfer, which state the account to pay into (BG-17).
 _CREDIT_TRANSFERS = frozenset({"30", "42", "58"})
 # What ERPNext's item tax rates hold for a tax account that doesn't apply to the line.
@@ -423,7 +424,11 @@ def _skonto(
         )
     days = (until - issue_date).days
     if days < 0:
-        raise refuse("discount_date", f"is before the {_LABELS['posting_date']}")
+        raise refuse(
+            "discount_date",
+            f"is {until}, before the {_LABELS['posting_date']} {issue_date}: the Skonto's last "
+            "day has passed, so enter a later discount date",
+        )
     # Haflinger refuses a value it can't write as given; the refusal names the field.
     try:
         line = skonto_terms(Skonto(days=days, percent=discount))
@@ -572,10 +577,43 @@ def _address(
     return address_terms(record["address"], record["country_code"])
 
 
+def _contact_phone(records: Records) -> tuple[str | None, str]:
+    """BT-42 of the invoice's Company Contact Person, and the field it comes from: the contact's
+    phone, else its mobile number, which Frappe fills only from a number ticked as primary, else
+    the first number it lists, else the company's phone, as XRechnung requires one (`BR-DE-6`);
+    the contact's phone is named where none is set."""
+    contact = records["company_contact"] or {}
+    numbers = cast("list[Mapping[str, object]]", contact.get("phone_nos") or [])
+    sources = [
+        (contact, "phone", "Phone (Contact)", None),
+        (contact, "mobile_no", "Mobile No (Contact)", None),
+        *((row, "phone", _CONTACT_NUMBERS, number) for number, row in enumerate(numbers, 1)),
+        (records["company"], "phone_no", "Phone No (Company)", None),
+    ]
+    for record, name, label, row in sources:
+        if (phone := _text(record, name, term="BT-42", label=label, row=row)) is not None:
+            return phone, label
+    return None, sources[0][2]
+
+
+def _contact_email(records: Records) -> tuple[str | None, str]:
+    """BT-43 of the invoice's Company Contact Person, and the field it comes from: the contact's
+    e-mail address, else the company's, as XRechnung requires one (`BR-DE-7`); the contact's is
+    named where neither is set."""
+    sources = (
+        (records["company_contact"] or {}, "email_id", "Email Address (Contact)"),
+        (records["company"], "email", "Email (Company)"),
+    )
+    for record, name, label in sources:
+        if (email := _text(record, name, term="BT-43", label=label)) is not None:
+            return email, label
+    return None, sources[0][2]
+
+
 def _seller_contact(records: Records) -> Contact | None:
-    """BG-6: the invoice's Company Contact Person; where it names none, the user who submits it,
-    or the company's name where that is the Administrator, with the company's phone and
-    e-mail."""
+    """BG-6: the invoice's Company Contact Person, with the phone and e-mail address
+    `_contact_phone` and `_contact_email` give; where it names none, the user who submits it, or
+    the company's name where that is the Administrator, with the company's phone and e-mail."""
     if _text(records["invoice"], "company_contact_person") is not None:
         contact = records["company_contact"]
         if contact is None:
@@ -583,8 +621,8 @@ def _seller_contact(records: Records) -> Contact | None:
             raise MappingError(f"{label} names no contact", term="BG-6", field=label)
         terms = Contact(
             point=_text(contact, "full_name", term="BT-41", label="Full Name (Contact)"),
-            telephone=_text(contact, "phone", term="BT-42", label="Phone (Contact)"),
-            email=_text(contact, "email_id", term="BT-43", label="Email Address (Contact)"),
+            telephone=_contact_phone(records)[0],
+            email=_contact_email(records)[0],
         )
     else:
         company = records["company"]
@@ -1392,8 +1430,8 @@ def term_labels(records: Records) -> dict[str, str]:
         labels.update(
             {
                 "BT-41": "Full Name (Contact)",
-                "BT-42": "Phone (Contact)",
-                "BT-43": "Email Address (Contact)",
+                "BT-42": _contact_phone(records)[1],
+                "BT-43": _contact_email(records)[1],
             }
         )
     else:

@@ -1,6 +1,7 @@
 """The kept e-invoice of a sales invoice handed out: downloaded as kept, without being made
 again, also once the invoice is cancelled (REQ-002-PRS-F007), and given to ERPNext's e-mail
-dialog to select, with or without the print (REQ-002-PRS-F015)."""
+dialog to select, with the print only beside the XML of an invoice whose ZUGFeRD PDF couldn't be
+made (REQ-002-PRS-F015)."""
 
 import json
 import os
@@ -131,11 +132,23 @@ class TestEmailDialog(HandOutTestCase):
         self.assertEqual(self.sent(invoice, [given["file"]]), [content])
         self.assertEqual(self.sent_names, [name])
 
-    def test_xrechnung_selects_the_xml_and_the_print(self):
+    def test_xrechnung_selects_the_xml_and_not_the_print(self):
+        # The print isn't kept, and the customer reads the XML with software.
         self.profile("XRechnung", LEITWEG_ID)
         invoice = self.sales_invoice()
         invoice.submit()
         name, _ = self.kept_file(invoice)
+        given = self.given(invoice)
+        self.assertEqual(given["attach_print"], False)
+        self.assertEqual(frappe.db.get_value("File", given["file"], "file_name"), name)
+
+    def test_en_16931_without_its_zugferd_pdf_selects_the_xml_and_the_print(self):
+        # The customer expects a readable invoice, which then only the print gives.
+        invoice = self.sales_invoice()
+        with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", "haflinger-saddle-no-such-program"):
+            invoice.submit()
+        name, _ = self.kept_file(invoice)
+        self.assertTrue(name.endswith(".xml"))
         given = self.given(invoice)
         self.assertEqual(given["attach_print"], True)
         self.assertEqual(frappe.db.get_value("File", given["file"], "file_name"), name)

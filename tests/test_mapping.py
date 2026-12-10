@@ -472,6 +472,65 @@ def test_the_company_contact_person_is_the_sellers_contact() -> None:
     )
 
 
+def test_a_contact_person_without_a_phone_gives_their_mobile_number() -> None:
+    # XRechnung requires the seller contact's phone (BR-DE-6).
+    contact = {"full_name": "Erika Mustermann", "phone": None, "mobile_no": "+49 170 1234567"}
+    changed = records(company_contact=contact)
+    seller = to_invoice(changed).seller
+    assert seller is not None
+    assert seller.contact is not None
+    assert seller.contact.telephone == "+49 170 1234567"  # BT-42
+    assert term_labels(changed)["BT-42"] == "Mobile No (Contact)"
+
+
+def test_a_contact_person_without_a_primary_number_gives_the_first_listed() -> None:
+    # Frappe fills phone and mobile number only from a number ticked as primary.
+    numbers = [{"phone": " "}, {"phone": "+49 170 7654321"}, {"phone": "+49 170 1111111"}]
+    contact = {"full_name": "Erika Mustermann", "phone": None, "phone_nos": numbers}
+    changed = records(company_contact=contact)
+    seller = to_invoice(changed).seller
+    assert seller is not None
+    assert seller.contact is not None
+    assert seller.contact.telephone == "+49 170 7654321"  # BT-42
+    assert term_labels(changed)["BT-42"] == "Contact Numbers (Contact)"
+
+
+def test_a_contact_person_without_any_phone_gives_the_companys() -> None:
+    contact: dict[str, object] = {
+        "full_name": "Erika Mustermann",
+        "phone": "",
+        "mobile_no": None,
+        "phone_nos": [],
+    }
+    changed = records(company_contact=contact)
+    seller = to_invoice(changed).seller
+    assert seller is not None
+    assert seller.contact is not None
+    assert seller.contact.telephone == "+49 30 1234567"  # BT-42
+    assert term_labels(changed)["BT-42"] == "Phone No (Company)"
+
+
+def test_a_contact_person_without_an_e_mail_address_gives_the_companys() -> None:
+    # XRechnung requires the seller contact's e-mail address (BR-DE-7).
+    contact = {"full_name": "Erika Mustermann", "phone": "+49 30 7654321", "email_id": None}
+    changed = records(company_contact=contact)
+    seller = to_invoice(changed).seller
+    assert seller is not None
+    assert seller.contact is not None
+    assert seller.contact.email == "rechnung@example.com"  # BT-43
+    assert term_labels(changed)["BT-43"] == "Email (Company)"
+
+
+def test_where_no_phone_is_set_the_contacts_phone_is_named() -> None:
+    contact = {"full_name": "Erika Mustermann", "phone": None, "mobile_no": None}
+    changed = records(company_contact=contact, company=COMPANY | {"phone_no": None})
+    seller = to_invoice(changed).seller
+    assert seller is not None
+    assert seller.contact is not None
+    assert seller.contact.telephone is None
+    assert term_labels(changed)["BT-42"] == "Phone (Contact)"
+
+
 def test_without_a_contact_person_the_submitting_user_is_the_sellers_contact() -> None:
     # The contact handed over doesn't count where the invoice names none.
     seller = to_invoice(records(invoice={"company_contact_person": None})).seller
@@ -1508,6 +1567,19 @@ def test_skonto_that_cant_be_stated_is_refused_naming_its_row(
     with pytest.raises(MappingError) as refused:
         to_invoice(records(invoice={"payment_schedule": schedule}))
     assert (refused.value.term, refused.value.field, refused.value.row) == ("BT-20", field, 1)
+
+
+def test_a_skonto_whose_last_day_has_passed_names_both_dates() -> None:
+    # Drafted with Skonto, submitted after its discount date.
+    schedule = [schedule_row(discount=2.0, discount_date=date(2026, 11, 27))]
+    with pytest.raises(MappingError) as refused:
+        to_invoice(records(invoice={"payment_schedule": schedule}))
+    message = str(refused.value)
+    assert "2026-11-27" in message
+    assert "2026-11-28" in message
+    assert "Skonto's last day has passed" in message
+    # ERPNext fetches a cleared discount from the payment term again on save.
+    assert "clear" not in message
 
 
 def test_an_empty_discount_type_is_called_empty() -> None:
