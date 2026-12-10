@@ -4,6 +4,7 @@ and empty where that is empty (REQ-001-PRS-F001); numbers as ERPNext keeps them
 (REQ-001-PRS-NF001); the mode of payment (REQ-002-PRS-F014), Skonto (REQ-002-PRS-F016) and the
 cases refused (REQ-002-PRS-F011)."""
 
+import dataclasses
 from collections.abc import Mapping
 from datetime import date, datetime
 from decimal import Decimal
@@ -30,11 +31,13 @@ from haflinger_saddle.mapping.sales_invoice import (
     DEFAULT_MODE_OF_PAYMENT,
     DELIVERY_DATE,
     NUMBER_FIELDS,
+    TAX_NUMBER,
     AddressRecord,
     BankAccountRecord,
     LineCodes,
     ModeOfPayment,
     Records,
+    check_seller_named,
     mode_of_payment,
     term_labels,
     to_invoice,
@@ -1605,6 +1608,142 @@ def test_a_returns_additional_discount_is_no_surcharge() -> None:
         records(invoice={"is_return": 1, "discount_amount": -10.0, "payment_schedule": []})
     )
     assert invoice.type_code == "381"
+
+
+# Tax number, register number, and invoices not subject to VAT (REQ-002-PRS-F017)
+
+COMPANY = {
+    "company_name": "Example GmbH",
+    "email": "rechnung@example.com",
+    "phone_no": "+49 30 1234567",
+    "default_currency": "EUR",
+}
+NUMBERS = {TAX_NUMBER: "12/345/67890", "register_type": "HRB", "register_number": "12345"}
+# A service to a business outside the EU, without tax rows.
+NOT_SUBJECT: dict[str, object] = {
+    "tax_id": "GB123456789",
+    "taxes": [],
+    "total_taxes_and_charges": 0.0,
+    "base_total_taxes_and_charges": 0.0,
+    "grand_total": 220.0,
+}
+NOT_SUBJECT_CODES = [
+    codes("O", code="VATEX-EU-O", text="Not subject to VAT"),
+    codes("O", unit="HUR", code="VATEX-EU-O", text="Not subject to VAT"),
+]
+
+
+def test_the_tax_number_is_stated_beside_the_vat_identifier() -> None:
+    seller = to_invoice(records(company=COMPANY | {TAX_NUMBER: "12/345/67890"})).seller
+    assert seller is not None
+    assert (seller.vat_id, seller.tax_registration_id) == ("DE123456789", "12/345/67890")
+
+
+def test_erpnext_germanys_register_number_is_stated_after_its_type() -> None:
+    seller = to_invoice(records(company=COMPANY | NUMBERS)).seller
+    assert seller is not None
+    assert seller.legal_registration_id == Identifier(value="HRB 12345")
+    typed = {"register_type": "HRB", "register_number": "HRB 12345"}
+    seller = to_invoice(records(company=COMPANY | typed)).seller
+    assert seller is not None
+    assert seller.legal_registration_id == Identifier(value="HRB 12345")
+    seller = to_invoice(records(company=COMPANY | {"register_number": "12345"})).seller
+    assert seller is not None
+    assert seller.legal_registration_id == Identifier(value="12345")
+    seller = to_invoice(records()).seller
+    assert seller is not None
+    assert seller.legal_registration_id is None
+
+
+def test_an_invoice_not_subject_to_vat_states_no_vat_identifier() -> None:
+    invoice = to_invoice(
+        records(company=COMPANY | NUMBERS, invoice=NOT_SUBJECT, line_codes=NOT_SUBJECT_CODES)
+    )
+    assert invoice.seller is not None
+    assert invoice.buyer is not None
+    assert invoice.seller.vat_id is None  # BT-31
+    assert invoice.buyer.vat_id is None  # BT-48
+    assert invoice.seller.tax_registration_id == "12/345/67890"  # BT-32
+    assert invoice.seller.legal_registration_id == Identifier(value="HRB 12345")  # BT-30
+
+
+@pytest.mark.parametrize(
+    ("company", "field"),
+    [
+        ({"register_type": "HRB", "register_number": "12345"}, "Tax number (Company)"),
+        ({TAX_NUMBER: "12/345/67890"}, "Register Number (Company)"),
+    ],
+)
+def test_an_invoice_not_subject_to_vat_without_a_number_is_refused_naming_it(
+    company: dict[str, object], field: str
+) -> None:
+    unnamed = records(company=COMPANY | company, invoice=NOT_SUBJECT, line_codes=NOT_SUBJECT_CODES)
+    with pytest.raises(MappingError) as refused:
+        check_seller_named(unnamed, to_invoice(unnamed))
+    assert refused.value.field == field
+
+
+def test_a_seller_identifier_another_app_adds_names_the_seller() -> None:
+    unregistered = records(
+        company=COMPANY | {TAX_NUMBER: "12/345/67890"},
+        invoice=NOT_SUBJECT,
+        line_codes=NOT_SUBJECT_CODES,
+    )
+    invoice = to_invoice(unregistered)
+    assert invoice.seller is not None
+    seller = dataclasses.replace(
+        invoice.seller, identifiers=(Identifier(value="4000001000005", scheme="0088"),)
+    )
+    check_seller_named(unregistered, dataclasses.replace(invoice, seller=seller))  # BT-29
+    # An invoice subject to VAT needs neither.
+    check_seller_named(records(), to_invoice(records()))
+
+
+def test_a_tax_id_beside_the_tax_number_that_isnt_a_vat_identifier_is_refused() -> None:
+    company = COMPANY | {TAX_NUMBER: "12/345/67890"}
+    with pytest.raises(MappingError) as refused:
+        to_invoice(records(company=company, invoice={"company_tax_id": "DE123.456.789"}))
+    assert (refused.value.term, refused.value.field) == ("BT-31", "Company Tax ID")
+    # The tax number in both fields, or none in Tax ID, is no conflict.
+    for tax_id in ("12/345/67890", None):
+        seller = to_invoice(records(company=company, invoice={"company_tax_id": tax_id})).seller
+        assert seller is not None
+        assert seller.tax_registration_id == "12/345/67890"
+
+
+def test_a_number_that_isnt_text_is_named_among_the_terms_fields() -> None:
+    with pytest.raises(MappingError) as refused:
+        term_labels(records(company=COMPANY | {"register_number": 12345}))
+    assert refused.value.field == "Register Number (Company)"
+
+
+@pytest.mark.parametrize("categories", [("O", "G"), ("S", "K", "O")])
+def test_lines_not_subject_to_vat_beside_others_are_refused_naming_the_row(
+    categories: tuple[str, ...],
+) -> None:
+    items = [line(number) for number in range(1, len(categories) + 1)]
+    with pytest.raises(MappingError) as refused:
+        to_invoice(
+            records(
+                company=COMPANY | NUMBERS,
+                invoice=NOT_SUBJECT | {"items": items, "net_total": 100.0 * len(items)},
+                line_codes=[codes(category) for category in categories],
+            )
+        )
+    assert (refused.value.field, refused.value.row) == ("Items", 2)
+
+
+@pytest.mark.parametrize("profile", ["EN 16931", "XRechnung"])
+def test_an_invoice_not_subject_to_vat_is_written_in_both_profiles(profile: str) -> None:
+    invoice = to_invoice(
+        records(
+            profile=profile,
+            company=COMPANY | NUMBERS,
+            invoice=NOT_SUBJECT,
+            line_codes=NOT_SUBJECT_CODES,
+        )
+    )
+    assert write_cii(invoice, timeout=60).startswith(b"<?xml")
 
 
 # Written by Haflinger

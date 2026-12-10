@@ -32,7 +32,7 @@ from haflinger_saddle.invoice_fields import (
     PROFILE,
     SETTINGS,
 )
-from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE
+from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE, TAX_NUMBER
 from haflinger_saddle.tests.test_code_lists import remove_files_written_since
 from haflinger_saddle.tests.test_codes import DOMESTIC, EU_GOODS, EXPORT, ITEM_TAX, SALES, make_list
 from haflinger_saddle.tests.test_gather import (
@@ -599,16 +599,6 @@ class TestRefusedCases(SubmitTestCase):
     def test_each_case_refuses_the_submit_naming_its_field_or_row(self):
         original = self.sales_invoice(**{PROFILE: "None"})
         original.submit()
-        # Category O, not subject to VAT, for an export in this test.
-        make_list(
-            codes.VAT_CATEGORIES,
-            "2026-11-16",
-            {
-                "S": [(SALES, DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)],
-                "K": [(SALES, EU_GOODS)],
-                "O": [(SALES, EXPORT)],
-            },
-        )
         account = self.expense_account()
         cost_center = frappe.get_cached_value("Company", COMPANY, "cost_center")
         cases: dict[str, tuple[str, dict[str, Any]]] = {
@@ -664,14 +654,6 @@ class TestRefusedCases(SubmitTestCase):
                 },
             ),
             "a negative additional discount": ("Discount", {"discount_amount": -10}),
-            "category O": (
-                "BT-151",
-                {
-                    "taxes_and_charges": EXPORT,
-                    "taxes": [],
-                    "items": [{"item_code": self.services, "qty": 2, "rate": 50}],
-                },
-            ),
         }
         for case, (named, values) in cases.items():
             with self.subTest(case=case):
@@ -729,6 +711,38 @@ class TestTimeLimit(SubmitTestCase):
             patch("haflinger_saddle.submit.check_german_vat", slow_check),
         ):
             self.assert_refused(self.sales_invoice(), "time limit")
+
+
+class TestNotSubjectToVat(SubmitTestCase):
+    def test_the_company_has_a_tax_number(self):
+        self.assertTrue(frappe.get_meta("Company").has_field(TAX_NUMBER))
+
+    def test_without_a_register_number_the_submit_is_refused_until_another_app_adds_one(self):
+        frappe.db.set_value("Company", COMPANY, TAX_NUMBER, "12/345/67890")
+        # Category O, not subject to VAT, for a service outside the EU in this test.
+        make_list(
+            codes.VAT_CATEGORIES,
+            "2026-11-16",
+            {
+                "S": [(SALES, DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)],
+                "K": [(SALES, EU_GOODS)],
+                "O": [(SALES, EXPORT)],
+            },
+        )
+        make_list(codes.EXEMPTION_REASONS, "2026-11-16", {"VATEX-EU-O": [(SALES, EXPORT)]})
+        values: dict[str, Any] = {
+            "taxes_and_charges": EXPORT,
+            "taxes": [],
+            "items": [{"item_code": self.services, "qty": 2, "rate": 50}],
+        }
+        self.assert_refused(
+            self.sales_invoice(**values), "Register Number (Company)", "ERPNext Germany"
+        )
+        # A seller identifier, here a register number, another app adds.
+        invoice = self.sales_invoice(**values)
+        with self.patch_hooks({HOOK: [_hook(add_register_number)]}):
+            invoice.submit()
+        self.assertIn(REGISTER_NUMBER.encode(), self.kept_e_invoice(invoice))  # BT-30
 
 
 class TestReturn(SubmitTestCase):
