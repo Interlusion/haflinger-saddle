@@ -42,13 +42,17 @@ _PROFILE_CHOICES = (
     "None: no e-invoice, as for consumers and buyers abroad."
 )
 
+# The customer's tab of the app's fields (REQ-002-PRS-F001).
+CUSTOMER_TAB = "haflinger_e_invoice_tab"
+
 # The custom fields, with the app's module added by `haflinger_saddle.install`.
 CUSTOM_FIELDS = {
     "Customer": [
+        # A tab of their own: after a section, ERPNext's form shows them on its Items tab.
         {
-            "fieldname": "haflinger_e_invoicing_section",
-            "fieldtype": "Section Break",
-            "label": "E-Invoicing",
+            "fieldname": CUSTOMER_TAB,
+            "fieldtype": "Tab Break",
+            "label": "E-Invoice",
             "insert_after": "tax_withholding_category",
         },
         {
@@ -58,7 +62,7 @@ CUSTOM_FIELDS = {
             "options": _PROFILES,
             "description": f"The e-invoice this customer accepts. {_PROFILE_CHOICES} Empty: None "
             "for an individual, else the default in Haflinger Saddle Settings.",
-            "insert_after": "haflinger_e_invoicing_section",
+            "insert_after": CUSTOMER_TAB,
         },
         {
             "fieldname": BUYER_REFERENCE,

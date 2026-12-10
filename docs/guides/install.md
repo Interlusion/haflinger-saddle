@@ -61,13 +61,14 @@ In Haflinger Saddle Settings: the **Default e-invoice profile** for company cust
 | Who | Needs |
 | :- | :- |
 | Uploads and reads intakes, makes and submits drafts | Accounts User for the company's purchase invoices |
-| Creates a supplier from an intake | Purchase Master Manager |
-| Records a supplier's tax ID | Purchase Manager |
-| Adds an IBAN to a supplier | Accounts User |
+| Deletes a draft, to reject the invoice | Accounts Manager |
+| Creates a supplier from an intake | Accounts User and Purchase Master Manager |
+| Records a supplier's tax ID | Accounts User and Purchase Manager |
+| Adds an IBAN to a supplier | Accounts User; the bank, where ERPNext doesn't have it yet, a System Manager adds |
 | Teaches an item its supplier part number at submit | Item Manager, else the number isn't recorded |
 | Links codes, changes the app's settings | System Manager |
 
-The intake hides a button its user may not use. The Purchase Invoice list leads to the intake list, where e-invoices are uploaded.
+An intake is opened only by a user who may create its company's purchase invoices, as Accounts Users and Accounts Managers, and by the Administrator; a System Manager needs one of those roles too, and a Purchase Master Manager without Accounts User creates suppliers in the supplier list, not from an intake. The intake hides a button its user may not use. The Purchase Invoice list leads to the intake list, where e-invoices are uploaded.
 
 ## Customers abroad
 

@@ -50,6 +50,10 @@ scripts/test-site.sh up     # the test site, about 2.5 minutes the first time
 scripts/test.sh             # all tests
 ```
 
+## Messages
+
+Each text a user sees is a whole sentence, or a whole phrase, in `_()` (`__()` in JavaScript), with its values as placeholders, so that it can be translated as it stands: a text isn't put together from pieces, such as a clause added where a value is present; each variant is a text of its own.
+
 ## Checks
 
 What CI runs, and what to run before a pull request:

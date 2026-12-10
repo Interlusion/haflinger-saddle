@@ -581,7 +581,8 @@ class TestIntakeLifecycle(IntakeTestCase):
         )
         self.assertIn("supplier", next_step(unknown))
         scan = self.read(self.received(("scan.pdf", plain_pdf())))
-        self.assertIn("by hand", next_step(scan))
+        for step in ("by hand", "attach", "close the intake"):
+            self.assertIn(step, next_step(scan))
         waiting = self.read(self.received(("rechnung.xml", ubl_invoice())))
         self.assertEqual(next_step(waiting), "Click Create draft.")
         # A unit row left without a pick asks for none once the intake waits for no unit.
@@ -590,6 +591,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         # Each after the reason the intake waits for.
         reasons = {
             "a unit to pick for H87: Nos, Unit": "Pick the unit",
+            "a unit to pick for H87: no unit carries it": "code list",
             "draft deleted": "for a new draft",
             "the draft couldn't be made; an administrator finds why in the Error Log": "Error Log",
             "the draft can't take: The credit note 381 has a negative net total": "by hand",
@@ -606,6 +608,37 @@ class TestIntakeLifecycle(IntakeTestCase):
         # Once the earlier intake is closed, this one is read on its own.
         intake.close(waiting.name, "Example reason")
         self.assertIn("Read again", next_step(duplicate))
+        # What only an administrator resolves says so.
+        for reason in (intake.READING_STOPPED, intake.NOT_STARTED):
+            stopped = self.received(("rechnung.xml", ubl_invoice()))
+            stopped.db_set({"status": "Failed", "reason": reason})
+            with self.subTest(reason):
+                self.assertIn("administrator", next_step(stopped))
+        # A company not recognized: its VAT identifier, as the company's tax ID, recognizes it.
+        unknown.db_set("company", None)
+        self.assertIn("Tax ID", next_step(unknown))
+
+    def test_several_intakes_are_closed_at_once(self):
+        waiting = self.read(self.received(("rechnung.xml", ubl_invoice())))
+        failed = self.read(self.received(("scan.pdf", plain_pdf())))
+        drafted = self.read(self.received(("rechnung.xml", ubl_invoice(number="R-2"))))
+        drafted.db_set("status", "Draft made")
+        refused = intake.close_several([waiting.name, failed.name, drafted.name], "Werbung")
+        self.assertEqual([name for name, _why in refused], [drafted.name])
+        statuses = [frappe.db.get_value(DOCTYPE, doc.name, "status") for doc in (waiting, failed)]
+        self.assertEqual(statuses, ["Closed", "Closed"])
+        self.assertIn("Werbung", frappe.db.get_value(DOCTYPE, waiting.name, "reason"))
+        self.assertEqual(frappe.db.get_value(DOCTYPE, drafted.name, "status"), "Draft made")
+        with self.assertRaises(frappe.ValidationError):
+            intake.close_several([waiting.name], "")
+        # One the user may not change, named with why.
+        other = self.read(self.received(("rechnung.xml", ubl_invoice(number="R-3"))))
+        second_company_and_users()
+        frappe.set_user(SECOND_BUYER)
+        self.addCleanup(frappe.set_user, "Administrator")
+        ((name, why),) = intake.close_several([other.name], "Werbung")
+        self.assertEqual(name, other.name)
+        self.assertTrue(why.strip())
 
     def test_an_intake_with_a_draft_can_not_be_closed_nor_read_again(self):
         doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
@@ -1612,6 +1645,29 @@ class TestSupplier(RecognitionTestCase):
         intake.record_tax_id(doc.name)
         self.assertEqual(frappe.db.get_value("Supplier", name, "tax_id"), OTHER_VAT)
 
+    def test_a_change_of_company_or_supplier_is_kept(self):
+        self.assertTrue(frappe.get_meta(DOCTYPE).track_changes)
+        doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None)
+        self.assertEqual(doc.status, "Waiting")
+        chosen = self.supplier(self.unique("Example Werkstatt"))
+        doc.supplier = chosen
+        # Frappe keeps no version in tests unless asked.
+        doc.save(ignore_version=False)
+        versions = frappe.get_all(
+            "Version",
+            filters={"ref_doctype": DOCTYPE, "docname": doc.name},
+            fields=["data", "owner"],
+        )
+        changed = [version for version in versions if chosen in (version.data or "")]
+        self.assertEqual([version.owner for version in changed], ["Administrator"])
+        # The app's own saves keep none, as they would copy what was read; outside tests too.
+        with patch.object(frappe, "in_test", False):
+            doc.reload()
+            doc.draft_reason = "Example"
+            intake._save(doc)
+        count = frappe.db.count("Version", {"ref_doctype": DOCTYPE, "docname": doc.name})
+        self.assertEqual(count, len(versions))
+
     def test_an_iban_recognizes_its_supplier(self):
         name = self.supplier(self.unique("Example Werkstatt"))
         self.supplier_account(name, OTHER_IBAN)
@@ -2328,18 +2384,27 @@ class TestDraft(DraftTestCase):
             ("eins.xml", ubl_invoice(number=numbers[0])),
             ("zwei.xml", ubl_invoice(number=numbers[1])),
         )
+        tried = []
+
+        def time_up(each, **kwargs):
+            tried.append(each.invoice_number)
+            raise JobTimeoutException("Example")
+
         with (
-            patch.object(intake, "make_draft", side_effect=JobTimeoutException("Example")),
+            patch.object(intake, "make_draft", side_effect=time_up),
             patch("frappe.log_error"),
             self.assertRaises(JobTimeoutException),
         ):
             self.read(doc)
+        # The first's draft was tried; the second's wasn't, and says why.
+        (first,) = tried
+        second = next(number for number in numbers if number != first)
+        self.assertIn("Error Log", self.by_number(first).draft_reason)
+        self.assertIn("time was up", self.by_number(second).draft_reason)
         for number in numbers:
-            with self.subTest(number):
-                each = self.by_number(number)
-                self.assertEqual(each.status, "Waiting")
-                self.assertTrue(each.draft_reason)
-                self.assertIsNone(each.reading_started)
+            each = self.by_number(number)
+            self.assertEqual(each.status, "Waiting")
+            self.assertIsNone(each.reading_started)
 
     def test_the_intake_is_being_read_while_its_draft_is_made(self):
         doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"))))
@@ -3596,6 +3661,31 @@ class TestWarnings(DraftTestCase):
         doc = self.intake_of(number=self.unique("R"), iban="12345678")
         self.assertNotIn("12345678", self.notes(doc))
 
+    def test_the_bank_of_the_bic_is_offered(self):
+        if not frappe.db.exists("Bank", "Example Bank"):
+            frappe.get_doc({"doctype": "Bank", "bank_name": "Example Bank"}).insert()
+        frappe.db.set_value("Bank", "Example Bank", "swift_number", "EXAMDEFFXXX")
+        branch = (
+            "<cac:FinancialInstitutionBranch><cbc:ID>{}</cbc:ID></cac:FinancialInstitutionBranch>"
+        )
+        for bic, bank in (
+            ("EXAMDEFF", "Example Bank"),
+            ("EXAMDEFFXXX", "Example Bank"),
+            (None, None),
+        ):
+            with self.subTest(bic):
+                xml = ubl_invoice(number=self.unique("R"))
+                if bic:
+                    xml = xml.replace(
+                        f"<cbc:ID>{IBAN}</cbc:ID></cac:PayeeFinancialAccount>".encode(),
+                        f"<cbc:ID>{IBAN}</cbc:ID>{branch.format(bic)}</cac:PayeeFinancialAccount>".encode(),
+                    )
+                doc = self.intake_of_bytes(xml)
+                for each in (doc, self.draft(doc)):
+                    each = frappe.get_doc(each.doctype, each.name)
+                    each.run_method("onload")
+                    self.assertEqual(each.get_onload().get("haflinger_banks"), {IBAN: bank})
+
     def test_the_draft_offers_to_add_the_account(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         draft = frappe.get_doc(PURCHASE_INVOICE, draft.name)
@@ -3740,6 +3830,8 @@ class TestSkonto(DraftTestCase):
             self.assertEqual([row.discount for row in draft.payment_schedule], [0])
             self.warns(draft, "2.00", "2026-11-12")
             self.assertNotIn("move", self.warning(draft))
+            for named in ("Percentage", "discount date"):
+                self.assertIn(named, self.warning(draft))
             row = draft.payment_schedule[0]
             row.discount_type, row.discount, row.discount_date = "Percentage", 2, "2026-11-12"
             draft.save()
@@ -3895,6 +3987,9 @@ class TestSubmit(DraftTestCase):
         for doc in (unreadable, unchecked):
             draft = self.draft(doc)
             self.refused(draft, "Findings checked")
+            # Where it is ticked: on the draft's tab, which its top names too.
+            self.refused(draft, "E-Invoice")
+            self.assertIn("E-Invoice", self.notes(draft))
             draft = self.checked(draft)
             self.assertEqual(draft.haflinger_findings_checked_by, "Administrator")
             self.assertTrue(draft.haflinger_findings_checked_on)
@@ -3917,6 +4012,8 @@ class TestSubmit(DraftTestCase):
         self.assertEqual(self.next_step(doc), "")
         draft.cancel()
         self.assertIn("cancelled", self.next_step(doc))
+        self.assertIn("close the intake", self.next_step(doc))
+        self.assertNotIn("delete", self.next_step(doc))
         amended = frappe.copy_doc(draft)
         amended.docstatus, amended.amended_from = 0, draft.name
         amended.insert()
@@ -3924,6 +4021,76 @@ class TestSubmit(DraftTestCase):
         self.assertNotIn("delete the draft", self.next_step(doc))
         amended.submit()
         self.assertEqual(self.next_step(doc), "")
+
+    def test_a_user_who_may_not_delete_the_draft_is_not_told_to(self):
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        self.draft(doc)
+        second_company_and_users()
+        frappe.set_user(BUYER)
+        self.addCleanup(frappe.set_user, "Administrator")
+        step = self.next_step(doc)
+        self.assertIn("submit", step)
+        self.assertIn("ask someone who may delete purchase invoices", step)
+
+    def test_an_intake_with_a_cancelled_invoice_is_closed(self):
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        draft = self.draft(doc)
+        draft.submit()
+        with self.assertRaises(frappe.ValidationError):
+            intake.close(doc.name, "Example rejected")
+        draft.cancel()
+        # The form offers Close for it.
+        form = frappe.get_doc(DOCTYPE, doc.name)
+        form.run_method("onload")
+        self.assertTrue(form.get_onload().get("cancelled_invoice"))
+        intake.close(doc.name, "Example rejected")
+        doc.reload()
+        self.assertEqual((doc.status, doc.purchase_invoice), ("Closed", draft.name))
+        with self.assertRaisesRegex(frappe.ValidationError, draft.name):
+            intake.read_again(doc.name)
+        # Deleted after all, where ERPNext deletes its ledger entries with it, it leaves the
+        # intake closed.
+        frappe.db.set_single_value("Accounts Settings", "delete_linked_ledger_entries", 1)
+        frappe.delete_doc(PURCHASE_INVOICE, draft.name)
+        doc.reload()
+        self.assertEqual((doc.status, doc.purchase_invoice), ("Closed", None))
+
+    def test_a_closed_intake_whose_invoice_is_booked_after_all(self):
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        draft = self.draft(doc)
+        draft.submit()
+        draft.cancel()
+        intake.close(doc.name, "Example rejected")
+        amended = frappe.copy_doc(draft)
+        amended.docstatus, amended.amended_from = 0, draft.name
+        amended.insert()
+        amended.submit()
+        doc.reload()
+        self.assertEqual((doc.status, doc.booked), ("Draft made", 1))
+        comments = frappe.get_all(
+            "Comment",
+            filters={"reference_doctype": DOCTYPE, "reference_name": doc.name},
+            pluck="content",
+        )
+        self.assertTrue(any(amended.name in (comment or "") for comment in comments))
+
+    def test_an_intake_whose_invoice_is_submitted_is_booked(self):
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        draft = self.draft(doc)
+        self.assertFalse(frappe.db.get_value(DOCTYPE, doc.name, "booked"))
+        draft.submit()
+        self.assertTrue(frappe.db.get_value(DOCTYPE, doc.name, "booked"))
+        draft.cancel()
+        self.assertFalse(frappe.db.get_value(DOCTYPE, doc.name, "booked"))
+        amended = frappe.copy_doc(draft)
+        amended.docstatus, amended.amended_from = 0, draft.name
+        amended.insert()
+        amended.submit()
+        self.assertTrue(frappe.db.get_value(DOCTYPE, doc.name, "booked"))
+        # As `bench migrate` marks an intake booked before.
+        frappe.db.set_value(DOCTYPE, doc.name, "booked", 0)
+        frappe.get_attr("haflinger_saddle.patches.mark_booked_intakes.execute")()
+        self.assertTrue(frappe.db.get_value(DOCTYPE, doc.name, "booked"))
 
     def test_the_user_and_time_are_the_apps_to_record(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), due_date="kein Datum"))

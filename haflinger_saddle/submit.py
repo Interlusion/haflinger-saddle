@@ -162,8 +162,7 @@ def on_submit(doc: Document, method: str | None = None) -> None:
         kept.keep(doc, made.content, f"{doc.name}.xml")
     sections = []
     if without_pdf is not None:
-        why = _("{0}: {1}").format(without_pdf.step, without_pdf.cause)
-        sections.append(_Section(_("No ZUGFeRD PDF"), [escape_html(why)]))
+        sections.append(_Section(_("No ZUGFeRD PDF"), [escape_html(_why(without_pdf))]))
     if made.findings:
         items = [escape_html(finding_message(f, made.labels)) for f in made.findings]
         sections.append(_Section(_("German VAT check"), items))
@@ -182,6 +181,16 @@ def on_submit(doc: Document, method: str | None = None) -> None:
         frappe.db.after_commit.add(lambda: _remember(doc, message, refused=False))
 
 
+def _why(error: NoZugferdPdfError) -> str:
+    """The step and its cause; for a missing program, which the administrator installs, that
+    the user tells them (REQ-002-PRS-F005)."""
+    if error.missing:
+        return _("{0}: {1}. Tell the administrator, who installs it.").format(
+            error.step, error.cause
+        )
+    return _("{0}: {1}").format(error.step, error.cause)
+
+
 def _refuse_without_pdf(
     doc: Document, error: NoZugferdPdfError, made: Made, *, written: bool = False
 ) -> None:
@@ -190,8 +199,7 @@ def _refuse_without_pdf(
     submit was `written`, with the XML kept, another kept once a caller that goes on commits it
     (REQ-002-PRS-F005)."""
     setting = _("Refuse the submit without the ZUGFeRD PDF")
-    why = _("{0}: {1}").format(error.step, error.cause)
-    sections = [_Section(_("No ZUGFeRD PDF"), [escape_html(why)])]
+    sections = [_Section(_("No ZUGFeRD PDF"), [escape_html(_why(error))])]
     if made.findings:
         items = [escape_html(finding_message(f, made.labels)) for f in made.findings]
         sections.append(_Section(_("German VAT check"), items))

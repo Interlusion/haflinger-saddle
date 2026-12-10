@@ -7,3 +7,5 @@
 haflinger_saddle.patches.mark_closed_intakes
 haflinger_saddle.patches.own_file_hashes
 haflinger_saddle.patches.field_descriptions
+haflinger_saddle.patches.mark_booked_intakes
+haflinger_saddle.patches.customer_e_invoice_tab

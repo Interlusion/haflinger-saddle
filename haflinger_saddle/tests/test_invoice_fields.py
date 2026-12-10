@@ -182,6 +182,17 @@ class TestProfile(FieldsTestCase):
 
 
 class TestFieldTexts(FieldsTestCase):
+    def test_the_customers_fields_are_on_a_tab_of_their_own(self):
+        fields = frappe.get_meta("Customer").fields
+        names = [field.fieldname for field in fields]
+        for name in (PROFILE, BUYER_REFERENCE):
+            tab = next(
+                field
+                for field in reversed(fields[: names.index(name)])
+                if field.fieldtype == "Tab Break"
+            )
+            self.assertEqual((tab.fieldname, tab.label), ("haflinger_e_invoice_tab", "E-Invoice"))
+
     def test_the_apps_fields_say_what_they_hold(self):
         fields = (
             ("Customer", PROFILE, "XRechnung"),
