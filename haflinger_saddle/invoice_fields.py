@@ -154,8 +154,15 @@ def zugferd_pdf_required() -> bool:
 
 
 def _derived_delivery_date(doc: Document) -> date | None:
-    """The latest posting date of the submitted delivery notes the lines come from, else the
-    posting date."""
+    """For a return or a debit note, the delivery date of the invoice it returns against or
+    adjusts, where that has one; else the latest posting date of the submitted delivery notes the
+    lines come from; else the posting date."""
+    against = (
+        doc.get("return_against") if doc.get("is_return") or doc.get("is_debit_note") else None
+    )
+    named = frappe.db.get_value("Sales Invoice", against, DELIVERY_DATE) if against else None
+    if named:
+        return getdate(named)
     notes = {item.delivery_note for item in doc.get("items") if item.get("delivery_note")}
     dates = (
         frappe.get_all(

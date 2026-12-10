@@ -150,7 +150,12 @@ def sales_invoice_records(
     precisions = _precisions(invoice)
     mode = mode_of_payment(values, precisions, default_mode_of_payment)
     contact = invoice.get("company_contact_person")
-    returned = invoice.get("return_against") if invoice.get("is_return") else None
+    # The invoice a return or a debit note returns against or adjusts (BT-25, BT-26).
+    returned = (
+        invoice.get("return_against")
+        if invoice.get("is_return") or invoice.get("is_debit_note")
+        else None
+    )
     return Records(
         # As ERPNext rounds a tax row (REQ-002-PRS-F010).
         rounding=frappe.get_system_settings("rounding_method") or _DEFAULT_ROUNDING,

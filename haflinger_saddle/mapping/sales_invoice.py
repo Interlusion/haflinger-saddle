@@ -2,15 +2,15 @@
 
 The Frappe layer gathers the sales invoice and the records it reads into `Records`, each
 document as `as_dict()` gives it, and with what only ERPNext can look up already looked up: the
-codes of the addresses' countries, the contact or the user who submits, the invoice a return is
-against, each line's unit code, VAT category and exemption reason, the payment means code of the
-mode of payment `mode_of_payment` names, the bank account to pay into, and the precision of each
-number field read. `to_invoice` maps that to an `Invoice`, each term from its stored value or the
-derivation REQ-002-PRS-F010 names, and empty where that is empty (REQ-001-PRS-F001); a text of
-white space only counts as empty, and every other is taken as stored; a number is taken at its
-field's precision (REQ-001-PRS-NF001). A return, which ERPNext stores with negative quantities
-and amounts, is stated with them positive. What the e-invoice can't state is refused
-(REQ-002-PRS-F011).
+codes of the addresses' countries, the contact or the user who submits, the invoice a return or
+a debit note is against, each line's unit code, VAT category and exemption reason, the payment
+means code of the mode of payment `mode_of_payment` names, the bank account to pay into, and the
+precision of each number field read. `to_invoice` maps that to an `Invoice`, each term from its
+stored value or the derivation REQ-002-PRS-F010 names, and empty where that is empty
+(REQ-001-PRS-F001); a text of white space only counts as empty, and every other is taken as
+stored; a number is taken at its field's precision (REQ-001-PRS-NF001). A return, which ERPNext
+stores with negative quantities and amounts, is stated with them positive. What the e-invoice
+can't state is refused (REQ-002-PRS-F011).
 """
 
 import json
@@ -81,6 +81,8 @@ _LABELS = {
     "posting_date": "Posting Date",
     "is_return": "Is Return (Credit Note)",
     "return_against": "Return Against",
+    # The label ERPNext's form gives "Return Against" on a debit note.
+    "adjustment_against": "Adjustment Against",
     "currency": "Currency",
     "due_date": "Payment Due Date",
     BUYER_REFERENCE: "Buyer reference",
@@ -239,7 +241,7 @@ class Records(TypedDict):
     # scheduled job submits.
     submitted_by: str | None
     customer: Mapping[str, object]  # the Customer
-    returned_invoice: Mapping[str, object] | None  # for a return, the Sales Invoice it's against
+    returned_invoice: Mapping[str, object] | None  # what a return or debit note is against
     line_codes: Sequence[LineCodes]  # for each of the invoice's items, in their order
     # The payment means code linked to the mode of payment `mode_of_payment` names
     # (REQ-001-PRS-F002), and the bank account to pay into (REQ-002-PRS-F010).
@@ -674,12 +676,25 @@ def _booked_taxes(records: Records, is_return: bool) -> Decimal:
     )
 
 
-def _preceding_invoices(records: Records, is_return: bool) -> tuple[PrecedingInvoice, ...]:
-    """BG-3: for a return, the invoice it returns against, with its posting date."""
-    if not is_return:
+def _is_debit_note(invoice: Mapping[str, object]) -> bool:
+    """A debit note, which states the amounts it adds to the invoice it adjusts, and goes as an
+    invoice naming that invoice (REQ-002-PRS-F010)."""
+    return _ticked(invoice, "is_debit_note", term="BT-25")
+
+
+def _against_label(invoice: Mapping[str, object]) -> str:
+    """The label of "Return Against" as the invoice's form shows it."""
+    return _LABELS["adjustment_against" if _is_debit_note(invoice) else "return_against"]
+
+
+def _preceding_invoices(records: Records, adjusts: bool) -> tuple[PrecedingInvoice, ...]:
+    """BG-3: for a return or a debit note, the invoice it returns against or adjusts, with its
+    posting date."""
+    if not adjusts:
         return ()
     returned = records["returned_invoice"]
-    number = _text(records["invoice"], "return_against", term="BT-25")
+    invoice = records["invoice"]
+    number = _text(invoice, "return_against", term="BT-25", label=_against_label(invoice))
     issue_date = (
         _date(
             returned,
@@ -700,7 +715,6 @@ def _refuse_cases(invoice: Mapping[str, object], records: Records, is_return: bo
     (REQ-002-PRS-F011); a line not subject to VAT is refused with the lines."""
     precisions = records["precisions"]
     for name, term, reason in (
-        ("is_debit_note", "BT-3", "an e-invoice has no type for a debit note"),
         (
             "is_cash_or_non_trade_discount",
             "BG-20",
@@ -710,6 +724,13 @@ def _refuse_cases(invoice: Mapping[str, object], records: Records, is_return: bo
         if _ticked(invoice, name, term=term):
             label = _LABELS[name]
             raise MappingError(f"{label} is ticked: {reason}", term=term, field=label)
+    if _is_debit_note(invoice) and _text(invoice, "return_against") is None:
+        label = _LABELS["adjustment_against"]
+        raise MappingError(
+            f"{label} is empty: a debit note names the invoice it adjusts",
+            term="BT-25",
+            field=label,
+        )
     if not _number(invoice, "write_off_amount", precisions, "invoice", term="BT-115").is_zero():
         label = _LABELS["write_off_amount"]
         raise MappingError(
@@ -887,6 +908,16 @@ def _lines(records: Records, is_return: bool) -> list[_Line]:
 
         net_amount = amount("amount", "BT-131")
         quantity = amount("qty", "BT-129")
+        if quantity.is_zero() and not net_amount.is_zero():
+            # As ERPNext adjusts a rate on a debit note or a return.
+            label = _ITEM_LABELS["qty"]
+            raise MappingError(
+                f"Line {number} has the quantity 0 and the amount {net_amount}, which an "
+                "e-invoice can't state: enter the quantity whose rate it changes",
+                term="BT-129",
+                field=label,
+                row=number,
+            )
         price = _number(item, "rate", precisions, "items", term="BT-146", row=number)
         if price < 0:
             # An item price can't be negative (BR-27): the quantity takes the sign.
@@ -1216,7 +1247,8 @@ def to_invoice(records: Records) -> Invoice:
         payment_terms=_payment_terms(records, issue_date=issue_date, totals=totals),  # BT-20
         business_process=_XRECHNUNG_PROCESS if profile == "XRechnung" else None,  # BT-23
         specification_id=specification,  # BT-24
-        preceding_invoices=_preceding_invoices(records, is_return),  # BG-3
+        # BG-3, for a return or a debit note.
+        preceding_invoices=_preceding_invoices(records, is_return or _is_debit_note(invoice)),
         seller=_seller(records),  # BG-4
         buyer=_buyer(records),  # BG-7
         delivery=_delivery(records),  # BG-13
@@ -1285,6 +1317,7 @@ def term_labels(records: Records) -> dict[str, str]:
     term worked out from several fields, such as a total of the lines, names none."""
     invoice = records["invoice"]
     labels = {term: _LABELS[name] for term, name in _INVOICE_TERMS.items()}
+    labels["BT-25"] = _against_label(invoice)
     # BG-14 from the delivery notes names no field of the invoice.
     if _invoicing_period(records) is not None and not (
         invoice.get("from_date") and invoice.get("to_date")
