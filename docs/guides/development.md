@@ -54,6 +54,8 @@ scripts/test.sh             # all tests
 
 Each text a user sees is a whole sentence, or a whole phrase, in `_()` (`__()` in JavaScript), with its values as placeholders, so that it can be translated as it stands: a text isn't put together from pieces, such as a clause added where a value is present; each variant is a text of its own.
 
+The German translation is `haflinger_saddle/locale/de.po` (REQ-001-PRS-NF004). After a text changes, `scripts/translations.sh`, with the test site running, brings the file up to the code: new texts come in without German, texts gone leave. Translate the new ones in ERPNext's terms, which the bench has in `apps/erpnext/erpnext/locale/de.po`. Frappe merges the German of every installed app into one dictionary, so a text Frappe or ERPNext have without a context, translated or not, is theirs and stays out of the file, and a word as common as "Allowances" would change another app's text: where the app means such a text otherwise, or uses a common word, the text carries a context of the app's (`_("Duplicate", context="E-Invoice Intake")`), as the labels of what an intake read do. A label in Python that Frappe translates where it shows it, such as a custom field's, is marked with `N_()`, which only marks it. `test_translations` fails on a text without German. Frappe compiles the file when the bench builds its assets (`bench build`).
+
 ## Checks
 
 What CI runs, and what to run before a pull request:
