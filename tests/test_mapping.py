@@ -1,8 +1,9 @@
 """The sales invoice mapped (REQ-002-PRS-F010): the header, the parties, the lines, VAT, the
 additional discount, the totals and the payment, each term from its stored value or derivation,
 and empty where that is empty (REQ-001-PRS-F001); numbers as ERPNext keeps them
-(REQ-001-PRS-NF001); the mode of payment (REQ-002-PRS-F014), Skonto (REQ-002-PRS-F016) and the
-cases refused (REQ-002-PRS-F011)."""
+(REQ-001-PRS-NF001); the mode of payment (REQ-002-PRS-F014), Skonto (REQ-002-PRS-F016), the
+cases refused (REQ-002-PRS-F011), and the tax and register numbers and invoices not subject to
+VAT (REQ-002-PRS-F017)."""
 
 import dataclasses
 from collections.abc import Mapping

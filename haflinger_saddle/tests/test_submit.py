@@ -1,8 +1,8 @@
 """The e-invoice made at submit: which sales invoices get one (REQ-002-PRS-F002), made and kept,
 or the submit refused with every refusal and finding shown (REQ-002-PRS-F003,
 REQ-001-PRS-F004), the cases the mapping refuses (REQ-002-PRS-F011), the German VAT check only
-for a company in Germany (REQ-001-PRS-F009), the values other apps add (REQ-002-PRS-F013) and
-the time limit (REQ-002-PRS-NF001)."""
+for a company in Germany (REQ-001-PRS-F009), the values other apps add (REQ-002-PRS-F013), an
+invoice not subject to VAT (REQ-002-PRS-F017) and the time limit (REQ-002-PRS-NF001)."""
 
 import dataclasses
 import hashlib
