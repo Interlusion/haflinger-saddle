@@ -38,6 +38,11 @@ msgstr "Ein Entwurf wird nur aus einem wartenden Eingang mit Unternehmen und Lie
 msgid "A file of an intake is deleted only with the intake, and stays attached to it."
 msgstr "Eine Datei eines Eingangs wird nur mit dem Eingang gelöscht und bleibt ihm angehängt."
 
+#: haflinger_saddle/mapping/purchase_invoice.py
+#, python-brace-format
+msgid "A group of the VAT breakdown, {0} {1}, states no taxable amount"
+msgstr "Eine Gruppe der Aufschlüsselung der Umsatzsteuer, {0} {1}, nennt keinen Nettobetrag"
+
 #: haflinger_saddle/intake.py
 msgid "A kept e-invoice of a draft is deleted only with the draft, and stays attached to it."
 msgstr "Eine aufbewahrte E-Rechnung eines Entwurfs wird nur mit dem Entwurf gelöscht und bleibt ihm angehängt."
@@ -849,6 +854,21 @@ msgstr "Rechnungsdatum"
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake/e_invoice_intake.json
 msgid "Invoice number"
 msgstr "Rechnungsnummer"
+
+#: haflinger_saddle/mapping/purchase_invoice.py
+#, python-brace-format
+msgid "Invoice {0}, VAT {1}"
+msgstr "Rechnung {0}, USt {1}"
+
+#: haflinger_saddle/mapping/purchase_invoice.py
+#, python-brace-format
+msgid "Invoice {0}, VAT {1} {2} %"
+msgstr "Rechnung {0}, USt {1} {2} %"
+
+#: haflinger_saddle/mapping/purchase_invoice.py
+#, python-brace-format
+msgid "Invoice {0}, net total"
+msgstr "Rechnung {0}, Nettosumme"
 
 #: haflinger_saddle/read_labels.py
 msgctxt "E-Invoice Intake"
@@ -1674,8 +1694,8 @@ msgid "The e-invoice has 1 finding ({1} blocking): intake {2}"
 msgstr "Die E-Rechnung hat 1 Befund ({1} blockierend): Eingang {2}"
 
 #: haflinger_saddle/mapping/purchase_invoice.py
-msgid "The e-invoice has no lines"
-msgstr "Die E-Rechnung hat keine Positionen"
+msgid "The e-invoice has neither lines nor a total without VAT"
+msgstr "Die E-Rechnung hat weder Positionen noch eine Nettosumme"
 
 #: haflinger_saddle/mapping/purchase_invoice.py
 msgid "The e-invoice has only lines of quantity 0 and amount 0"
@@ -1727,6 +1747,14 @@ msgstr "Das E-Rechnungsprofil {0} erstellt keine E-Rechnung"
 #: haflinger_saddle/mapping/purchase_invoice.py
 msgid "The e-invoice states no currency"
 msgstr "Die E-Rechnung nennt keine Währung"
+
+#: haflinger_saddle/mapping/purchase_invoice.py
+msgid "The e-invoice states no lines: the draft has a line for each VAT category and rate of its VAT breakdown; check it against the e-invoice's readable copy, such as the PDF"
+msgstr "Die E-Rechnung nennt keine Positionen: Der Entwurf hat eine Position je Umsatzsteuerkategorie und -satz ihrer Aufschlüsselung der Umsatzsteuer; prüfen Sie ihn gegen die lesbare Fassung der E-Rechnung, etwa die PDF"
+
+#: haflinger_saddle/mapping/purchase_invoice.py
+msgid "The e-invoice states no lines: the draft has a line of its net total; check it against the e-invoice's readable copy, such as the PDF"
+msgstr "Die E-Rechnung nennt keine Positionen: Der Entwurf hat eine Position mit ihrer Nettosumme; prüfen Sie ihn gegen die lesbare Fassung der E-Rechnung, etwa die PDF"
 
 #: haflinger_saddle/invoice_fields.py
 msgid "The e-invoice this customer accepts. EN 16931: a ZUGFeRD PDF, a readable invoice with the XML inside, for businesses. XRechnung: the XML alone, as German public buyers require. None: no e-invoice, as for consumers and buyers abroad. Empty: None for an individual, else the default in Haflinger Saddle Settings."

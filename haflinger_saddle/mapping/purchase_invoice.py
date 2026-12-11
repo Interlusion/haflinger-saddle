@@ -25,6 +25,7 @@ from haflinger import (
     InvoiceLine,
     InvoiceReadError,
     LogisticsCharge,
+    VatBreakdown,
     invoice_from_data,
     is_credit_note,
     read_skonto,
@@ -46,8 +47,6 @@ _CASH = "10"
 # The longest text ERPNext's Data fields keep, as the supplier invoice number, a line's item name
 # and the supplier's part number.
 _DATA = 140
-# The name of a logistics charge (BG-X-42) without a description, which the intake translates.
-LOGISTICS_CHARGE = N_("Logistics charge")
 # A `<` that starts a tag, as a browser reads it (REQ-003-PRS-NF004).
 _TAG = re.compile(r"<(?=[A-Za-z/!?])")
 
@@ -79,9 +78,9 @@ class DraftLine:
     vat_rate: Decimal | None = None
     delivery_note: str | None = None
     delivery_note_date: date | None = None
-    # A logistics charge without a description, named `LOGISTICS_CHARGE`, which the intake
-    # translates (REQ-001-PRS-NF004).
-    unnamed: bool = False
+    # The app's own name for the line, as for a logistics charge without a description, which
+    # the intake translates (REQ-001-PRS-NF004); the item name and description hold it in English.
+    named: Said | None = None
 
 
 @dataclass(frozen=True)
@@ -115,6 +114,8 @@ class Draft:
     schedule: tuple[ScheduleRow, ...] = ()
     schedule_warning: Said | None = None
     left_out: tuple[str, ...] = ()
+    # Notes on the draft, as that the e-invoice states no lines.
+    notes: tuple[Said, ...] = ()
 
 
 # The draft's fields that may hold each term, by their labels on the form, a line's with its
@@ -162,14 +163,24 @@ TERM_LABELS: dict[str, str | _OfLine | tuple[str | _OfLine, ...]] = {
 }
 
 
+# The fields of a draft of an e-invoice without lines that hold a term beside those above: each
+# line's rate holds its VAT group's taxable amount (REQ-003-PRS-F015).
+_WITHOUT_LINES: dict[str, str | _OfLine | tuple[str | _OfLine, ...]] = {"BT-116": _OfLine("Rate")}
+
+
 def term_labels(
-    terms: tuple[str, ...] | list[str], translate: Callable[[str], str] = str
+    terms: tuple[str, ...] | list[str],
+    translate: Callable[[str], str] = str,
+    *,
+    without_lines: bool = False,
 ) -> list[str]:
     """The labels of the draft's fields that hold the terms, each once, in the terms' order, in
-    the language `translate` gives, as Frappe's `_` (REQ-001-PRS-NF004)."""
+    the language `translate` gives, as Frappe's `_` (REQ-001-PRS-NF004); `without_lines` for the
+    draft of an e-invoice without lines."""
+    held_by = {**TERM_LABELS, **_WITHOUT_LINES} if without_lines else TERM_LABELS
     labels: list[str] = []
     for term in terms:
-        held = TERM_LABELS.get(term, ())
+        held = held_by.get(term, ())
         for label in (held,) if isinstance(held, str | _OfLine) else held:
             labels.append(
                 translate(N_("{0} ({1})")).format(translate(label.label), translate(_LINE))
@@ -203,11 +214,17 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
     `any_type`, for the operator who makes the draft all the same, which gives an invoice."""
     if not invoice.currency_code:
         raise MappingError(N_("The e-invoice states no currency"), term="BT-5", field="Currency")
-    if not invoice.lines:
-        raise MappingError(N_("The e-invoice has no lines"), term="BG-25", field="Items")
+    totals = invoice.totals
+    net_total = totals.total_without_vat if totals is not None else None
+    if not invoice.lines and net_total is None:
+        raise MappingError(
+            N_("The e-invoice has neither lines nor a total without VAT"),
+            term="BG-25",
+            field="Items",
+        )
     text = [line for line in invoice.lines if _text_line(line)]
     priced = [line for line in invoice.lines if not _text_line(line)]
-    if not priced:
+    if invoice.lines and not priced:
         raise MappingError(
             N_("The e-invoice has only lines of quantity 0 and amount 0"),
             term="BG-25",
@@ -224,8 +241,6 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
             term="BT-1",
             field="Supplier Invoice No",
         )
-    totals = invoice.totals
-    net_total = totals.total_without_vat if totals is not None else None
     negative = net_total is not None and net_total < 0
     code = invoice.type_code
     if is_credit_note(code):
@@ -266,6 +281,48 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
             field="Is Return",
         )
     reports: list[MappingError] = []
+    notes: list[Said] = []
+    if invoice.lines:
+        lines = _lines(invoice, priced, precisions, sign, reports)
+        discount = _discount(invoice, precisions, sign)
+    else:
+        # The groups' taxable amounts, or the net total, hold the document's allowances and
+        # charges already.
+        lines, note = _summary(invoice, precisions, sign, is_return)
+        notes.append(note)
+        discount = None
+    schedule, schedule_warning = _schedule(invoice, precisions, is_return)
+    # By size, also for a negative invoice; `max` keeps the first of equal ones.
+    main = max(
+        invoice.vat_breakdown, key=lambda group: abs(group.taxable_amount or 0), default=None
+    )
+    return Draft(
+        bill_no=bill_no,
+        bill_date=invoice.issue_date,
+        due_date=invoice.due_date,
+        currency=invoice.currency_code,
+        is_return=is_return,
+        remarks=_remarks(invoice, is_return),
+        lines=tuple(lines),
+        discount_amount=discount,
+        reports=tuple(reports),
+        vat_category=main.category_code if main else None,
+        vat_rate=main.rate if main else None,
+        schedule=schedule,
+        schedule_warning=schedule_warning,
+        left_out=tuple(_cut(line.item_name or "-") for line in text),
+        notes=tuple(notes),
+    )
+
+
+def _lines(
+    invoice: Invoice,
+    priced: list[InvoiceLine],
+    precisions: Precisions,
+    sign: Decimal,
+    reports: list[MappingError],
+) -> list[DraftLine]:
+    """The e-invoice's lines with a price, then its document charges and logistics charges."""
     # A line's row on the draft; while the intake waits, its place among the e-invoice's lines,
     # which the intake shows.
     places = [place for place, line in enumerate(invoice.lines, start=1) if not _text_line(line)]
@@ -283,27 +340,97 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
         _logistics_charge(charge, row, precisions, sign)
         for row, charge in enumerate(invoice.logistics_charges, start=len(lines) + 1)
     ]
-    schedule, schedule_warning = _schedule(invoice, precisions, is_return)
-    # By size, also for a negative invoice; `max` keeps the first of equal ones.
-    main = max(
-        invoice.vat_breakdown, key=lambda group: abs(group.taxable_amount or 0), default=None
+    return lines
+
+
+def _summary(
+    invoice: Invoice,
+    precisions: Precisions,
+    sign: Decimal,
+    is_return: bool,
+) -> tuple[list[DraftLine], Said]:
+    """The lines of an e-invoice without lines, as Factur-X MINIMUM and BASIC WL state one, and
+    the note on them (REQ-003-PRS-F015): a line per group of its VAT breakdown, at the group's
+    taxable amount (BT-116); without a breakdown, a line of its net total (BT-109), which the
+    caller has checked is stated. Each of quantity 1, -1 on a return. A group without its taxable
+    amount is refused, as the draft can't tell its share of the net total. A refusal names no
+    row: the e-invoice has none."""
+    # As stated: the item name and description are written as their fields keep text.
+    shown = invoice.number or "-"
+    qty = _stored(
+        Decimal(-1 if is_return else 1), precisions.quantity, term="BG-25", field="Quantity"
     )
-    return Draft(
-        bill_no=bill_no,
-        bill_date=invoice.issue_date,
-        due_date=invoice.due_date,
-        currency=invoice.currency_code,
-        is_return=is_return,
-        remarks=_remarks(invoice, is_return),
-        lines=tuple(lines),
-        discount_amount=_discount(invoice, precisions, sign),
-        reports=tuple(reports),
-        vat_category=main.category_code if main else None,
-        vat_rate=main.rate if main else None,
-        schedule=schedule,
-        schedule_warning=schedule_warning,
-        left_out=tuple(_cut(line.item_name or "-") for line in text),
+    groups = invoice.vat_breakdown
+    for group in groups:
+        if group.taxable_amount is None:
+            raise MappingError(
+                N_("A group of the VAT breakdown, {0} {1}, states no taxable amount"),
+                group.category_code or "-",
+                "-" if group.rate is None else _percent(group.rate),
+                term="BT-116",
+                field="Rate",
+            )
+    if groups:
+        lines: list[DraftLine] = []
+        for group in groups:
+            category = group.category_code or "-"
+            named = (
+                Said(N_("Invoice {0}, VAT {1}"), shown, category)
+                if group.rate is None
+                else Said(N_("Invoice {0}, VAT {1} {2} %"), shown, category, _percent(group.rate))
+            )
+            amount = group.taxable_amount or Decimal(0)
+            lines.append(_summary_line(named, amount, qty, sign, precisions, "BT-116", group))
+        note = Said(
+            N_(
+                "The e-invoice states no lines: the draft has a line for each VAT category and "
+                "rate of its VAT breakdown; check it against the e-invoice's readable copy, such "
+                "as the PDF"
+            )
+        )
+        return lines, note
+    totals = invoice.totals
+    net_total = (totals.total_without_vat if totals is not None else None) or Decimal(0)
+    named = Said(N_("Invoice {0}, net total"), shown)
+    line = _summary_line(named, net_total, qty, sign, precisions, "BT-109", None)
+    note = Said(
+        N_(
+            "The e-invoice states no lines: the draft has a line of its net total; check it "
+            "against the e-invoice's readable copy, such as the PDF"
+        )
     )
+    return [line], note
+
+
+def _summary_line(
+    named: Said,
+    amount: Decimal,
+    qty: Decimal,
+    sign: Decimal,
+    precisions: Precisions,
+    term: str,
+    group: VatBreakdown | None,
+) -> DraftLine:
+    """A line of an e-invoice's totals: its amount, signed as ERPNext stores it, over the
+    quantity."""
+    rate = _stored(amount * sign / qty, precisions.rate, term=term, field="Rate")
+    return DraftLine(
+        item_name=_cut(str(named)),
+        description=as_html(str(named)),
+        supplier_part_no=None,
+        qty=qty,
+        unit_code=None,
+        rate=rate,
+        vat_category=group.category_code if group else None,
+        vat_rate=group.rate if group else None,
+        named=named,
+    )
+
+
+def _percent(rate: Decimal) -> str:
+    """A VAT rate as a name shows it: 19 for 19.00, 5.5 for 5.50, with a point in any language;
+    Germany's rates are whole numbers."""
+    return f"{rate.normalize():f}"
 
 
 def _text_line(line: InvoiceLine) -> bool:
@@ -433,7 +560,9 @@ def _schedule(
     return tuple(rows), None
 
 
-def _stored(value: Decimal, precision: int, *, term: str, field: str, row: int) -> Decimal:
+def _stored(
+    value: Decimal, precision: int, *, term: str, field: str, row: int | None = None
+) -> Decimal:
     try:
         stored = to_stored(value, precision, term=term, field=field)
     except MappingError as error:
@@ -465,7 +594,7 @@ def no_tags(text: str) -> str:
     return _TAG.sub("&lt;", text)
 
 
-def _html(text: str) -> str:
+def as_html(text: str) -> str:
     """Text as ERPNext's description, which is HTML: its markup characters escaped, each line
     break kept."""
     return "<br>".join(html.escape(line, quote=False) for line in text.splitlines())
@@ -487,7 +616,7 @@ def _line(
     qty = _stored(line.quantity, precisions.quantity, term="BT-129", field="Quantity", row=row)
     return DraftLine(
         item_name=_cut(line.item_name),
-        description=_html(line.item_description or line.item_name),
+        description=as_html(line.item_description or line.item_name),
         supplier_part_no=_cut(line.seller_item_id) if line.seller_item_id else None,
         qty=_signed(qty, sign),
         unit_code=line.unit_code,
@@ -598,7 +727,7 @@ def _charge(charge: AllowanceCharge, row: int, precisions: Precisions, sign: Dec
     rate = _stored(charge.amount, precisions.rate, term="BT-99", field="Rate", row=row)
     return DraftLine(
         item_name=_cut(name),
-        description=_html(name),
+        description=as_html(name),
         supplier_part_no=None,
         qty=_signed(qty, sign),
         unit_code=None,
@@ -613,7 +742,9 @@ def _logistics_charge(
 ) -> DraftLine:
     """A logistics charge (BG-X-42), as a document charge: a line of quantity 1, named after its
     description."""
-    name = charge.description or LOGISTICS_CHARGE
+    # Without a description, the app's name for it, which the intake translates.
+    named = None if charge.description else Said(N_("Logistics charge"))
+    name = charge.description or str(named)
     if charge.amount is None:
         raise MappingError(
             N_("The logistics charge has no amount"), term="BT-X-272", field="Rate", row=row
@@ -622,14 +753,14 @@ def _logistics_charge(
     rate = _stored(charge.amount, precisions.rate, term="BT-X-272", field="Rate", row=row)
     return DraftLine(
         item_name=_cut(name),
-        description=_html(name),
+        description=as_html(name),
         supplier_part_no=None,
         qty=_signed(qty, sign),
         unit_code=None,
         rate=rate,
         vat_category=charge.vat_category_code,
         vat_rate=charge.vat_rate,
-        unnamed=not charge.description,
+        named=named,
     )
 
 
