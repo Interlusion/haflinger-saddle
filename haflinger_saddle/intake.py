@@ -1521,7 +1521,7 @@ def _finding(finding: dict[str, Any]) -> dict[str, object]:
         "text": _text(text or ""),
         "terms": _text(", ".join(finding.get("terms") or ())),
         # The draft's fields that hold its terms (REQ-003-PRS-F006).
-        "fields": _text(", ".join(purchase_invoice.term_labels(finding.get("terms") or ()))),
+        "fields": _text(", ".join(purchase_invoice.term_labels(finding.get("terms") or (), _))),
         "location": _text(finding.get("location") or ""),
     }
 
@@ -1619,7 +1619,7 @@ def make_draft(
     notes = taxes.notes + notes + _without_items(invoice_doc) + _unconverted(invoice_doc)
     notes += left_out_notes(draft.left_out)
     if draft.schedule_warning:
-        notes.append(draft.schedule_warning)
+        notes.append(draft.schedule_warning.said(_))
     _keep_e_invoices(doc, invoice_doc, kept_files)
     notes = _rounded(draft.reports) + notes
     # Each note escaped, as it may name what the e-invoice says.
@@ -1829,12 +1829,19 @@ def _precisions(currency: str | None) -> purchase_invoice.Precisions:
 
 
 def _described(error: MappingError) -> str:
+    """The mapping's refusal or report in the user's language, with the business term, field and
+    row it names (REQ-001-PRS-NF004)."""
     where = ", ".join(
         part
-        for part in (error.term, error.field, _("row {0}").format(error.row) if error.row else None)
+        for part in (
+            error.term,
+            _(error.field) if error.field else None,
+            _("Row {0}").format(error.row) if error.row else None,
+        )
         if part
     )
-    return f"{error.reason} ({where})" if where else error.reason
+    reason = error.said(_)
+    return f"{reason} ({where})" if where else reason
 
 
 def _wait_for_draft(doc: Document, reason: str) -> None:
@@ -2106,8 +2113,11 @@ def _draft_values(
     ):
         values = {
             "item_code": item_code,
-            "item_name": line.item_name,
-            "description": line.description,
+            # The app's name of an unnamed charge, in the user's language.
+            "item_name": _(purchase_invoice.LOGISTICS_CHARGE) if line.unnamed else line.item_name,
+            "description": _(purchase_invoice.LOGISTICS_CHARGE)
+            if line.unnamed
+            else line.description,
             "haflinger_supplier_part_no": line.supplier_part_no,
             "haflinger_delivery_note": line.delivery_note,
             "haflinger_delivery_note_date": line.delivery_note_date,
@@ -2167,12 +2177,13 @@ def _remarks(draft: purchase_invoice.Draft) -> str | None:
     """The draft's remarks, after ERPNext's own, which it writes only into empty remarks and its
     ledger entries take (REQ-003-PRS-F015); none where the draft has none, for ERPNext to
     write."""
-    if not draft.remarks or not draft.bill_no:
-        return draft.remarks
+    remarks = "\n".join(remark.said(_) for remark in draft.remarks) or None
+    if not remarks or not draft.bill_no:
+        return remarks
     against = _("Against Supplier Invoice {0}").format(draft.bill_no)
     if draft.bill_date:
         against += " " + _("dated {0}").format(formatdate(draft.bill_date))
-    return f"{against}\n{draft.remarks}"
+    return f"{against}\n{remarks}"
 
 
 def _insert_draft(doc: Document, values: dict[str, Any]) -> tuple[Document, list[str]] | None:
@@ -2343,7 +2354,7 @@ def offered(accounts: list[str]) -> list[str]:
 
 
 def _reason(error: Exception) -> str:
-    return error.reason if isinstance(error, MappingError) else str(error)
+    return error.said(_) if isinstance(error, MappingError) else str(error)
 
 
 @dataclass

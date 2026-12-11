@@ -21,7 +21,7 @@ class HaflingerSaddleSettings(Document):
 
     @property
     def missing_code_lists(self) -> str:
-        return ", ".join(code_lists.missing())
+        return ", ".join(_(name) for name in code_lists.missing())
 
     def _check_code_list_permissions(self) -> None:
         """The permissions the import needs, before anything is fetched or read."""

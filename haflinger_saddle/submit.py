@@ -275,7 +275,7 @@ def _make_e_invoice(doc: Document, profile: str, deadline: float) -> Made:
         _refuse([_Section(None, [_refusal(error)])], deadline)
     except InvoiceWriteError as error:
         _refuse([_Section(None, [escape_html(str(error))])], deadline)
-    labels = term_labels(records)
+    labels = term_labels(records, _)
     model = _before_write(doc, mapped, deadline)
     try:
         # With what other apps added, such as a seller identifier (REQ-002-PRS-F017).
@@ -363,17 +363,19 @@ def _refuse(sections: list[_Section], deadline: float) -> NoReturn:
 
 
 def _refusal(error: MappingError) -> str:
-    """The mapping's refusal, with the business term, field and row it names."""
+    """The mapping's refusal in the user's language, with the business term, field and row it
+    names (REQ-001-PRS-NF004)."""
     where = ", ".join(
         part
         for part in (
-            error.field,
-            _("row {0}").format(error.row) if error.row is not None else None,
+            _(error.field) if error.field else None,
+            _("Row {0}").format(error.row) if error.row is not None else None,
         )
         if part
     )
     label = " ".join(part for part in (error.term, f"({where})" if where else None) if part)
-    return escape_html(f"{label}: {error.reason}" if label else error.reason)
+    reason = error.said(_)
+    return escape_html(f"{label}: {reason}" if label else reason)
 
 
 def finding_message(finding: Finding, labels: dict[str, str]) -> str:
