@@ -16,6 +16,8 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from haflinger_saddle import texts
+
 # The largest XML file or PDF passed to Haflinger (REQ-003-PRS-F007): 20 MB, as Frappe counts.
 MAX_SIZE = 20 * 1_048_576
 # The most of what was read the intake keeps, as JSON (REQ-003-PRS-F007): 6 MB, which stays
@@ -172,7 +174,7 @@ def outcome(stdout: bytes, *, ended: bool, error: str) -> Read:
                     finding["list"] for line in checks for finding in line["findings"]
                 }
                 findings += [
-                    {"list": listed, "flag": "no verdict", "text": "the time limit ended it"}
+                    {"list": listed, "flag": "no verdict", "text": texts.TIME_ENDED}
                     for listed in first["checks"]
                     if listed not in done
                 ]
@@ -186,7 +188,7 @@ def outcome(stdout: bytes, *, ended: bool, error: str) -> Read:
                 )
                 values = dict(first["values"])
                 if len(json.dumps(values, ensure_ascii=False).encode()) > MAX_VALUES:
-                    raise TooLarge(f"what was read is larger than {MAX_VALUES // 1_048_576} MB")
+                    raise TooLarge(texts.VALUES_TOO_LARGE.format(MAX_VALUES // 1_048_576))
                 return Read(values, tuple(findings), held, str(first["xml_sha256"]))
             case "no e-invoice":
                 raise NotAnEInvoice(str(first["reason"]))

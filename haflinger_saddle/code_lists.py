@@ -93,14 +93,20 @@ def fetch() -> bytes:
                 data += chunk
                 if len(data) > MAX_BYTES:
                     raise CodeListError(
-                        f"The Commission's file is larger than {MAX_BYTES} bytes; no release is"
+                        _("The Commission's file is larger than {0} bytes; no release is").format(
+                            MAX_BYTES
+                        )
                     )
                 if monotonic() - start > TIMEOUT:
                     raise CodeListError(
-                        f"Fetching the Commission's file took longer than {TIMEOUT} seconds"
+                        _("Fetching the Commission's file took longer than {0} seconds").format(
+                            TIMEOUT
+                        )
                     )
     except (requests.RequestException, urllib3.exceptions.HTTPError) as error:
-        raise CodeListError(f"The Commission's file couldn't be fetched: {error}") from error
+        raise CodeListError(
+            _("The Commission's file couldn't be fetched: {0}").format(str(error))
+        ) from error
     return bytes(data)
 
 
@@ -110,7 +116,9 @@ def import_release(data: bytes) -> None:
     checksum = hashlib.sha256(data).hexdigest()
     if checksum != SHA256:
         raise CodeListError(
-            f"The file's SHA-256 is {checksum}, not that of the release {RELEASE} ({SHA256})"
+            _("The file's SHA-256 is {0}, not that of the release {1} ({2})").format(
+                checksum, RELEASE, SHA256
+            )
         )
     with zipfile.ZipFile(io.BytesIO(data)) as release:
         for uri, file_name in FILES.items():

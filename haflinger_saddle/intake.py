@@ -73,25 +73,43 @@ from frappe.utils import (
 from frappe.utils.background_jobs import is_job_enqueued
 from rq.timeouts import BaseTimeoutException
 
-from haflinger_saddle import codes, intake_permissions, kept, read_labels, reading, recognition
+from haflinger_saddle import (
+    codes,
+    intake_permissions,
+    kept,
+    read_labels,
+    reading,
+    recognition,
+    texts,
+)
 from haflinger_saddle.database import ends_the_transaction, of_the_database
 from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.addresses import read_address_fields
 from haflinger_saddle.mapping.decimals import from_stored
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.identifiers import compact
+from haflinger_saddle.texts import N_
 
 DOCTYPE = "E-Invoice Intake"
 # The time for the job that reads an intake's files, in seconds (REQ-003-PRS-F005).
 JOB_TIME_LIMIT = 360
+# The app's texts that an intake stores and the app reads back: written in the language of
+# whoever writes them, and compared in each of the app's languages (`_written`,
+# REQ-001-PRS-NF004).
 # The reason an e-invoice read waits for where nothing is missing, until its draft is made.
-NO_DRAFT_YET = "no draft made yet"
-E_INVOICE = "E-invoice"
-READING_STOPPED = "reading stopped"
+NO_DRAFT_YET = N_("no draft made yet")
+# The result of a file read as an e-invoice.
+E_INVOICE = N_("E-invoice")
+READING_STOPPED = N_("reading stopped")
 # The reason of an intake whose reading the scheduler queued again, as none started, and of
 # one whose reading then didn't start either (REQ-003-PRS-F002).
-QUEUED_AGAIN = "queued again"
-NOT_STARTED = "reading not started"
+QUEUED_AGAIN = N_("queued again")
+NOT_STARTED = N_("reading not started")
+# The reasons an intake waits for whose draft the reading's time ended before, whose draft step
+# ended in an error, and whose draft was deleted.
+TIME_UP = N_("the reading's time was up before the draft was made")
+DRAFT_STOPPED = N_("the draft couldn't be made; an administrator finds why in the Error Log")
+DRAFT_DELETED = N_("draft deleted")
 # How long after its mark a reading counts as stopped (REQ-003-PRS-F002): 10 minutes, beyond the
 # job's time, the minute RQ gives it beyond that, and the minute and a half after which RQ's
 # worker ends a job past its time at the latest; with Frappe's scheduler looking every 4 minutes,
@@ -117,7 +135,7 @@ _NAME = 100
 _EXTENSION = 10
 _DOWNLOAD = "/api/method/haflinger_saddle.intake.download"
 # The reason a PDF and an XML file of one e-invoice wait for where the PDF holds another XML.
-DIFFER = "PDF and XML differ"
+DIFFER = N_("PDF and XML differ")
 # A file read as an e-invoice: its row, what was read, whether it is an XML file or a PDF, and the
 # SHA-256 of its content.
 type _Found = tuple[Document, reading.Read, reading.Kind, str]
@@ -295,7 +313,7 @@ def receive(communication: str, intake: str | None = None) -> None:
             raise
         frappe.log_error(title=_("Receiving the e-mail {0} stopped").format(communication))
         doc = _intake_for(email, intake)
-        doc.status, doc.reason = "Failed", READING_STOPPED
+        doc.status, doc.reason = "Failed", _(READING_STOPPED)
         _save(doc, ignore_permissions=True)
         return
     if name:
@@ -435,7 +453,9 @@ def next_step(doc: Document, *, may_change: bool, may_create_supplier: bool) -> 
         return _invoice_step(doc.purchase_invoice, may_change=may_change)
     if not may_change:
         return None
-    if doc.status == "Failed" and doc.reason in (_text(READING_STOPPED), _text(NOT_STARTED)):
+    if doc.status == "Failed" and (
+        _written(doc.reason, READING_STOPPED) or _written(doc.reason, NOT_STARTED)
+    ):
         return _(
             "The reading stopped or didn't start, as when the worker for the long queue doesn't "
             "run or lacks memory: tell the administrator, then click Read again."
@@ -511,14 +531,14 @@ def _draft_step(doc: Document) -> str:
                 "Pick the unit of measure for each code under Units, save, then click Create draft."
             )
         return _("The units are picked: click Create draft.")
-    if _written(reason, _time_up):
+    if _written(reason, TIME_UP):
         return _("Click Create draft.")
-    if _written(reason, _draft_deleted):
+    if _written(reason, DRAFT_DELETED):
         return _(
             "Click Create draft for a new draft; to reject the invoice, close the intake with the "
             "reason."
         )
-    if _written(reason, _draft_stopped):
+    if _written(reason, DRAFT_STOPPED):
         return _(
             "Click Create draft to try again; where it fails again, tell the administrator, who "
             "finds why in the Error Log."
@@ -535,10 +555,15 @@ def _languages() -> list[str]:
     return ["en", *get_locales("haflinger_saddle")]
 
 
-def _written(reason: str, text: Callable[[str | None], str]) -> bool:
-    """Whether a stored reason is the app's text, in whichever of its languages it was written
-    (REQ-001-PRS-NF004)."""
-    return any(reason == _text(text(lang)) for lang in _languages())
+def _written(stored: str | None, text: str) -> bool:
+    """Whether a stored reason is the app's text, in English or in whichever of its languages it
+    was written (REQ-001-PRS-NF004), stored as it is or escaped, as `_text` stores it. A reason
+    is compared only where it was written moments before, or minutes, as the scheduler's: a
+    translation changed since leaves an older one unrecognized."""
+    if stored is None:
+        return False
+    said = {text, *(_(text, lang=lang) for lang in _languages())}
+    return stored in said or stored in {_text(each) for each in said}
 
 
 def last_invoice(name: str) -> tuple[str, int | None]:
@@ -602,7 +627,7 @@ def read_again(intake: str) -> None:
     held = _clear(doc)
     doc.status, doc.reason, doc.reading_started = "Received", None, None
     for row in doc.files:
-        row.result = None
+        row.result, row.e_invoice = None, 0
     if email:
         doc.communication = None
     _save(doc)
@@ -723,11 +748,11 @@ def _queue_again(intake: str) -> None:
     # A job that waits in a busy queue, or runs, isn't lost.
     if is_job_enqueued(_read_job(intake)) or (email and is_job_enqueued(_take_job(email))):
         return
-    if found.reason == QUEUED_AGAIN:
-        _fail_stopped(intake, NOT_STARTED)
+    if _written(found.reason, QUEUED_AGAIN):
+        _fail_stopped(intake, _(NOT_STARTED))
         return
     # Changed, so that it waits as long again before it fails.
-    frappe.db.set_value(DOCTYPE, intake, "reason", QUEUED_AGAIN)
+    frappe.db.set_value(DOCTYPE, intake, "reason", _(QUEUED_AGAIN))
     if email:
         _queue_take(email, intake)
     else:
@@ -764,7 +789,7 @@ def read(intake: str) -> None:
             except BaseTimeoutException as error:
                 time_up = error
         elif _drafts_at_once(each):
-            _wait_after_error(each.name, _time_up())
+            _wait_after_error(each.name, _(TIME_UP))
         # The intake is no longer being read.
         frappe.db.set_value(DOCTYPE, each.name, "reading_started", None)
         frappe.db.commit()  # nosemgrep
@@ -787,9 +812,10 @@ def _remove(files: list[Document]) -> None:
         file.delete_file_data_content()
 
 
-def _fail_stopped(intake: str, reason: str = READING_STOPPED) -> None:
+def _fail_stopped(intake: str, reason: str | None = None) -> None:
     """The intake Failed, "reading stopped" or the reason given, and so each file it has no
     result for."""
+    reason = reason or _(READING_STOPPED)
     frappe.db.set_value(
         DOCTYPE, intake, {"status": "Failed", "reason": reason, "reading_started": None}
     )
@@ -829,38 +855,40 @@ def _read(doc: Document, kept: list[Document]) -> list[Document]:
             continue
         if len(content) > reading.MAX_SIZE:
             row.result = _("not read: too large")
-            failure = failure or "too large"
+            failure = failure or _("too large", context="E-Invoice Intake")
             continue
         if now >= job_deadline:
             row.result = _("not read in time")
-            failure = failure or "time limit"
+            failure = failure or _("time limit", context="E-Invoice Intake")
             continue
         timeout = min(job_deadline - now, reading.FILE_TIME_LIMIT)
         try:
             read_file = reading.read_file(content, timeout=timeout)
         except reading.Refused as error:
-            row.result = _("refused: {0}").format(_text(error))
-            failure = failure or f"{row.file_name}: {_text(error)}"
+            row.result = _("refused: {0}").format(_said(error))
+            failure = failure or f"{row.file_name}: {_said(error)}"
         except reading.NotAnEInvoice as error:
-            row.result = _("no e-invoice: {0}").format(_text(error))
-            no_e_invoice.append(f"{row.file_name}: {_text(error)}")
+            row.result = _("no e-invoice: {0}").format(_said(error))
+            no_e_invoice.append(f"{row.file_name}: {_said(error)}")
         except reading.TooLarge as error:
-            row.result = _("too large: {0}").format(_text(error))
-            failure = failure or "too large"
+            row.result = _("too large: {0}").format(_said(error))
+            failure = failure or _("too large", context="E-Invoice Intake")
         except reading.OutOfTime as error:
             # With Haflinger's reason, where Haflinger stopped for its own time limit.
-            reason = _text(error)
-            row.result = _("not read: time limit") + (f": {reason}" if reason else "")
-            failure = failure or "time limit"
+            reason = _said(error)
+            row.result = _("not read: time limit")
+            if reason:
+                row.result = _("not read: time limit: {0}").format(reason)
+            failure = failure or _("time limit", context="E-Invoice Intake")
         except reading.Stopped as error:
             frappe.log_error(
                 title=_("Reading {0} of {1} stopped").format(row.file_name, doc.name),
                 message=str(error),
             )
-            row.result = _("not read: {0}").format(READING_STOPPED)
-            failure = failure or READING_STOPPED
+            row.result = _("not read: {0}").format(_(READING_STOPPED))
+            failure = failure or _(READING_STOPPED)
         else:
-            row.result = E_INVOICE
+            row.result, row.e_invoice = _(E_INVOICE), 1
             found.append((row, read_file, kind, hashlib.sha256(content).hexdigest()))
     held = _clear(doc)
     if found:
@@ -946,7 +974,7 @@ def _settle(
 def waiting_reason(doc: Document) -> str:
     """What an e-invoice read waits for: what is still missing, or the earlier record with its
     invoice number, else its draft."""
-    parts = [DIFFER] if doc.differ else []
+    parts = [_(DIFFER)] if doc.differ else []
     if not doc.company:
         parts.append(doc.company_reason or _("company not recognized"))
     if not doc.supplier:
@@ -956,7 +984,7 @@ def waiting_reason(doc: Document) -> str:
         parts.append(known.format(_(doc.earlier_doctype), _text(doc.earlier)))
     if doc.draft_reason:
         parts.append(doc.draft_reason)
-    return "; ".join(parts) or NO_DRAFT_YET
+    return "; ".join(parts) or _(NO_DRAFT_YET)
 
 
 def _known_number(doc: Document) -> tuple[str, str] | None:
@@ -1138,7 +1166,13 @@ def _split_off(
             "reading_started": doc.reading_started,
             **{field: doc.get(field) for field in _EMAIL},
             "files": [
-                {"file": row.file, "file_name": row.file_name, "result": row.result} for row in rows
+                {
+                    "file": row.file,
+                    "file_name": row.file_name,
+                    "result": row.result,
+                    "e_invoice": row.e_invoice,
+                }
+                for row in rows
             ],
         }
     )
@@ -1276,6 +1310,28 @@ def _shown(value: object) -> str | None:
 def _text(value: object) -> str:
     """Any other text from a received file or about it, as `_shown`, cut to `_TEXT`."""
     return _cut(str(value), _TEXT).translate(_MARKUP)
+
+
+# The reading's own words, each with the pattern of what it says, its values in place of the
+# placeholders.
+_READING_SAID = tuple(
+    (said, re.compile(re.escape(said).replace(re.escape("{0}"), "(.*)"), re.DOTALL))
+    for said in texts.READING
+)
+
+
+def _reading_said(text: str) -> str:
+    """A text of the reading's in the language of whoever stores it: its own words translated,
+    Haflinger's reason as Haflinger wrote it (REQ-001-PRS-NF004)."""
+    for said, pattern in _READING_SAID:
+        if match := pattern.fullmatch(text):
+            return _(said).format(*match.groups())
+    return text
+
+
+def _said(error: Exception) -> str:
+    """What the reading's error says, as `_text`, in the language of whoever stores it."""
+    return _text(_reading_said(str(error)))
 
 
 def _store(
@@ -1452,6 +1508,8 @@ def _files_table(doc: Document, title: str, rows: list[Document]) -> str:
 
 def _finding(finding: dict[str, Any]) -> dict[str, object]:
     text = finding.get("text")
+    if isinstance(text, str):
+        text = _reading_said(text)
     if finding.get("flag") == "no verdict":
         text = _("No verdict: {0}").format(text)
     return {
@@ -1478,7 +1536,7 @@ ITEM_TAX = "Item Tax Template"
 
 def _drafts_at_once(doc: Document) -> bool:
     """Whether reading makes the intake's draft: nothing makes it wait (REQ-003-PRS-F015)."""
-    return doc.status == "Waiting" and doc.reason == NO_DRAFT_YET
+    return doc.status == "Waiting" and _written(doc.reason, NO_DRAFT_YET)
 
 
 def _draft_at_once(doc: Document) -> None:
@@ -1498,24 +1556,9 @@ def _draft_at_once(doc: Document) -> None:
         _remove(kept_files)
         _roll_back("haflinger_intake_draft_step")
         frappe.log_error(title=_("Making the draft of {0} stopped").format(doc.name))
-        _wait_after_error(doc.name, _draft_stopped())
+        _wait_after_error(doc.name, _(DRAFT_STOPPED))
         if isinstance(error, BaseTimeoutException):
             raise
-
-
-def _time_up(lang: str | None = None) -> str:
-    """The reason an intake waits whose draft the reading's time ended before."""
-    return _("the reading's time was up before the draft was made", lang=lang)
-
-
-def _draft_stopped(lang: str | None = None) -> str:
-    """The reason an intake waits whose draft step ended in an error."""
-    return _("the draft couldn't be made; an administrator finds why in the Error Log", lang=lang)
-
-
-def _draft_deleted(lang: str | None = None) -> str:
-    """The reason an intake waits whose draft was deleted."""
-    return _("draft deleted", lang=lang)
 
 
 def _wait_after_error(intake: str, reason: str) -> None:
@@ -1665,13 +1708,20 @@ def _taxes_erpnext_changed(invoice: Document, taxes: _Taxes, read_values: str) -
     return notes
 
 
+def _is_e_invoice(row: Document) -> bool:
+    """Whether a received file was read as the intake's e-invoice: marked so, as its result is in
+    the language of whoever read it, or, read before files were marked, with the result
+    "E-invoice"."""
+    return bool(row.e_invoice) or row.result == E_INVOICE
+
+
 def _keep_e_invoices(
     doc: Document, invoice: Document, kept_files: list[Document] | None = None
 ) -> None:
     """The intake's e-invoice kept with the purchase invoice (REQ-001-PRS-F005), each File added
     to `kept_files` as soon as it is written, for a rollback to remove."""
     for row in doc.files:
-        if row.result == E_INVOICE and row.file:
+        if _is_e_invoice(row) and row.file:
             stored = _own_file(doc, row.file)
             content = stored.get_content(encodings=())
             kept.keep(invoice, content, safe_name(stored.file_name), written=kept_files)
@@ -2207,7 +2257,7 @@ def draft_deleted(invoice: Document, method: str | None = None) -> None:
         doc.flags.from_reading = True
         # One closed with its cancelled purchase invoice stays closed.
         if doc.status != "Closed":
-            _wait_for_draft(doc, _draft_deleted())
+            _wait_for_draft(doc, _(DRAFT_DELETED))
         _save(doc, ignore_permissions=True)
 
 
@@ -2775,7 +2825,7 @@ def keep_for_amendment(invoice: Document, method: str | None = None) -> None:
     # Where the intake's e-invoice is gone, the amendment is made without, and its submit is
     # refused, saying so.
     for row in doc.files:
-        if row.result == E_INVOICE and row.file:
+        if _is_e_invoice(row) and row.file:
             attached = {
                 "name": row.file,
                 "attached_to_doctype": DOCTYPE,

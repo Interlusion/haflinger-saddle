@@ -20,6 +20,7 @@ from haflinger_saddle.haflinger_saddle.doctype.haflinger_saddle_settings.hafling
     HaflingerSaddleSettings,
 )
 from haflinger_saddle.tests.test_codes import without_code_lists
+from haflinger_saddle.tests.test_translations import in_language
 
 SETTINGS = "Haflinger Saddle Settings"
 VERSION = "2026-11-15"
@@ -299,6 +300,15 @@ class TestCodeLists(IntegrationTestCase):
 
     def test_the_settings_name_the_release_they_import(self):
         self.assertIn(code_lists.URL, self.settings().code_list_source)
+
+    def test_the_settings_say_why_in_the_users_language(self):
+        # REQ-001-PRS-NF004
+        in_language(self, "de")
+        self.get.return_value = served(RELEASE + b"\0")
+        code_lists.after_install()
+        settings = self.settings()
+        self.assertIn("nicht die des Release", settings.code_lists_problem)
+        self.assertIn("von der Europäischen Kommission", settings.code_list_source)
 
     def test_the_settings_import_on_a_post_request_only(self):
         for method in (

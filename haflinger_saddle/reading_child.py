@@ -14,7 +14,8 @@ a PDF that holds none, `too large` for a file or embedded invoice larger than `m
 `refused` where Haflinger refuses the file otherwise, as a PDF it can't read, with the `reason`;
 then `{"list": ..., "findings": [...]}` for each check, also one that found nothing.
 The model goes as Haflinger's `invoice_to_data` writes it, without the contents of the files the
-e-invoice holds, which go in `held` (ADR-005). Imports Haflinger and nothing of Frappe.
+e-invoice holds, which go in `held` (ADR-005). Imports Haflinger and nothing of Frappe; its own
+words are the app's texts (`haflinger_saddle.texts`), which the intake translates.
 """
 
 import base64
@@ -41,6 +42,8 @@ from haflinger import (
     validate,
 )
 from haflinger.pdf import extract_xml
+
+from haflinger_saddle import texts
 
 # What the parent waits for beyond the checks: the JSON written and the process ended.
 _MARGIN = 2.0
@@ -74,7 +77,7 @@ def _checked(
 ) -> list[dict[str, object]]:
     """The check's findings, or its "no verdict" with Haflinger's reason (REQ-003-PRS-F006)."""
     if seconds <= 0:
-        return [{"list": listed, "flag": "no verdict", "text": "no time was left for it"}]
+        return [{"list": listed, "flag": "no verdict", "text": texts.NO_TIME_LEFT}]
     try:
         return _findings(listed, check(xml, max_size=max_size, timeout=seconds))
     except InvoiceReadError as error:
@@ -125,7 +128,7 @@ def lines(
             yield {"outcome": "refused", "reason": str(error)}
             return
         if _is_pdf(xml):
-            yield {"outcome": "refused", "reason": "the PDF's embedded invoice is a PDF itself"}
+            yield {"outcome": "refused", "reason": texts.EMBEDDED_PDF}
             return
     try:
         result = read_invoice(xml, max_size=max_size)
@@ -136,8 +139,8 @@ def lines(
         yield {"outcome": "time limit", "reason": str(error)}
         return
     except InvoiceReadError as error:
-        prefix = "the PDF's embedded invoice: " if kind == "pdf" else ""
-        yield {"outcome": "refused", "reason": f"{prefix}{error}"}
+        reason = texts.EMBEDDED.format(str(error)) if kind == "pdf" else str(error)
+        yield {"outcome": "refused", "reason": reason}
         return
     checks = [("Official rules", validate)]
     seller = result.invoice.seller
