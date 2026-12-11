@@ -14,6 +14,6 @@ if [ -n "$base" ] && [ "$base" != 0000000000000000000000000000000000000000 ]; th
     echo "::notice::$base isn't in this clone; scanning all commits of HEAD"
   fi
 fi
-docker build -q -t haflinger-saddle-gitleaks .github/gitleaks >/dev/null
+docker build -q -t haflinger-saddle-gitleaks tool-images/gitleaks >/dev/null
 docker run --rm -v "$PWD":/repo:ro -w /repo haflinger-saddle-gitleaks \
   git --redact --no-banner --log-opts="$range" .

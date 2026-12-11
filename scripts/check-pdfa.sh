@@ -29,7 +29,7 @@ for sample in one-page.pdf several-pages.pdf; do
   fi
 done
 
-docker build -q -t haflinger-saddle-verapdf .github/verapdf >/dev/null
+docker build -q -t haflinger-saddle-verapdf tool-images/verapdf >/dev/null
 report=$(docker run --rm --user "$(id -u):$(id -g)" -v "$samples":/samples:ro \
   haflinger-saddle-verapdf --flavour 3b --format text /samples/one-page.pdf \
   /samples/several-pages.pdf </dev/null 2>"$samples/verapdf.err") || true

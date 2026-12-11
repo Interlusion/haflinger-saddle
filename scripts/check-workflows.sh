@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-docker build -q -t haflinger-saddle-actionlint .github/actionlint >/dev/null
+docker build -q -t haflinger-saddle-actionlint tool-images/actionlint >/dev/null
 # As the caller, so files only their owner may read are readable; the image runs as guest.
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/repo:ro -w /repo haflinger-saddle-actionlint -color
 uv run zizmor --offline .github

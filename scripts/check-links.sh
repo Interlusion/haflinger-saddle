@@ -32,7 +32,7 @@ if [ -n "$wiki" ]; then
   echo "::error::Obsidian wiki-links above; use relative Markdown links: [text](path.md)"
   exit 1
 fi
-docker build -q -t haflinger-saddle-lychee .github/lychee >/dev/null
+docker build -q -t haflinger-saddle-lychee tool-images/lychee >/dev/null
 # The README's links, as lychee parses them (inline, reference and HTML links, not code), without
 # the remap below: none may resolve to a local file, an #anchor included, so that the README reads
 # the same wherever it is shown.

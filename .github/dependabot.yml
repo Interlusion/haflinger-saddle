@@ -26,10 +26,17 @@ updates:
     groups:
       python:
         update-types: [minor, patch]
-  # The images of CI's tools (actionlint, gitleaks, lychee, semgrep, veraPDF), pinned by digest.
+  # The images of CI's tools (actionlint, gitleaks, lychee, semgrep, veraPDF), pinned by digest;
+  # outside .github/, where GitHub refused Dependabot's pull request for them (2026-12-11).
   - package-ecosystem: docker
     directories:
-      [/.github/actionlint, /.github/gitleaks, /.github/lychee, /.github/semgrep, /.github/verapdf]
+      [
+        /tool-images/actionlint,
+        /tool-images/gitleaks,
+        /tool-images/lychee,
+        /tool-images/semgrep,
+        /tool-images/verapdf,
+      ]
     schedule:
       interval: weekly
     cooldown:
