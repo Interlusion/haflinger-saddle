@@ -4594,6 +4594,33 @@ class TestGerman(DraftTestCase):
         for doc in (stopped, lost):
             self.assertIn("The reading stopped or didn't start", self.next_step(doc))
 
+    def test_a_draft_the_mapping_refuses_waits_in_german(self):
+        doc = self.intake_of(number=self.unique("R"), currency="XXX")
+        self.assertEqual(doc.status, "Waiting")
+        self.assertEqual(
+            doc.draft_reason,
+            "das kann der Entwurf nicht übernehmen: Keine aktivierte Währung hat den Code "
+            "„XXX“ (BT-5, Währung)",
+        )
+
+    def test_the_mappings_notes_on_a_draft_are_german(self):
+        doc = self.intake_of(number=self.unique("R"), price="3.33", line_amount="10.00")
+        self.assertIn(
+            "Der Einzelpreis 3.33 ist der Nettobetrag 10.00 je Menge 3.000, gerundet (BT-131, "
+            "Einzelpreis, Zeile 1)",
+            doc.draft_warnings,
+        )
+        terms = (
+            term(None, date(2099, 1, 15), Decimal("100.00")),
+            term(None, date(2099, 2, 15), Decimal("100.00")),
+        )
+        doc, _ = TestDraft.drafted_with(self, payment_schedule=terms)
+        self.assertIn(
+            "Die Zahlungsbedingungen (BT-9, BT-X-275) sind nicht der Zahlungsplan, da sie sich "
+            "zu 200.00 summieren, nicht zum Gesamtbetrag (BT-112) 300.00",
+            doc.draft_warnings,
+        )
+
     def test_the_readings_own_words_are_german(self):
         # Haflinger's reason stays as Haflinger wrote it.
         reason = "Example reason"

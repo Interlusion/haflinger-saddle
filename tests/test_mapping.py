@@ -382,7 +382,7 @@ def test_a_return_without_return_against_names_no_invoice() -> None:
     assert invoice.preceding_invoices == ()
 
 
-def test_a_returned_invoice_without_a_date_is_refused_naming_it() -> None:
+def test_a_returned_invoice_without_a_date_is_refused_naming_its_date() -> None:
     with pytest.raises(MappingError) as refused:
         to_invoice(
             records(
@@ -390,10 +390,8 @@ def test_a_returned_invoice_without_a_date_is_refused_naming_it() -> None:
                 returned_invoice={"posting_date": "bad"},
             )
         )
-    assert (refused.value.term, refused.value.field) == (
-        "BT-26",
-        "Posting Date of ACC-SINV-2026-00000",
-    )
+    # The posting date of the invoice it returns against, a field ERPNext translates.
+    assert (refused.value.term, refused.value.field) == ("BT-26", "Posting Date")
 
 
 def test_the_due_date_and_payment_terms() -> None:

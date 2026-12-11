@@ -21,7 +21,8 @@ from typing import Literal
 
 import frappe
 
-from haflinger_saddle.mapping.errors import MappingError
+from haflinger_saddle.mapping.errors import MappingError, Text
+from haflinger_saddle.texts import N_
 
 UNITS = "urn:cef.eu:names:identifier:Unit"
 VAT_CATEGORIES = "urn:cef.eu:names:identifier:5305"
@@ -29,10 +30,10 @@ EXEMPTION_REASONS = "urn:cef.eu:names:identifier:VATEX"
 PAYMENT_MEANS = "urn:cef.eu:names:identifier:Payment"
 
 LIST_NAMES = {
-    UNITS: "units",
-    VAT_CATEGORIES: "VAT categories",
-    EXEMPTION_REASONS: "exemption reasons",
-    PAYMENT_MEANS: "payment means",
+    UNITS: Text(N_("units")),
+    VAT_CATEGORIES: Text(N_("VAT categories")),
+    EXEMPTION_REASONS: Text(N_("exemption reasons")),
+    PAYMENT_MEANS: Text(N_("payment means")),
 }
 
 type Invoice = Literal["Sales Invoice", "Purchase Invoice"]
@@ -94,13 +95,16 @@ def _code(
     """The code linked to a record, else the one in its own field (`_own_code`), with its name in
     the list; `None` where there is none."""
     if not name:
-        raise MappingError(f"No {doctype} is set", term=term, field=field, row=row)
+        raise MappingError(N_("No {0} is set"), Text(doctype), term=term, field=field, row=row)
     links = _record_links(uri, doctype, name)
     codes = sorted({code for code, _ in links})
     if len(codes) > 1:
         raise MappingError(
-            f'{doctype} "{name}" is linked to several codes in the list of {LIST_NAMES[uri]}: '
-            f"{', '.join(codes)}",
+            N_('{0} "{1}" is linked to several codes in the list of {2}: {3}'),
+            Text(doctype),
+            name,
+            LIST_NAMES[uri],
+            ", ".join(codes),
             term=term,
             field=field,
             row=row,
@@ -124,20 +128,41 @@ def _required_code(
 ) -> str:
     code = _code(uri, doctype, name, term=term, field=field, row=row)
     if code is None:
-        reason = f'{doctype} "{name}" has no code in the list of {LIST_NAMES[uri]}'
-        if doctype in _OWN_FIELD:
-            raw = _raw_own_code(doctype, str(name))
-            reason += (
-                f', and the code "{raw}" in its Common Code field isn\'t in the list or is '
-                f"linked to another {doctype}"
-                if raw
-                else " nor in its Common Code field"
+        raw = _raw_own_code(doctype, str(name)) if doctype in _OWN_FIELD else None
+        if raw:
+            raise MappingError(
+                N_(
+                    '{0} "{1}" has no code in the list of {2}, and the code "{3}" in its Common '
+                    "Code field isn't in the list or is linked to another {0}. To link one, open "
+                    'the Common Code of its code in the list of {2} and add the {0} under "Applies '
+                    'To"'
+                ),
+                Text(doctype),
+                name,
+                LIST_NAMES[uri],
+                raw,
+                term=term,
+                field=field,
+                row=row,
             )
-        reason += (
-            f". To link one, open the Common Code of its code in the list of {LIST_NAMES[uri]} "
-            f'and add the {doctype} under "Applies To"'
+        raise MappingError(
+            N_(
+                '{0} "{1}" has no code in the list of {2} nor in its Common Code field. To link '
+                "one, open the Common Code of its code in the list of {2} and add the {0} under "
+                '"Applies To"'
+            )
+            if doctype in _OWN_FIELD
+            else N_(
+                '{0} "{1}" has no code in the list of {2}. To link one, open the Common Code of '
+                'its code in the list of {2} and add the {0} under "Applies To"'
+            ),
+            Text(doctype),
+            name,
+            LIST_NAMES[uri],
+            term=term,
+            field=field,
+            row=row,
         )
-        raise MappingError(reason, term=term, field=field, row=row)
     return code[0]
 
 
@@ -259,11 +284,24 @@ def _record(
 ) -> str:
     """The one enabled record whose code `code` is, compared exactly."""
     names = _records(uri, doctype, code)
-    if len(names) != 1:
-        found = f": {', '.join(names)}" if names else ""
+    if not names:
         raise MappingError(
-            f'{len(names) or "No"} enabled {doctype} records have the code "{code}" in the list '
-            f"of {LIST_NAMES[uri]}{found}",
+            N_('No enabled {0} has the code "{1}" in the list of {2}'),
+            Text(doctype),
+            code,
+            LIST_NAMES[uri],
+            term=term,
+            field=field,
+            row=row,
+        )
+    if len(names) > 1:
+        raise MappingError(
+            N_('{0} enabled {1} records have the code "{2}" in the list of {3}: {4}'),
+            len(names),
+            Text(doctype),
+            code,
+            LIST_NAMES[uri],
+            ", ".join(names),
             term=term,
             field=field,
             row=row,
@@ -282,7 +320,7 @@ def currency_for(
     """The enabled Currency whose name is the code, compared exactly."""
     if _enabled("Currency", [code]) != [code]:
         raise MappingError(
-            f'No enabled Currency has the code "{code}"', term=term, field=field, row=row
+            N_('No enabled Currency has the code "{0}"'), code, term=term, field=field, row=row
         )
     return code
 
@@ -297,7 +335,9 @@ def country_code(
     """BT-40, BT-55, BT-80: the country's code in ERPNext, in capital letters."""
     code = frappe.db.get_value("Country", country, "code") if country else None
     if not code:
-        raise MappingError(f'Country "{country}" has no code', term=term, field=field, row=row)
+        raise MappingError(
+            N_('Country "{0}" has no code'), country, term=term, field=field, row=row
+        )
     return code.upper()
 
 
@@ -315,10 +355,16 @@ def country_for(
     """The Country whose code, in capital letters, is the code."""
     candidates = frappe.get_all("Country", filters={"code": code}, fields=["name", "code"])
     names = sorted(c.name for c in candidates if (c.code or "").upper() == code)
-    if len(names) != 1:
-        found = f": {', '.join(names)}" if names else ""
+    if not names:
         raise MappingError(
-            f'{len(names) or "No"} Country records have the code "{code}"{found}',
+            N_('No Country has the code "{0}"'), code, term=term, field=field, row=row
+        )
+    if len(names) > 1:
+        raise MappingError(
+            N_('{0} Country records have the code "{1}": {2}'),
+            len(names),
+            code,
+            ", ".join(names),
             term=term,
             field=field,
             row=row,
@@ -412,5 +458,5 @@ def line_tax_template(
         return _TAX_TEMPLATES[invoice], taxes_and_charges
     label = frappe.get_meta(invoice).get_label("taxes_and_charges")
     raise MappingError(
-        f"{label} is empty and the line has no item tax template", field=label, row=row
+        N_("{0} is empty and the line has no item tax template"), Text(label), field=label, row=row
     )

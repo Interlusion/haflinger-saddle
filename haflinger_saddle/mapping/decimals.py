@@ -14,7 +14,8 @@ field.
 
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from haflinger_saddle.mapping.errors import MappingError
+from haflinger_saddle.mapping.errors import MappingError, Text
+from haflinger_saddle.texts import N_
 
 # ERPNext's number columns, decimal(21,9), hold 12 digits before the decimal point.
 _DIGITS_BEFORE_POINT = 12
@@ -28,18 +29,25 @@ _COLUMN_PLACES = Decimal(1).scaleb(-_PLACES)
 
 def _at_precision(value: Decimal, precision: int, *, term: str, field: str) -> Decimal:
     if not value.is_finite():
-        raise MappingError(f"{field} holds no number ({value})", term=term, field=field)
+        raise MappingError(
+            N_("{0} holds no number ({1})"), Text(field), value, term=term, field=field
+        )
     if abs(value) >= _COLUMN_LIMIT:
         raise MappingError(
-            f"{field} holds more than {_DIGITS_BEFORE_POINT} digits before the decimal point "
-            f"({value})",
+            N_("{0} holds more than {1} digits before the decimal point ({2})"),
+            Text(field),
+            _DIGITS_BEFORE_POINT,
+            value,
             term=term,
             field=field,
         )
     exact = value.quantize(Decimal(1).scaleb(-precision))
     if exact != value:
         raise MappingError(
-            f"{field} holds more than {precision} decimal places ({value})",
+            N_("{0} holds more than {1} decimal places ({2})"),
+            Text(field),
+            precision,
+            value,
             term=term,
             field=field,
         )
@@ -62,7 +70,10 @@ def from_stored(
             number = number.quantize(_COLUMN_PLACES, rounding=ROUND_HALF_UP)
         if len(number.normalize().as_tuple().digits) > _FLOAT_DIGITS:
             raise MappingError(
-                f"{field} holds more than {_FLOAT_DIGITS} significant digits ({value!r})",
+                N_("{0} holds more than {1} significant digits ({2})"),
+                Text(field),
+                _FLOAT_DIGITS,
+                repr(value),
                 term=term,
                 field=field,
             )
@@ -71,7 +82,7 @@ def from_stored(
             number = Decimal(value)
         except InvalidOperation:
             raise MappingError(
-                f"{field} holds no number ({value!r})", term=term, field=field
+                N_("{0} holds no number ({1})"), Text(field), repr(value), term=term, field=field
             ) from None
     return _at_precision(number, precision, term=term, field=field)
 

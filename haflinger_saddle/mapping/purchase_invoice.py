@@ -13,6 +13,7 @@ draft (REQ-001-PRS-NF001).
 
 import html
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -30,8 +31,9 @@ from haflinger import (
 )
 
 from haflinger_saddle.mapping.decimals import to_stored
-from haflinger_saddle.mapping.errors import MappingError
+from haflinger_saddle.mapping.errors import MappingError, Said
 from haflinger_saddle.mapping.identifiers import compact
+from haflinger_saddle.texts import N_
 
 # BT-3: a commercial invoice, and a corrected one, which gives a return where its net total is
 # negative.
@@ -44,6 +46,8 @@ _CASH = "10"
 # The longest text ERPNext's Data fields keep, as the supplier invoice number, a line's item name
 # and the supplier's part number.
 _DATA = 140
+# The name of a logistics charge (BG-X-42) without a description, which the intake translates.
+LOGISTICS_CHARGE = N_("Logistics charge")
 # A `<` that starts a tag, as a browser reads it (REQ-003-PRS-NF004).
 _TAG = re.compile(r"<(?=[A-Za-z/!?])")
 
@@ -75,6 +79,9 @@ class DraftLine:
     vat_rate: Decimal | None = None
     delivery_note: str | None = None
     delivery_note_date: date | None = None
+    # A logistics charge without a description, named `LOGISTICS_CHARGE`, which the intake
+    # translates (REQ-001-PRS-NF004).
+    unnamed: bool = False
 
 
 @dataclass(frozen=True)
@@ -99,25 +106,33 @@ class Draft:
     due_date: date | None
     currency: str
     is_return: bool
-    remarks: str | None
+    remarks: tuple[Said, ...]
     lines: tuple[DraftLine, ...]
     discount_amount: Decimal | None
     reports: tuple[MappingError, ...]
     vat_category: str | None = None
     vat_rate: Decimal | None = None
     schedule: tuple[ScheduleRow, ...] = ()
-    schedule_warning: str | None = None
+    schedule_warning: Said | None = None
     left_out: tuple[str, ...] = ()
 
 
 # The draft's fields that may hold each term, by their labels on the form, a line's with its
 # table, so that a finding Haflinger names the term for names the field (REQ-001-PRS-F004,
 # REQ-003-PRS-F006). A term the draft holds nowhere, or only in its remarks, names none.
-_LINE = "(Purchase Invoice Item)"
+_LINE = N_("Purchase Invoice Item")
+
+
+class _OfLine(NamedTuple):
+    """The label of a line's field, shown with its table."""
+
+    label: str
+
+
 # A line's VAT category and rate, in its item tax template, or in the purchase template where
 # the line's VAT is the invoice's main one (REQ-003-PRS-F020).
-_LINE_VAT = (f"Item Tax Template {_LINE}", "Purchase Taxes and Charges Template")
-TERM_LABELS: dict[str, str | tuple[str, ...]] = {
+_LINE_VAT = (_OfLine("Item Tax Template"), "Purchase Taxes and Charges Template")
+TERM_LABELS: dict[str, str | _OfLine | tuple[str | _OfLine, ...]] = {
     "BT-1": "Supplier Invoice No",
     "BT-2": "Supplier Invoice Date",
     "BT-3": "Is Return (Debit Note)",
@@ -135,24 +150,32 @@ TERM_LABELS: dict[str, str | tuple[str, ...]] = {
     "BT-114": "Rounding Adjustment",
     "BT-118": "Purchase Taxes and Charges Template",
     "BT-119": "Purchase Taxes and Charges Template",
-    "BT-129": f"Accepted Qty {_LINE}",
-    "BT-130": f"UOM {_LINE}",
-    "BT-131": f"Amount {_LINE}",
-    "BT-146": f"Rate {_LINE}",
+    "BT-129": _OfLine("Accepted Qty"),
+    "BT-130": _OfLine("UOM"),
+    "BT-131": _OfLine("Amount"),
+    "BT-146": _OfLine("Rate"),
     "BT-151": _LINE_VAT,
     "BT-152": _LINE_VAT,
-    "BT-153": f"Item Name {_LINE}",
-    "BT-154": f"Description {_LINE}",
-    "BT-155": f"Supplier Part No {_LINE}",
+    "BT-153": _OfLine("Item Name"),
+    "BT-154": _OfLine("Description"),
+    "BT-155": _OfLine("Supplier Part No"),
 }
 
 
-def term_labels(terms: tuple[str, ...] | list[str]) -> list[str]:
-    """The labels of the draft's fields that hold the terms, each once, in the terms' order."""
+def term_labels(
+    terms: tuple[str, ...] | list[str], translate: Callable[[str], str] = str
+) -> list[str]:
+    """The labels of the draft's fields that hold the terms, each once, in the terms' order, in
+    the language `translate` gives, as Frappe's `_` (REQ-001-PRS-NF004)."""
     labels: list[str] = []
     for term in terms:
         held = TERM_LABELS.get(term, ())
-        labels += [held] if isinstance(held, str) else held
+        for label in (held,) if isinstance(held, str | _OfLine) else held:
+            labels.append(
+                translate(N_("{0} ({1})")).format(translate(label.label), translate(_LINE))
+                if isinstance(label, _OfLine)
+                else translate(label)
+            )
     return list(dict.fromkeys(labels))
 
 
@@ -164,8 +187,11 @@ def invoice_of_read(data: object) -> Invoice:
         return invoice_from_data(data)
     except InvoiceReadError as error:
         raise MappingError(
-            f"What was read is in a form Haflinger doesn't read back ({error}); read the intake "
-            "again"
+            N_(
+                "What was read is in a form Haflinger doesn't read back ({0}); read the intake "
+                "again"
+            ),
+            str(error),
         ) from None
 
 
@@ -176,20 +202,25 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
     stated; one without a type code is an invoice otherwise; another type code is refused, unless
     `any_type`, for the operator who makes the draft all the same, which gives an invoice."""
     if not invoice.currency_code:
-        raise MappingError("The e-invoice states no currency", term="BT-5", field="Currency")
+        raise MappingError(N_("The e-invoice states no currency"), term="BT-5", field="Currency")
     if not invoice.lines:
-        raise MappingError("The e-invoice has no lines", term="BG-25", field="Items")
+        raise MappingError(N_("The e-invoice has no lines"), term="BG-25", field="Items")
     text = [line for line in invoice.lines if _text_line(line)]
     priced = [line for line in invoice.lines if not _text_line(line)]
     if not priced:
         raise MappingError(
-            "The e-invoice has only lines of quantity 0 and amount 0", term="BG-25", field="Items"
+            N_("The e-invoice has only lines of quantity 0 and amount 0"),
+            term="BG-25",
+            field="Items",
         )
     bill_no = no_tags(invoice.number) if invoice.number is not None else None
     if bill_no is not None and len(bill_no) > _DATA:
         raise MappingError(
-            f"The invoice number is longer than the {_DATA} characters ERPNext keeps, with each "
-            "`<` that starts a tag written as `&lt;`",
+            N_(
+                "The invoice number is longer than the {0} characters ERPNext keeps, with each "
+                "`<` that starts a tag written as `&lt;`"
+            ),
+            _DATA,
             term="BT-1",
             field="Supplier Invoice No",
         )
@@ -200,7 +231,9 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
     if is_credit_note(code):
         if negative:
             raise MappingError(
-                f"The credit note {code} has a negative net total ({net_total})",
+                N_("The credit note {0} has a negative net total ({1})"),
+                code,
+                net_total,
                 term="BT-109",
                 field="Is Return",
             )
@@ -210,14 +243,28 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
     elif code in (_INVOICE, None) or any_type:
         is_return, sign = False, Decimal(1)
     else:
-        reason = (
-            f"The type code {code} is no invoice the app makes a draft of at once; Create draft "
-            "makes an invoice of it"
-        )
         corrected = _corrected(invoice)
         if code == _CORRECTED and corrected:
-            reason += f". It corrects {', '.join(corrected)} (BT-25): check that it isn't booked"
-        raise MappingError(no_tags(reason), term="BT-3", field="Is Return")
+            raise MappingError(
+                N_(
+                    "The type code {0} is no invoice the app makes a draft of at once; Create "
+                    "draft makes an invoice of it. It corrects {1} (BT-25): check that it isn't "
+                    "booked"
+                ),
+                no_tags(str(code)),
+                no_tags(", ".join(corrected)),
+                term="BT-3",
+                field="Is Return",
+            )
+        raise MappingError(
+            N_(
+                "The type code {0} is no invoice the app makes a draft of at once; Create draft "
+                "makes an invoice of it"
+            ),
+            no_tags(str(code)),
+            term="BT-3",
+            field="Is Return",
+        )
     reports: list[MappingError] = []
     # A line's row on the draft; while the intake waits, its place among the e-invoice's lines,
     # which the intake shows.
@@ -227,9 +274,7 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
         try:
             lines.append(_line(line, row, precisions, sign, reports))
         except MappingError as error:
-            raise MappingError(
-                error.reason, term=error.term, field=error.field, row=place
-            ) from None
+            raise error.at(term=error.term, field=error.field, row=place) from None
     lines += [
         _charge(charge, row, precisions, sign)
         for row, charge in enumerate(invoice.charges, start=len(lines) + 1)
@@ -277,30 +322,40 @@ def _shown(value: object) -> str:
     return "-" if value is None else str(value)
 
 
-def _remarks(invoice: Invoice, is_return: bool) -> str | None:
+def _remarks(invoice: Invoice, is_return: bool) -> tuple[Said, ...]:
     """The numbers of the invoices the e-invoice names (BT-25), which a return or a corrected
     invoice (`384`) corrects and another refers to, as a debit note sent as an invoice; and the
     purchase order (BT-13) and the supplier's sales order (BT-14), each with its date
     (BT-X-147, BT-X-146)."""
-    remarks: list[str] = []
+    remarks: list[Said] = []
     corrected = _corrected(invoice)
     if corrected:
         corrects = is_return or invoice.type_code == _CORRECTED
-        remarks.append(f"{'Corrects' if corrects else 'Refers to'} {', '.join(corrected)}")
-    orders = (
-        ("Purchase order", invoice.purchase_order_reference, invoice.purchase_order_date),
-        ("Supplier's sales order", invoice.sales_order_reference, invoice.sales_order_date),
-    )
-    for label, reference, day in orders:
-        if reference or day:
-            parts = [label, reference, f"of {day.isoformat()}" if day else None]
-            remarks.append(" ".join(part for part in parts if part))
-    return no_tags("\n".join(remarks)) if remarks else None
+        numbers = no_tags(", ".join(corrected))
+        remarks.append(Said(N_("Corrects {0}") if corrects else N_("Refers to {0}"), numbers))
+    # Each with its reference, its date or both.
+    reference, day = invoice.purchase_order_reference, invoice.purchase_order_date
+    if reference and day:
+        remarks.append(Said(N_("Purchase order {0} of {1}"), no_tags(reference), day.isoformat()))
+    elif reference:
+        remarks.append(Said(N_("Purchase order {0}"), no_tags(reference)))
+    elif day:
+        remarks.append(Said(N_("Purchase order of {0}"), day.isoformat()))
+    reference, day = invoice.sales_order_reference, invoice.sales_order_date
+    if reference and day:
+        remarks.append(
+            Said(N_("Supplier's sales order {0} of {1}"), no_tags(reference), day.isoformat())
+        )
+    elif reference:
+        remarks.append(Said(N_("Supplier's sales order {0}"), no_tags(reference)))
+    elif day:
+        remarks.append(Said(N_("Supplier's sales order of {0}"), day.isoformat()))
+    return tuple(remarks)
 
 
 def _schedule(
     invoice: Invoice, precisions: Precisions, is_return: bool
-) -> tuple[tuple[ScheduleRow, ...], str | None]:
+) -> tuple[tuple[ScheduleRow, ...], Said | None]:
     """The payment schedule of the payment terms the e-invoice states, where there are several
     or one with a partial amount: a row per term, where each has a due date and a partial amount,
     the due dates differ and the amounts add up to the grand total (BT-112), which the amount due
@@ -320,40 +375,69 @@ def _schedule(
         if term.due_date is not None and term.partial_amount is not None
     ]
     added = sum((amount for _, amount, _ in complete), Decimal(0))
-    rows: list[ScheduleRow] = []
-    problem = None
+    # Each way the terms fail, a text of its own, with the terms listed.
+    listed = no_tags(
+        "; ".join(f"{_shown(term.due_date)}: {_shown(term.partial_amount)}" for term in terms)
+    )
     if len(complete) < len(terms):
-        problem = "a term has no due date or no partial amount"
-    elif len({day for day, _, _ in complete}) < len(terms):
-        problem = "two terms are due on one day"
-    elif grand is None or due != grand:
-        problem = (
-            f"the amount due (BT-115) {_shown(due)} isn't the grand total (BT-112) {_shown(grand)}"
+        return (), Said(
+            N_(
+                "The payment terms (BT-9, BT-X-275) aren't the payment schedule, as a term has no "
+                "due date or no partial amount: {0}"
+            ),
+            listed,
         )
-    elif added != grand:
-        problem = f"they add up to {added}, not the grand total (BT-112) {grand}"
-    for day, amount, description in complete if problem is None else ():
+    if len({day for day, _, _ in complete}) < len(terms):
+        return (), Said(
+            N_(
+                "The payment terms (BT-9, BT-X-275) aren't the payment schedule, as two terms are "
+                "due on one day: {0}"
+            ),
+            listed,
+        )
+    if grand is None or due != grand:
+        return (), Said(
+            N_(
+                "The payment terms (BT-9, BT-X-275) aren't the payment schedule, as the amount due "
+                "(BT-115) {0} isn't the grand total (BT-112) {1}: {2}"
+            ),
+            _shown(due),
+            _shown(grand),
+            listed,
+        )
+    if added != grand:
+        return (), Said(
+            N_(
+                "The payment terms (BT-9, BT-X-275) aren't the payment schedule, as they add up to "
+                "{0}, not the grand total (BT-112) {1}: {2}"
+            ),
+            added,
+            grand,
+            listed,
+        )
+    rows: list[ScheduleRow] = []
+    for day, amount, description in complete:
         try:
             stored = to_stored(amount, precisions.amount, term="BT-X-275", field="Payment Amount")
         except MappingError as error:
-            problem = error.reason
-            break
+            return (), Said(
+                N_(
+                    "The payment terms (BT-9, BT-X-275) aren't the payment schedule, as a partial "
+                    "amount can't be stored ({0}): {1}"
+                ),
+                error,
+                listed,
+            )
         text = no_tags(description) if description else None
         rows.append(ScheduleRow(day, amount if stored is None else stored, text))
-    if problem is None:
-        return tuple(rows), None
-    listed = "; ".join(f"{_shown(term.due_date)}: {_shown(term.partial_amount)}" for term in terms)
-    warning = (
-        f"The payment terms (BT-9, BT-X-275) aren't the payment schedule, as {problem}: {listed}"
-    )
-    return (), no_tags(warning)
+    return tuple(rows), None
 
 
 def _stored(value: Decimal, precision: int, *, term: str, field: str, row: int) -> Decimal:
     try:
         stored = to_stored(value, precision, term=term, field=field)
     except MappingError as error:
-        raise MappingError(error.reason, term=term, field=field, row=row) from None
+        raise error.at(term=term, field=field, row=row) from None
     assert stored is not None  # noqa: S101 - `to_stored` keeps a number a number
     return stored
 
@@ -391,13 +475,15 @@ def _line(
     line: InvoiceLine, row: int, precisions: Precisions, sign: Decimal, reports: list[MappingError]
 ) -> DraftLine:
     if not line.item_name:
-        raise MappingError("The line has no item name", term="BT-153", field="Item Name", row=row)
+        raise MappingError(
+            N_("The line has no item name"), term="BT-153", field="Item Name", row=row
+        )
     if line.quantity is None:
-        raise MappingError("The line has no quantity", term="BT-129", field="Quantity", row=row)
+        raise MappingError(N_("The line has no quantity"), term="BT-129", field="Quantity", row=row)
     if line.quantity == 0:
-        raise MappingError("The line's quantity is 0", term="BT-129", field="Quantity", row=row)
+        raise MappingError(N_("The line's quantity is 0"), term="BT-129", field="Quantity", row=row)
     if not line.unit_code:
-        raise MappingError("The line has no unit code", term="BT-130", field="UOM", row=row)
+        raise MappingError(N_("The line has no unit code"), term="BT-130", field="UOM", row=row)
     qty = _stored(line.quantity, precisions.quantity, term="BT-129", field="Quantity", row=row)
     return DraftLine(
         item_name=_cut(line.item_name),
@@ -450,7 +536,7 @@ def _rate(
     base = Decimal(1) if line.base_quantity is None else line.base_quantity
     if base <= 0:
         raise MappingError(
-            f"The line's base quantity is {base}", term="BT-149", field="Rate", row=row
+            N_("The line's base quantity is {0}"), base, term="BT-149", field="Rate", row=row
         )
     if line.net_price is not None:
         price = line.net_price / base
@@ -468,20 +554,26 @@ def _rate(
                     raise
     if net_amount is None:
         raise MappingError(
-            "The line has no net amount to take its rate from", term="BT-131", field="Rate", row=row
+            N_("The line has no net amount to take its rate from"),
+            term="BT-131",
+            field="Rate",
+            row=row,
         )
     price = net_amount / qty
     try:
         rate = price.quantize(Decimal(1).scaleb(-precision), rounding=ROUND_HALF_UP)
     except InvalidOperation:
         raise MappingError(
-            f"The rate {price} is too large", term="BT-131", field="Rate", row=row
+            N_("The rate {0} is too large"), price, term="BT-131", field="Rate", row=row
         ) from None
     rate = _stored(rate, precision, term="BT-131", field="Rate", row=row)
     if rate != price:
         reports.append(
             MappingError(
-                f"The rate {rate} is the net amount {net_amount} per the quantity {qty}, rounded",
+                N_("The rate {0} is the net amount {1} per the quantity {2}, rounded"),
+                rate,
+                net_amount,
+                qty,
                 term="BT-131",
                 field="Rate",
                 row=row,
@@ -495,13 +587,13 @@ def _charge(charge: AllowanceCharge, row: int, precisions: Precisions, sign: Dec
     name = charge.reason or charge.reason_code
     if not name:
         raise MappingError(
-            "The charge has neither reason nor reason code",
+            N_("The charge has neither reason nor reason code"),
             term="BT-104",
             field="Item Name",
             row=row,
         )
     if charge.amount is None:
-        raise MappingError("The charge has no amount", term="BT-99", field="Rate", row=row)
+        raise MappingError(N_("The charge has no amount"), term="BT-99", field="Rate", row=row)
     qty = _stored(Decimal(1), precisions.quantity, term="BT-99", field="Quantity", row=row)
     rate = _stored(charge.amount, precisions.rate, term="BT-99", field="Rate", row=row)
     return DraftLine(
@@ -521,10 +613,10 @@ def _logistics_charge(
 ) -> DraftLine:
     """A logistics charge (BG-X-42), as a document charge: a line of quantity 1, named after its
     description."""
-    name = charge.description or "Logistics charge"
+    name = charge.description or LOGISTICS_CHARGE
     if charge.amount is None:
         raise MappingError(
-            "The logistics charge has no amount", term="BT-X-272", field="Rate", row=row
+            N_("The logistics charge has no amount"), term="BT-X-272", field="Rate", row=row
         )
     qty = _stored(Decimal(1), precisions.quantity, term="BG-X-42", field="Quantity", row=row)
     rate = _stored(charge.amount, precisions.rate, term="BT-X-272", field="Rate", row=row)
@@ -537,6 +629,7 @@ def _logistics_charge(
         rate=rate,
         vat_category=charge.vat_category_code,
         vat_rate=charge.vat_rate,
+        unnamed=not charge.description,
     )
 
 
@@ -549,7 +642,7 @@ def _discount(invoice: Invoice, precisions: Precisions, sign: Decimal) -> Decima
     elif invoice.allowances:
         if any(allowance.amount is None for allowance in invoice.allowances):
             raise MappingError(
-                "A document allowance has no amount",
+                N_("A document allowance has no amount"),
                 term="BT-92",
                 field="Additional Discount Amount",
             )

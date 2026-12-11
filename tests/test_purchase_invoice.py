@@ -30,6 +30,7 @@ from haflinger import (
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.purchase_invoice import (
     DatedSkonto,
+    Draft,
     Precisions,
     ScheduleRow,
     checked_totals,
@@ -41,6 +42,11 @@ from haflinger_saddle.mapping.purchase_invoice import (
 )
 
 PRECISIONS = Precisions(rate=2, quantity=3, amount=2)
+
+
+def remarks(draft: Draft) -> str:
+    """The draft's remarks, as said in English."""
+    return "\n".join(str(remark) for remark in draft.remarks)
 
 
 def line(**changes: object) -> InvoiceLine:
@@ -79,7 +85,7 @@ def test_the_draft_has_the_invoices_number_dates_and_currency() -> None:
     )
     assert (draft.is_return, draft.remarks, draft.discount_amount, draft.reports) == (
         False,
-        None,
+        (),
         None,
         (),
     )
@@ -186,8 +192,7 @@ def test_a_credit_note_gives_a_return_with_negative_quantities_naming_what_it_co
     assert draft.is_return
     assert str(draft.lines[0].qty) == "-3.000"
     assert str(draft.lines[0].rate) == "100.00"
-    assert draft.remarks is not None
-    assert "RE-1001" in draft.remarks
+    assert "Corrects RE-1001" in remarks(draft)
     assert str(draft.discount_amount) == "-20.00"
 
 
@@ -671,8 +676,8 @@ def test_payment_terms_that_dont_fit_give_no_rows_and_a_warning(
     draft = to_draft(scheduled(*terms, due=due), PRECISIONS)
     assert draft.schedule == ()
     assert draft.schedule_warning is not None
-    assert reason in draft.schedule_warning
-    assert "None" not in draft.schedule_warning
+    assert reason in str(draft.schedule_warning)
+    assert "None" not in str(draft.schedule_warning)
 
 
 def test_a_single_term_without_a_partial_amount_is_no_schedule() -> None:
@@ -711,8 +716,7 @@ def test_an_invoice_naming_an_earlier_one_refers_to_it_in_the_remarks() -> None:
     # As a debit note goes, an invoice for an amount added to an earlier one.
     draft = to_draft(invoice(preceding_invoices=(PrecedingInvoice(number="RE-1001"),)), PRECISIONS)
     assert not draft.is_return
-    assert draft.remarks is not None
-    assert "RE-1001" in draft.remarks
+    assert remarks(draft) == "Refers to RE-1001"
 
 
 def test_the_orders_are_named_in_the_remarks() -> None:
@@ -724,11 +728,14 @@ def test_the_orders_are_named_in_the_remarks() -> None:
         ),
         PRECISIONS,
     )
-    assert draft.remarks is not None
-    # As stated, its spaces too.
-    assert "PO  4711" in draft.remarks
-    assert "2026-10-01" in draft.remarks
-    assert "AB-&lt;b>9" in draft.remarks
+    # As stated, its spaces too; each a text of its own, to translate.
+    assert (
+        remarks(draft) == "Purchase order PO  4711 of 2026-10-01\nSupplier's sales order AB-&lt;b>9"
+    )
+    assert [remark.text for remark in draft.remarks] == [
+        "Purchase order {0} of {1}",
+        "Supplier's sales order {0}",
+    ]
 
 
 def test_a_lines_delivery_note_reaches_it() -> None:

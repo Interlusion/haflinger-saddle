@@ -45,6 +45,7 @@ from haflinger_saddle.tests.test_gather import (
     address,
 )
 from haflinger_saddle.tests.test_invoice_fields import fiscal_year
+from haflinger_saddle.tests.test_translations import in_language
 
 LEITWEG_ID = "04011000-12345-67"
 HOOK = "haflinger_saddle_before_write"
@@ -177,7 +178,7 @@ class SubmitTestCase(GatherTestCase):
         frappe.db.after_commit.reset()
         message = str(refused.exception)
         # The app's refusal, not one of ERPNext's own validations.
-        self.assertIn("e-invoice", message)
+        self.assertTrue("e-invoice" in message or "E-Rechnung" in message, message)
         for text in expected:
             self.assertIn(text, message)
         self.assertNotIn("Traceback", message)
@@ -548,7 +549,7 @@ class TestSubmit(SubmitTestCase):
             ]
         )
         label = frappe.get_meta("Sales Invoice Item").get_label("uom")
-        self.assert_refused(invoice, "BT-130", label, "row 2", "Box")
+        self.assert_refused(invoice, "BT-130", label, "Row 2", "Box")
 
     def test_a_refusal_says_what_to_do(self):
         message = self.assert_refused(
@@ -765,3 +766,37 @@ class TestReturn(SubmitTestCase):
             stated.preceding_invoices,
             (PrecedingInvoice(number=invoice.name, issue_date=getdate(invoice.posting_date)),),
         )
+
+
+class TestGerman(SubmitTestCase):
+    """The mapping's refusals and the code lists' in the user's language, with ERPNext's German
+    for the fields they name (REQ-001-PRS-NF004)."""
+
+    def setUp(self):
+        super().setUp()
+        in_language(self, "de")
+
+    def test_a_refusal_of_the_mapping_is_german(self):
+        message = self.assert_refused(
+            self.sales_invoice(discount_amount=-10),
+            "BT-107 (Zusätzlicher Rabattbetrag): Zusätzlicher Rabattbetrag ist negativ",
+        )
+        self.assertNotIn("surcharge", message)
+
+    def test_a_refusal_naming_a_row_is_german(self):
+        original = self.sales_invoice(**{PROFILE: "None"})
+        original.submit()
+        line = {"item_code": self.services, "qty": 0, "rate": 10, "item_tax_template": VAT_19}
+        invoice = self.sales_invoice(is_debit_note=1, return_against=original.name, items=[line])
+        self.assert_refused(
+            invoice, "BT-129 (Menge, Zeile 1): Position 1 hat die Menge 0 und den Betrag"
+        )
+
+    def test_a_code_missing_from_a_code_list_is_german(self):
+        invoice = self.sales_invoice(
+            items=[{"item_code": self.services, "qty": 1, "rate": 50, "uom": "Box"}]
+        )
+        message = self.assert_refused(
+            invoice, "Einheit „Box“ hat keinen Code in der Liste der Einheiten", "„Gilt für“"
+        )
+        self.assertNotIn("has no code", message)

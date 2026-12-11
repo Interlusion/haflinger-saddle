@@ -15,7 +15,7 @@ can't state is refused (REQ-002-PRS-F011).
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from decimal import ROUND_HALF_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
@@ -43,8 +43,9 @@ from haflinger import (
 from haflinger_saddle.mapping.addresses import LABELS as ADDRESS_LABELS
 from haflinger_saddle.mapping.addresses import AddressTerms, address_terms
 from haflinger_saddle.mapping.decimals import from_stored
-from haflinger_saddle.mapping.errors import MappingError
+from haflinger_saddle.mapping.errors import MappingError, Text
 from haflinger_saddle.mapping.identifiers import compact, vat_id
+from haflinger_saddle.texts import N_
 
 # The app's fields on the sales invoice (REQ-002-PRS-F008, REQ-002-PRS-F009).
 DELIVERY_DATE = "haflinger_delivery_date"
@@ -71,88 +72,87 @@ _INTRA_COMMUNITY = "K"
 # (REQ-002-PRS-F017).
 _NOT_SUBJECT_TO_VAT = "O"
 # The company's fields of REQ-002-PRS-F017, as its form shows them.
-_TAX_NUMBER = "Tax number (Company)"
-_REGISTER_NUMBER = "Register Number (Company)"
-_CONTACT_NUMBERS = "Contact Numbers (Contact)"
+_TAX_NUMBER = N_("Tax number (Company)")
+_REGISTER_NUMBER = N_("Register Number (Company)")
+_CONTACT_NUMBERS = N_("Contact Numbers (Contact)")
 # The payment means codes of a credit transfer, which state the account to pay into (BG-17).
 _CREDIT_TRANSFERS = frozenset({"30", "42", "58"})
 # What ERPNext's item tax rates hold for a tax account that doesn't apply to the line.
 _NOT_APPLICABLE = "N/A"
 # The one kind of tax row the mapping states, and the one kind of discount Skonto states.
-_ON_NET_TOTAL = "On Net Total"
+_ON_NET_TOTAL = N_("On Net Total")
 _PERCENTAGE = "Percentage"
 # The labels of the fields the mapping reads, as ERPNext's forms show them, which a refusal names
 # (REQ-001-PRS-F004); a field of another record than the invoice names its record.
 _LABELS = {
-    "name": "Name",
-    "posting_date": "Posting Date",
-    "is_return": "Is Return (Credit Note)",
-    "return_against": "Return Against",
+    "name": N_("Name"),
+    "posting_date": N_("Posting Date"),
+    "is_return": N_("Is Return (Credit Note)"),
+    "return_against": N_("Return Against"),
     # The label ERPNext's form gives "Return Against" on a debit note.
-    "adjustment_against": "Adjustment Against",
-    "currency": "Currency",
-    "due_date": "Payment Due Date",
-    BUYER_REFERENCE: "Buyer reference",
-    "po_no": "Customer's Purchase Order",
-    "company_tax_id": "Company Tax ID",
-    "company_address": "Company Address Name",
-    "company_contact_person": "Company Contact Person",
-    "customer_name": "Customer Name",
-    "tax_id": "Tax Id",
-    "customer_address": "Customer Address",
-    "contact_email": "Contact Email",
-    "shipping_address_name": "Shipping Address Name",
-    DELIVERY_DATE: "Delivery date",
-    "from_date": "From Date",
-    "to_date": "To Date",
-    "net_total": "Net Total",
-    "total_taxes_and_charges": "Total Taxes and Charges",
-    "grand_total": "Grand Total",
-    "rounding_adjustment": "Rounding Adjustment",
-    "is_pos": "Include Payment (POS)",
-    "paid_amount": "Paid Amount",
-    "change_amount": "Change Amount",
-    "conversion_rate": "Exchange Rate",
-    "party_account_currency": "Party Account Currency",
-    "is_debit_note": "Is Rate Adjustment Entry (Debit Note)",
-    "is_cash_or_non_trade_discount": "Is Cash or Non Trade Discount",
-    "write_off_amount": "Write Off Amount",
-    "discount_amount": "Additional Discount Amount",
+    "adjustment_against": N_("Adjustment Against"),
+    "currency": N_("Currency"),
+    "due_date": N_("Payment Due Date"),
+    BUYER_REFERENCE: N_("Buyer reference"),
+    "po_no": N_("Customer's Purchase Order"),
+    "company_tax_id": N_("Company Tax ID"),
+    "company_address": N_("Company Address Name"),
+    "company_contact_person": N_("Company Contact Person"),
+    "customer_name": N_("Customer Name"),
+    "tax_id": N_("Tax Id"),
+    "customer_address": N_("Customer Address"),
+    "contact_email": N_("Contact Email"),
+    "shipping_address_name": N_("Shipping Address Name"),
+    DELIVERY_DATE: N_("Delivery date"),
+    "from_date": N_("From Date"),
+    "to_date": N_("To Date"),
+    "net_total": N_("Net Total"),
+    "total_taxes_and_charges": N_("Total Taxes and Charges"),
+    "grand_total": N_("Grand Total"),
+    "rounding_adjustment": N_("Rounding Adjustment"),
+    "is_pos": N_("Include Payment (POS)"),
+    "paid_amount": N_("Paid Amount"),
+    "change_amount": N_("Change Amount"),
+    "conversion_rate": N_("Exchange Rate"),
+    "party_account_currency": N_("Party Account Currency"),
+    "is_debit_note": N_("Is Rate Adjustment Entry (Debit Note)"),
+    "is_cash_or_non_trade_discount": N_("Is Cash or Non Trade Discount"),
+    "write_off_amount": N_("Write Off Amount"),
+    "discount_amount": N_("Additional Discount Amount"),
 }
 # The labels of the fields of the invoice's items and taxes.
 _ITEM_LABELS = {
-    "idx": "No.",
-    "qty": "Quantity",
-    "rate": "Rate",
-    "amount": "Amount",
-    "net_amount": "Net Amount",
-    "item_name": "Item Name",
-    "description": "Description",
-    "item_code": "Item",
-    "item_tax_rate": "Item Tax Rate",
+    "idx": N_("No."),
+    "qty": N_("Quantity"),
+    "rate": N_("Rate"),
+    "amount": N_("Amount"),
+    "net_amount": N_("Net Amount"),
+    "item_name": N_("Item Name"),
+    "description": N_("Description"),
+    "item_code": N_("Item"),
+    "item_tax_rate": N_("Item Tax Rate"),
 }
 _TAX_LABELS = {
-    "account_head": "Account Head",
-    "rate": "Tax Rate",
-    "charge_type": "Type",
-    "included_in_print_rate": "Is this Tax included in Basic Rate?",
-    "base_tax_amount_after_discount_amount": "Tax Amount After Discount Amount (Company Currency)",
+    "account_head": N_("Account Head"),
+    "rate": N_("Tax Rate"),
+    "charge_type": N_("Type"),
+    "included_in_print_rate": N_("Is this Tax included in Basic Rate?"),
+    "base_tax_amount_after_discount_amount": N_(
+        "Tax Amount After Discount Amount (Company Currency)"
+    ),
 }
 # The labels of the fields of the invoice's payment schedule and POS payments.
 _SCHEDULE_LABELS = {
-    name: f"{label} (Payment Schedule)"
-    for name, label in {
-        "mode_of_payment": "Mode of Payment",
-        "discount_type": "Discount Type",
-        "discount": "Discount",
-        "discount_date": "Discount Date",
-    }.items()
+    "mode_of_payment": N_("Mode of Payment (Payment Schedule)"),
+    "discount_type": N_("Discount Type (Payment Schedule)"),
+    "discount": N_("Discount (Payment Schedule)"),
+    "discount_date": N_("Discount Date (Payment Schedule)"),
 }
 _PAYMENT_LABELS = {
-    "mode_of_payment": "Mode of Payment (Sales Invoice Payment)",
-    "amount": "Amount (Sales Invoice Payment)",
+    "mode_of_payment": N_("Mode of Payment (Sales Invoice Payment)"),
+    "amount": N_("Amount (Sales Invoice Payment)"),
 }
-_ADVANCE_LABELS = {"allocated_amount": "Allocated amount (Sales Invoice Advance)"}
+_ADVANCE_LABELS = {"allocated_amount": N_("Allocated amount (Sales Invoice Advance)")}
 _TABLE_LABELS = {
     "invoice": _LABELS,
     "items": _ITEM_LABELS,
@@ -161,10 +161,11 @@ _TABLE_LABELS = {
     "payments": _PAYMENT_LABELS,
     "advances": _ADVANCE_LABELS,
 }
-_ITEMS, _TAXES, _PAYMENTS = "Items", "Sales Taxes and Charges", "Sales Invoice Payment"
-_ADVANCES = "Sales Invoice Advance"
+_ITEMS, _TAXES = N_("Items"), N_("Sales Taxes and Charges")
+_PAYMENTS, _ADVANCES = N_("Sales Invoice Payment"), N_("Sales Invoice Advance")
+_ITEM = N_("Sales Invoice Item")
 # The app's setting the mode of payment comes from where the invoice names none.
-DEFAULT_MODE_OF_PAYMENT = "Default mode of payment (Haflinger Saddle Settings)"
+DEFAULT_MODE_OF_PAYMENT = N_("Default mode of payment (Haflinger Saddle Settings)")
 # The number fields the mapping reads, by table, whose precisions `Records` holds.
 NUMBER_FIELDS = {
     "invoice": (
@@ -203,8 +204,8 @@ _AMOUNTS = {
     "advances": {"allocated_amount"},
 }
 _AMOUNT_PLACES = 2
-_PROFILE = "E-invoice profile"
-_PAYMENT_SCHEDULE = "Payment Schedule"
+_PROFILE = N_("E-invoice profile")
+_PAYMENT_SCHEDULE = N_("Payment Schedule")
 
 
 class AddressRecord(TypedDict):
@@ -281,7 +282,12 @@ def _text(
     if not isinstance(value, str):
         label = label or _LABELS[name]
         raise MappingError(
-            f"{label} holds {type(value).__name__}, not text", term=term, field=label, row=row
+            N_("{0} holds {1}, not text"),
+            Text(label),
+            type(value).__name__,
+            term=term,
+            field=label,
+            row=row,
         )
     return value if value.strip() else None
 
@@ -309,7 +315,9 @@ def _date(
             return date.fromisoformat(value)
         except ValueError:
             pass
-    raise MappingError(f"{label} holds no date ({value!r})", term=term, field=label, row=row)
+    raise MappingError(
+        N_("{0} holds no date ({1})"), Text(label), repr(value), term=term, field=label, row=row
+    )
 
 
 def _ticked(
@@ -330,7 +338,12 @@ def _ticked(
             return number == 1
     label = label or _LABELS[name]
     raise MappingError(
-        f"{label} holds neither 0 nor 1 ({value!r})", term=term, field=label, row=row
+        N_("{0} holds neither 0 nor 1 ({1})"),
+        Text(label),
+        repr(value),
+        term=term,
+        field=label,
+        row=row,
     )
 
 
@@ -358,7 +371,12 @@ def _decimal(
 ) -> Decimal:
     if isinstance(value, bool) or not isinstance(value, int | float | str | None):
         raise MappingError(
-            f"{label} holds {type(value).__name__}, not a number", term=term, field=label, row=row
+            N_("{0} holds {1}, not a number"),
+            Text(label),
+            type(value).__name__,
+            term=term,
+            field=label,
+            row=row,
         )
     try:
         number = from_stored(
@@ -379,11 +397,11 @@ def _rows(record: Mapping[str, object], name: str, label: str) -> list[Mapping[s
     rows = record.get(name)
     if rows is None:
         return []
-    if not isinstance(rows, Sequence):
-        raise MappingError(f"{label} holds no rows", field=label)
+    if not isinstance(rows, Sequence) or not all(
+        isinstance(row, Mapping) for row in cast("Sequence[object]", rows)
+    ):
+        raise MappingError(N_("{0} holds no rows"), Text(label), field=label)
     table = cast("Sequence[object]", rows)
-    if not all(isinstance(row, Mapping) for row in table):
-        raise MappingError(f"{label} holds no rows", field=label)
     return cast("list[Mapping[str, object]]", list(table))
 
 
@@ -403,37 +421,59 @@ def _skonto(
     if discount.is_zero():
         return None
 
-    def refuse(name: str, reason: str) -> MappingError:
-        label = _SCHEDULE_LABELS[name]
-        return MappingError(f"{label} {reason}", term="BT-20", field=label, row=number)
-
     labels = _SCHEDULE_LABELS
     kind = _text(row, "discount_type", term="BT-20", label=labels["discount_type"], row=number)
     if kind != _PERCENTAGE:
-        raise refuse(
-            "discount_type",
-            f"is {kind or 'empty'}: XRechnung states Skonto as a percentage only",
+        label = labels["discount_type"]
+        raise MappingError(
+            N_("{0} is {1}: XRechnung states Skonto as a percentage only")
+            if kind
+            else N_("{0} is empty: XRechnung states Skonto as a percentage only"),
+            Text(label),
+            Text(kind or ""),
+            term="BT-20",
+            field=label,
+            row=number,
         )
     until = _date(row, "discount_date", term="BT-20", label=labels["discount_date"], row=number)
-    if until is None:
-        raise refuse("discount_date", "is empty, so Skonto's days can't be counted")
-    if issue_date is None:
-        label = _LABELS["posting_date"]
+    if until is None or issue_date is None:
+        label = labels["discount_date"] if until is None else _LABELS["posting_date"]
         raise MappingError(
-            f"{label} is empty, so Skonto's days can't be counted", term="BT-20", field=label
+            N_("{0} is empty, so Skonto's days can't be counted"),
+            Text(label),
+            term="BT-20",
+            field=label,
+            row=number if until is None else None,
         )
     days = (until - issue_date).days
     if days < 0:
-        raise refuse(
-            "discount_date",
-            f"is {until}, before the {_LABELS['posting_date']} {issue_date}: the Skonto's last "
-            "day has passed, so enter a later discount date",
+        label = labels["discount_date"]
+        raise MappingError(
+            N_(
+                "{0} is {1}, before the {2} {3}: the Skonto's last day has passed, so enter a "
+                "later discount date"
+            ),
+            Text(label),
+            until,
+            Text(_LABELS["posting_date"]),
+            issue_date,
+            term="BT-20",
+            field=label,
+            row=number,
         )
     # Haflinger refuses a value it can't write as given; the refusal names the field.
     try:
         line = skonto_terms(Skonto(days=days, percent=discount))
     except InvoiceWriteError as error:
-        raise refuse("discount", f"can't be stated: {error}") from None
+        label = labels["discount"]
+        raise MappingError(
+            N_("{0} can't be stated: {1}"),
+            Text(label),
+            str(error),
+            term="BT-20",
+            field=label,
+            row=number,
+        ) from None
     # ERPNext takes the percentage of its grand total, as the e-invoice states it.
     invoice = records["invoice"]
     grand_total = _signed(
@@ -467,9 +507,11 @@ def _payment_terms(records: Records, *, issue_date: date | None, totals: Totals)
         )
         if granting and len(rows) > 1:
             raise MappingError(
-                f"{_PAYMENT_SCHEDULE} grants Skonto on a schedule of several rows, which "
-                "XRechnung can't state as ERPNext takes it: of the grand total for each row "
-                "still in time",
+                N_(
+                    "{0} grants Skonto on a schedule of several rows, which XRechnung can't "
+                    "state as ERPNext takes it: of the grand total for each row still in time"
+                ),
+                Text(_PAYMENT_SCHEDULE),
                 term="BT-20",
                 field=_PAYMENT_SCHEDULE,
             )
@@ -520,8 +562,12 @@ def mode_of_payment(
     for number, mode in others:
         if mode != first:
             raise MappingError(
-                f"{label} of row {number} is {mode}, of row {first_row} {first}: an e-invoice "
-                "states one",
+                N_("{0} of row {1} is {2}, of row {3} {4}: an e-invoice states one"),
+                Text(label),
+                number,
+                mode,
+                first_row,
+                first,
                 term="BT-81",
                 field=label,
                 row=number,
@@ -535,19 +581,21 @@ def _payment_instructions(records: Records, is_return: bool) -> PaymentInstructi
     IBAN and its bank's SWIFT number (BG-17), both without spaces and in capitals, without an
     IBAN none, so that the official rules report the account missing (BR-61). Without a payment
     means, none, as payment instructions need one (BR-49)."""
-    means_code = _text(records, "means_code", term="BT-81", label="Payment means code")
+    means_code = _text(records, "means_code", term="BT-81", label=N_("Payment means code"))
     if means_code is None:
         return None
     bank = records["bank_account"]
     transfers: tuple[CreditTransfer, ...] = ()
     if means_code in _CREDIT_TRANSFERS and bank is not None:
-        iban = compact(_text(bank["account"], "iban", term="BT-84", label="IBAN (Bank Account)"))
+        iban = compact(
+            _text(bank["account"], "iban", term="BT-84", label=N_("IBAN (Bank Account)"))
+        )
         if iban is not None:
             transfers = (
                 CreditTransfer(
                     account_id=iban,  # BT-84
                     provider_id=compact(  # BT-86
-                        _text(bank, "swift_number", term="BT-86", label="SWIFT number (Bank)")
+                        _text(bank, "swift_number", term="BT-86", label=N_("SWIFT number (Bank)"))
                     ),
                 ),
             )
@@ -585,10 +633,10 @@ def _contact_phone(records: Records) -> tuple[str | None, str]:
     contact = records["company_contact"] or {}
     numbers = cast("list[Mapping[str, object]]", contact.get("phone_nos") or [])
     sources = [
-        (contact, "phone", "Phone (Contact)", None),
-        (contact, "mobile_no", "Mobile No (Contact)", None),
+        (contact, "phone", N_("Phone (Contact)"), None),
+        (contact, "mobile_no", N_("Mobile No (Contact)"), None),
         *((row, "phone", _CONTACT_NUMBERS, number) for number, row in enumerate(numbers, 1)),
-        (records["company"], "phone_no", "Phone No (Company)", None),
+        (records["company"], "phone_no", N_("Phone No (Company)"), None),
     ]
     for record, name, label, row in sources:
         if (phone := _text(record, name, term="BT-42", label=label, row=row)) is not None:
@@ -601,8 +649,8 @@ def _contact_email(records: Records) -> tuple[str | None, str]:
     e-mail address, else the company's, as XRechnung requires one (`BR-DE-7`); the contact's is
     named where neither is set."""
     sources = (
-        (records["company_contact"] or {}, "email_id", "Email Address (Contact)"),
-        (records["company"], "email", "Email (Company)"),
+        (records["company_contact"] or {}, "email_id", N_("Email Address (Contact)")),
+        (records["company"], "email", N_("Email (Company)")),
     )
     for record, name, label in sources:
         if (email := _text(record, name, term="BT-43", label=label)) is not None:
@@ -618,23 +666,23 @@ def _seller_contact(records: Records) -> Contact | None:
         contact = records["company_contact"]
         if contact is None:
             label = _LABELS["company_contact_person"]
-            raise MappingError(f"{label} names no contact", term="BG-6", field=label)
+            raise MappingError(N_("{0} names no contact"), Text(label), term="BG-6", field=label)
         terms = Contact(
-            point=_text(contact, "full_name", term="BT-41", label="Full Name (Contact)"),
+            point=_text(contact, "full_name", term="BT-41", label=N_("Full Name (Contact)")),
             telephone=_contact_phone(records)[0],
             email=_contact_email(records)[0],
         )
     else:
         company = records["company"]
         point = (
-            _text(records, "submitted_by", term="BT-41", label="Full Name (User)")
+            _text(records, "submitted_by", term="BT-41", label=N_("Full Name (User)"))
             if records["submitted_by"] is not None
-            else _text(company, "company_name", term="BT-41", label="Company")
+            else _text(company, "company_name", term="BT-41", label=N_("Company"))
         )
         terms = Contact(
             point=point,
-            telephone=_text(company, "phone_no", term="BT-42", label="Phone No (Company)"),
-            email=_text(company, "email", term="BT-43", label="Email (Company)"),
+            telephone=_text(company, "phone_no", term="BT-42", label=N_("Phone No (Company)")),
+            email=_text(company, "email", term="BT-43", label=N_("Email (Company)")),
         )
     return terms if terms != Contact() else None
 
@@ -653,7 +701,7 @@ def _register_number(company: Mapping[str, object]) -> Identifier | None:
     number = _text(company, "register_number", term="BT-30", label=_REGISTER_NUMBER)
     if number is None:
         return None
-    kind = _text(company, "register_type", term="BT-30", label="Register Type (Company)")
+    kind = _text(company, "register_type", term="BT-30", label=N_("Register Type (Company)"))
     # As "HRB 12345", where the number doesn't hold its type already.
     if kind and not number.strip().startswith(kind):
         number = f"{kind} {number}"
@@ -669,19 +717,24 @@ def _seller(records: Records) -> Party:
         # Beside the tax number, a Tax ID that isn't a VAT identifier would go unstated.
         label = _LABELS["company_tax_id"]
         raise MappingError(
-            f"{label} holds {tax_id!r}, which is neither a VAT identifier nor the {_TAX_NUMBER}: "
-            "enter the VAT identifier, or clear it",
+            N_(
+                "{0} holds {1}, which is neither a VAT identifier nor the {2}: enter the VAT "
+                "identifier, or clear it"
+            ),
+            Text(label),
+            repr(tax_id),
+            Text(_TAX_NUMBER),
             term="BT-31",
             field=label,
         )
     return Party(
-        name=_text(company, "company_name", term="BT-27", label="Company"),
+        name=_text(company, "company_name", term="BT-27", label=N_("Company")),
         legal_registration_id=_register_number(company),  # BT-30
         # BT-31; none on an invoice not subject to VAT (BR-O-02).
         vat_id=None if _not_subject_to_vat(records) else vat,
         tax_registration_id=tax_number or (tax_id if vat is None else None),  # BT-32
         electronic_address=_email(  # BT-34
-            _text(company, "email", term="BT-34", label="Email (Company)")
+            _text(company, "email", term="BT-34", label=N_("Email (Company)"))
         ),
         contact=_seller_contact(records),  # BG-6
         **_address(invoice, "company_address", records["company_address"]),  # BG-5
@@ -691,7 +744,7 @@ def _seller(records: Records) -> Party:
 def _buyer(records: Records) -> Party:
     invoice = records["invoice"]
     email = _text(invoice, "contact_email", term="BT-49") or _text(
-        records["customer"], "email_id", term="BT-49", label="Email Id (Customer)"
+        records["customer"], "email_id", term="BT-49", label=N_("Email Id (Customer)")
     )
     buyer_vat = vat_id(_text(invoice, "tax_id", term="BT-48"))
     return Party(
@@ -778,7 +831,8 @@ def _preceding_invoices(records: Records, adjusts: bool) -> tuple[PrecedingInvoi
             returned,
             "posting_date",
             term="BT-26",
-            label=f"Posting Date of {number}" if number else "Posting Date",
+            # The posting date of the invoice it returns against or adjusts.
+            label=_LABELS["posting_date"],
         )
         if returned is not None
         else None
@@ -792,27 +846,27 @@ def _refuse_cases(invoice: Mapping[str, object], records: Records, is_return: bo
     """Stop where the e-invoice can't state the invoice as the books hold it
     (REQ-002-PRS-F011)."""
     precisions = records["precisions"]
-    for name, term, reason in (
-        (
-            "is_cash_or_non_trade_discount",
-            "BG-20",
-            "the discount changes the grand total apart from the lines",
-        ),
-    ):
-        if _ticked(invoice, name, term=term):
-            label = _LABELS[name]
-            raise MappingError(f"{label} is ticked: {reason}", term=term, field=label)
+    if _ticked(invoice, "is_cash_or_non_trade_discount", term="BG-20"):
+        label = _LABELS["is_cash_or_non_trade_discount"]
+        raise MappingError(
+            N_("{0} is ticked: the discount changes the grand total apart from the lines"),
+            Text(label),
+            term="BG-20",
+            field=label,
+        )
     if _is_debit_note(invoice) and _text(invoice, "return_against") is None:
         label = _LABELS["adjustment_against"]
         raise MappingError(
-            f"{label} is empty: a debit note names the invoice it adjusts",
+            N_("{0} is empty: a debit note names the invoice it adjusts"),
+            Text(label),
             term="BT-25",
             field=label,
         )
     if not _number(invoice, "write_off_amount", precisions, "invoice", term="BT-115").is_zero():
         label = _LABELS["write_off_amount"]
         raise MappingError(
-            f"{label} is set: the amount due would differ from the totals",
+            N_("{0} is set: the amount due would differ from the totals"),
+            Text(label),
             term="BT-115",
             field=label,
         )
@@ -820,7 +874,8 @@ def _refuse_cases(invoice: Mapping[str, object], records: Records, is_return: bo
     if _signed(discount, is_return) < 0:
         label = _LABELS["discount_amount"]
         raise MappingError(
-            f"{label} is negative: a surcharge, which the discount's allowances can't state",
+            N_("{0} is negative: a surcharge, which the discount's allowances can't state"),
+            Text(label),
             term="BT-107",
             field=label,
         )
@@ -829,7 +884,12 @@ def _refuse_cases(invoice: Mapping[str, object], records: Records, is_return: bo
         charge_type = _text(tax, "charge_type", term="BG-23", label=label, row=number)
         if charge_type != _ON_NET_TOTAL:
             raise MappingError(
-                f"{label} is {charge_type}: the e-invoice states VAT {_ON_NET_TOTAL} only",
+                N_("{0} is {2}: the e-invoice states VAT {1} only")
+                if charge_type
+                else N_("{0} is empty: the e-invoice states VAT {1} only"),
+                Text(label),
+                Text(_ON_NET_TOTAL),
+                Text(charge_type or ""),
                 term="BG-23",
                 field=label,
                 row=number,
@@ -837,7 +897,8 @@ def _refuse_cases(invoice: Mapping[str, object], records: Records, is_return: bo
         label = _TAX_LABELS["included_in_print_rate"]
         if _ticked(tax, "included_in_print_rate", term="BT-146", label=label, row=number):
             raise MappingError(
-                f"{label} is ticked: the e-invoice states prices without VAT",
+                N_("{0} is ticked: the e-invoice states prices without VAT"),
+                Text(label),
                 term="BT-146",
                 field=label,
                 row=number,
@@ -921,7 +982,12 @@ def _item_tax_rates(item: Mapping[str, object], precision: int, row: int) -> dic
         rates = None
     if not isinstance(rates, dict):
         raise MappingError(
-            f"{label} holds no rates ({text!r})", term="BT-152", field=label, row=row
+            N_("{0} holds no rates ({1})"),
+            Text(label),
+            repr(text),
+            term="BT-152",
+            field=label,
+            row=row,
         )
     return {
         str(account): (
@@ -966,7 +1032,10 @@ def _lines(records: Records, is_return: bool) -> list[_Line]:
     line_codes = records["line_codes"]
     if len(line_codes) != len(items):
         raise MappingError(
-            f"{len(line_codes)} lines' codes were looked up for {len(items)} items", field=_ITEMS
+            N_("{0} lines' codes were looked up for {1} items"),
+            len(line_codes),
+            len(items),
+            field=_ITEMS,
         )
     categories = [codes["vat_category"] for codes in line_codes]
     if _NOT_SUBJECT_TO_VAT in categories:
@@ -974,9 +1043,14 @@ def _lines(records: Records, is_return: bool) -> list[_Line]:
         for number, category in enumerate(categories, 1):
             if category != categories[0]:
                 raise MappingError(
-                    f"The VAT category of line {number} is {category} and of line 1 "
-                    f"{categories[0]}: an invoice not subject to VAT ({_NOT_SUBJECT_TO_VAT}) "
-                    "has no line of another category (BR-O-12)",
+                    N_(
+                        "The VAT category of line {0} is {1} and of line 1 {2}: an invoice not "
+                        "subject to VAT ({3}) has no line of another category (BR-O-12)"
+                    ),
+                    number,
+                    category,
+                    categories[0],
+                    _NOT_SUBJECT_TO_VAT,
                     term="BT-151",
                     field=_ITEMS,
                     row=number,
@@ -995,8 +1069,12 @@ def _lines(records: Records, is_return: bool) -> list[_Line]:
             # As ERPNext adjusts a rate on a debit note or a return.
             label = _ITEM_LABELS["qty"]
             raise MappingError(
-                f"Line {number} has the quantity 0 and the amount {net_amount}, which an "
-                "e-invoice can't state: enter the quantity whose rate it changes",
+                N_(
+                    "Line {0} has the quantity 0 and the amount {1}, which an e-invoice can't "
+                    "state: enter the quantity whose rate it changes"
+                ),
+                number,
+                net_amount,
                 term="BT-129",
                 field=label,
                 row=number,
@@ -1109,7 +1187,9 @@ def _vat_breakdown(
         if not rated:
             label = _LABELS["total_taxes_and_charges"]
             raise MappingError(
-                f"{label} is {vat_total}, but no line has a VAT rate above zero",
+                N_("{0} is {1}, but no line has a VAT rate above zero"),
+                Text(label),
+                vat_total,
                 term="BT-117",
                 field=label,
             )
@@ -1123,8 +1203,13 @@ def _vat_breakdown(
         if len(reasons) > 1:
             rows = ", ".join(str(line["row"]) for line in group)
             raise MappingError(
-                f"The lines {rows} have the VAT category {key[0]} and rate {key[1]}, but different "
-                "exemption reasons",
+                N_(
+                    "The lines {0} have the VAT category {1} and rate {2}, but different "
+                    "exemption reasons"
+                ),
+                rows,
+                key[0],
+                key[1],
                 term="BT-121",
                 field=_ITEMS,
             )
@@ -1148,7 +1233,7 @@ def _vat_breakdown(
 
 # The invoice's own exemption text, the field ERPNext Germany adds (REQ-002-PRS-F010).
 _OWN_REASON = "tax_exemption_reason"
-_OWN_REASON_LABEL = "Tax Exemption Reason"
+_OWN_REASON_LABEL = "Tax Exemption Reason"  # ERPNext Germany's, translated by it
 
 
 def _own_exemption_reason(invoice: Mapping[str, object]) -> str | None:
@@ -1219,7 +1304,7 @@ def _prepaid(
         rate = _number(invoice, "conversion_rate", precisions, "invoice", term="BT-113")
         if rate.is_zero():
             label = _LABELS["conversion_rate"]
-            raise MappingError(f"{label} is zero", term="BT-113", field=label)
+            raise MappingError(N_("{0} is zero"), Text(label), term="BT-113", field=label)
         converted = (advance / rate).quantize(
             Decimal(1).scaleb(-grand_total_places), rounding=ROUND_HALF_UP
         )
@@ -1227,8 +1312,11 @@ def _prepaid(
         if advance != converted:
             label = _TABLE_LABELS["advances"]["allocated_amount"]
             raise MappingError(
-                f"{label} is {converted} {currency}, which an e-invoice can't state with "
-                f"{_AMOUNT_PLACES} decimal places",
+                N_("{0} is {1} {2}, which an e-invoice can't state with {3} decimal places"),
+                Text(label),
+                converted,
+                currency,
+                _AMOUNT_PLACES,
                 term="BT-113",
                 field=label,
             )
@@ -1297,7 +1385,10 @@ def to_invoice(records: Records) -> Invoice:
     specification = _SPECIFICATIONS.get(profile)
     if specification is None:
         raise MappingError(
-            f"The e-invoice profile {profile!r} makes no e-invoice", term="BT-24", field=_PROFILE
+            N_("The e-invoice profile {0} makes no e-invoice"),
+            repr(profile),
+            term="BT-24",
+            field=_PROFILE,
         )
     grand_total_places = records["precisions"]["invoice"]["grand_total"]
     # An amount field of more places gives its value with two, or is refused (REQ-002-PRS-F010).
@@ -1305,7 +1396,7 @@ def to_invoice(records: Records) -> Invoice:
     is_return = _ticked(invoice, "is_return", term="BT-3")
     currency = _text(invoice, "currency", term="BT-5")
     company_currency = _text(
-        records["company"], "default_currency", term="BT-6", label="Default Currency (Company)"
+        records["company"], "default_currency", term="BT-6", label=N_("Default Currency (Company)")
     )
     # BT-6: the company's currency, where the invoice is in another.
     tax_currency = company_currency if company_currency not in {None, currency} else None
@@ -1370,17 +1461,17 @@ _INVOICE_TERMS = {
 }
 # The terms read from one field of another record, by that field's label.
 _RECORD_TERMS = {
-    "BT-6": "Default Currency (Company)",
+    "BT-6": N_("Default Currency (Company)"),
     "BT-24": _PROFILE,
-    "BT-27": "Company",
-    "BT-34": "Email (Company)",
-    "BT-84": "IBAN (Bank Account)",
-    "BT-86": "SWIFT number (Bank)",
+    "BT-27": N_("Company"),
+    "BT-34": N_("Email (Company)"),
+    "BT-84": N_("IBAN (Bank Account)"),
+    "BT-86": N_("SWIFT number (Bank)"),
 }
 # The terms of a line read from one of its fields, by that field's label.
 _LINE_TERMS = {
     "BT-129": _ITEM_LABELS["qty"],
-    "BT-130": "UOM",
+    "BT-130": N_("UOM"),
     "BT-131": _ITEM_LABELS["amount"],
     "BT-146": _ITEM_LABELS["rate"],
     "BT-153": _ITEM_LABELS["item_name"],
@@ -1398,13 +1489,16 @@ _ADDRESS_TERMS = {
 }
 
 
-def term_labels(records: Records) -> dict[str, str]:
+def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict[str, str]:
     """The label of the field each term is read from, for the invoice `to_invoice` mapped, so
     that a finding Haflinger names the term for can name the field (REQ-001-PRS-F004): an
     address's field by the invoice's field that names the address, a line's without its row. A
-    term worked out from several fields, such as a total of the lines, names none."""
+    term worked out from several fields, such as a total of the lines, names none. In the
+    language `translate` gives, as Frappe's `_` (REQ-001-PRS-NF004)."""
     invoice = records["invoice"]
-    labels = {term: _LABELS[name] for term, name in _INVOICE_TERMS.items()}
+    labels: dict[str, str | tuple[str, str]] = {
+        term: _LABELS[name] for term, name in _INVOICE_TERMS.items()
+    }
     labels["BT-25"] = _against_label(invoice)
     # BG-14 from the delivery notes names no field of the invoice.
     if _invoicing_period(records) is not None and not (
@@ -1424,12 +1518,12 @@ def term_labels(records: Records) -> dict[str, str]:
         for codes in records["line_codes"]
     ):
         labels["BT-120"] = _OWN_REASON_LABEL
-    labels.update({term: f"{label} (Sales Invoice Item)" for term, label in _LINE_TERMS.items()})
+    labels.update({term: (label, _ITEM) for term, label in _LINE_TERMS.items()})
     # BG-6, as `_seller_contact` reads it.
     if _text(invoice, "company_contact_person") is not None:
         labels.update(
             {
-                "BT-41": "Full Name (Contact)",
+                "BT-41": N_("Full Name (Contact)"),
                 "BT-42": _contact_phone(records)[1],
                 "BT-43": _contact_email(records)[1],
             }
@@ -1437,16 +1531,18 @@ def term_labels(records: Records) -> dict[str, str]:
     else:
         labels.update(
             {
-                "BT-41": "Full Name (User)" if records["submitted_by"] is not None else "Company",
-                "BT-42": "Phone No (Company)",
-                "BT-43": "Email (Company)",
+                "BT-41": N_("Full Name (User)")
+                if records["submitted_by"] is not None
+                else N_("Company"),
+                "BT-42": N_("Phone No (Company)"),
+                "BT-43": N_("Email (Company)"),
             }
         )
     # BT-49, as `_buyer` reads it.
     labels["BT-49"] = (
         _LABELS["contact_email"]
         if _text(invoice, "contact_email") is not None
-        else "Email Id (Customer)"
+        else N_("Email Id (Customer)")
     )
     # The deliver-to address, as `_delivery` chooses it.
     shipping = _text(invoice, "shipping_address_name")
@@ -1459,11 +1555,17 @@ def term_labels(records: Records) -> dict[str, str]:
         delivery = None
     for name, (seller, buyer, deliver_to) in _ADDRESS_TERMS.items():
         label = ADDRESS_LABELS[name]
-        labels[seller] = f"{label} ({_LABELS['company_address']})"
-        labels[buyer] = f"{label} ({_LABELS['customer_address']})"
+        labels[seller] = (label, _LABELS["company_address"])
+        labels[buyer] = (label, _LABELS["customer_address"])
         if delivery is not None:
-            labels[deliver_to] = f"{label} ({_LABELS[delivery]})"
-    return labels
+            labels[deliver_to] = (label, _LABELS[delivery])
+    # A field of a table or an address, by the field and where it is.
+    return {
+        term: translate(N_("{0} ({1})")).format(translate(label[0]), translate(label[1]))
+        if isinstance(label, tuple)
+        else translate(label)
+        for term, label in labels.items()
+    }
 
 
 def check_seller_named(records: Records, invoice: Invoice) -> None:
@@ -1475,16 +1577,22 @@ def check_seller_named(records: Records, invoice: Invoice) -> None:
     seller = invoice.seller or Party()
     if seller.tax_registration_id is None:
         raise MappingError(
-            f"{_TAX_NUMBER} is empty: an invoice not subject to VAT states no VAT identifier, and "
-            "German law then asks for the tax number",
+            N_(
+                "{0} is empty: an invoice not subject to VAT states no VAT identifier, and German "
+                "law then asks for the tax number"
+            ),
+            Text(_TAX_NUMBER),
             term="BT-32",
             field=_TAX_NUMBER,
         )
     if seller.legal_registration_id is None and not seller.identifiers:
         raise MappingError(
-            f"{_REGISTER_NUMBER} is empty: an invoice not subject to VAT states no VAT "
-            "identifier, and names the company by its register number, ERPNext Germany's, or by "
-            "a seller identifier another app adds",
+            N_(
+                "{0} is empty: an invoice not subject to VAT states no VAT identifier, and names "
+                "the company by its register number, ERPNext Germany's, or by a seller "
+                "identifier another app adds"
+            ),
+            Text(_REGISTER_NUMBER),
             term="BT-30",
             field=_REGISTER_NUMBER,
         )
