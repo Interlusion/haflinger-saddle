@@ -1,0 +1,72 @@
+# Changelog
+
+What changed in each release of Haflinger Saddle, newest first. Each release is a tag, `vX.Y.Z` ([installing](docs/guides/install.md#installing-the-app)). `bench update` runs the migration and builds the assets each release needs; a bench built another way runs `bench migrate` and `bench build` after the update. How a release is made: the [releasing guide](docs/guides/releasing.md).
+
+## Unreleased
+
+### Changed
+
+- Haflinger, and the packages it needs that ERPNext lacks (saxonche, factur-x, iso4217, defusedxml), are required in the exact versions the app's tests ran with, so that every bench and image installs what was tested (ADR-002).
+
+## 0.5.0 (2026-12-11)
+
+### Added
+
+- The app in German, for a user whose language is German, in ERPNext's terms: its fields on ERPNext's documents, the intake and the settings, its buttons, hints and messages (REQ-001-URS-NF004).
+- What an intake writes, such as its reasons and the result of each file, in the language of the user it writes for, and read the same whichever language it was written in.
+- The mapping's refusals and notes, and those of the code lists, in German, with ERPNext's German for the fields they name, also beside a finding of the official rules.
+
+## 0.4.0 (2026-12-10)
+
+### Added
+
+- Debit notes, sent as an invoice that names the invoice it adjusts, and received as such (REQ-002, REQ-003).
+- The company's tax number and register number in the e-invoice, and invoices not subject to VAT, category `O` (REQ-002-PRS-F017).
+
+### Fixed
+
+- The e-mail dialog selects only the kept e-invoices.
+- The seller's phone and e-mail address fall back to the contact's other numbers and the company's, as XRechnung requires them (BR-DE-6, BR-DE-7).
+- A Skonto whose last day is before the posting date is refused naming both dates.
+
+## 0.3.0 (2026-12-10)
+
+### Fixed
+
+- Incoming drafts: the purchase tax template among several that fit, line rates, lines of quantity and amount 0 left out, the draft's notes at its top until it is submitted, and no payment warning on a credit note.
+- Outgoing invoices: a line's VAT category from its item tax template only where ERPNext applies it, the invoice's own exemption text in each group that takes it, the VAT total as ERPNext books it, and the IBAN for payment means 42.
+- Reading received files: under memory pressure, with size limits on what was read, and with odd file names and many attachments.
+- The update from 0.1.0 (two patches), locks while an e-mail is taken, and the uninstall.
+- The intake's next steps, its list (booked and open intakes, several closed at once), and the customer's e-invoice fields on a tab of their own.
+
+## 0.2.1 (2026-12-09)
+
+### Fixed
+
+- No intake is taken over, renamed or discarded by a user who may not change it.
+
+## 0.2.0 (2026-12-08)
+
+### Added
+
+- The payment reference, the invoice's own exemption text, and a setting that refuses the submit without the ZUGFeRD PDF.
+- What Haflinger 0.7 reads, on the draft: the payment schedule, the order references, the delivery notes and the logistics charges.
+- The intake in plain words, and help with setting the app up.
+
+### Fixed
+
+- Draft lines, taxes, totals and VAT per rate as ERPNext books them.
+- Intakes recover from lost jobs and failed draft steps; kept e-invoices stay with their invoice; received text never shows as markup.
+- Running the app in production, on ERPNext 16.62.
+
+### Upgrading
+
+- Haflinger 0.7 reads more of an e-invoice: read again each intake that still waits, before making its draft, so that the draft has the payment terms, delivery notes and logistics charges.
+
+## 0.1.0 (2026-12-07)
+
+### Added
+
+- Outgoing: the e-invoice of a sales invoice, XRechnung or ZUGFeRD, made and checked at submit, or the submit refused with every problem shown on the invoice; kept with the invoice, protected and with its checksum, and offered in the e-mail dialog (REQ-002).
+- Incoming: e-invoices uploaded or received by e-mail, read in the background with their limits, the company and supplier recognized, and a purchase invoice draft made, with its findings and warnings (REQ-003).
+- Codes from ERPNext's records and the code lists, fetched at install (REQ-001).

@@ -8,4 +8,5 @@
 - [ ] Tests first, where a spec's Definition of Done describes the behaviour: failing tests committed before the code
 - [ ] Format knowledge stays in Haflinger: what the library lacks is changed there
 - [ ] Guides, the architecture and ADRs updated, where they describe what changed
+- [ ] `CHANGELOG.md` has its line under "Unreleased", where an operator or a user sees the change
 - [ ] No real invoices, company data or secrets in code, tests, docs or commit messages

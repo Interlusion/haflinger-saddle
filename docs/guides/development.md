@@ -35,9 +35,11 @@ scripts/
   check-workflows.sh        actionlint and zizmor
   check-secrets.sh          gitleaks over the commits
   check-semgrep.sh          Frappe's semgrep rules
+  check-pins.sh             the packages the app adds to the test site, as pyproject.toml pins them
 docs/                       specs, architecture, ADRs, guides, backlog
 AGENTS.md                   rules for coding agents; CLAUDE.md imports it
 pyproject.toml, uv.lock, .python-version
+CHANGELOG.md                what each release brings
 ```
 
 ## Setup
@@ -72,6 +74,7 @@ scripts/check-links.sh
 scripts/check-workflows.sh
 scripts/check-secrets.sh
 scripts/check-semgrep.sh    # Frappe's semgrep rules
+scripts/check-pins.sh       # the packages the app adds, as pyproject.toml pins them
 uv audit --locked           # known vulnerabilities in uv.lock
 ```
 
@@ -92,7 +95,7 @@ The repository's tests check that the ADR and specs indexes match their document
 
 ## The test site
 
-ERPNext's official image, pinned by digest in `tests/site/Dockerfile`, with Ghostscript, the Chromium Frappe prints with and the app installed; MariaDB and Valkey beside it (`tests/site/compose.yml`). The repository is mounted into the bench, read-only, as the app, so a change of code needs no new image; `scripts/test-site.sh up` rebuilds it when `pyproject.toml` changes. The bench runs as the image's user `frappe`, uid 1000: a checkout it can't read, private to another uid, can't be tested there. Each checkout, a worktree too, has a test site of its own, named after its path.
+ERPNext's official image, pinned by digest in `tests/site/Dockerfile`, with Ghostscript, the Chromium Frappe prints with and the app installed; MariaDB and Valkey beside it (`tests/site/compose.yml`). The repository is mounted into the bench, read-only, as the app, so a change of code needs no new image; `scripts/test-site.sh up` rebuilds it when `pyproject.toml` changes, with Docker's own builder of the current context, which builds on the images Docker holds rather than copying ERPNext's image of about 7 GB into a builder of its own (`BUILDX_BUILDER` chooses another). The bench runs as the image's user `frappe`, uid 1000: a checkout it can't read, private to another uid, can't be tested there. Each checkout, a worktree too, has a test site of its own, named after its path.
 
 `up` makes the site `test.localhost` once: ERPNext, then ERPNext's setup wizard for `Example GmbH` in Germany, in euros, with this year in Berlin as its fiscal year, then the app, whose install fetches the code lists from the European Commission (REQ-001-PRS-F008). Without access to `ec.europa.eu` the site has none, which the tests don't need: they make their own. A kept site is migrated when the image brings other versions of Frappe or ERPNext, or the app changed outside its tests, as that may change what migrating installs; `down` removes it with its data. CI makes a new site on each run.
 
@@ -126,7 +129,7 @@ Pitfalls of the invoices tests make through ERPNext, which each such test handle
 
 ## Updating
 
-- **ERPNext's image:** Dependabot proposes each new version 16 in `tests/site/Dockerfile`, after a cooldown of 14 days. The app's lower bounds in `pyproject.toml` stay at the versions it was first tested on; ERPNext 17 is a change of the bounds and of this guide (ADR-002).
-- **Haflinger:** raised by hand in `pyproject.toml` after reading its changelog, within one minor version while it is at 0.x (ADR-002), then `uv lock`.
+- **ERPNext's image:** Dependabot proposes each new version 16 in `tests/site/Dockerfile`, after a cooldown of 14 days. The app's lower bounds in `pyproject.toml` stay at the versions it was first tested on; ERPNext 17 is a change of the bounds and of this guide (ADR-002). Once the test site runs on the new image, `docker image prune` and `docker builder prune` remove what the one before left, about 7 GB, which nothing uses then; `docker system df` shows what each holds.
+- **Haflinger and what it brings:** pinned by exact version in `pyproject.toml` (ADR-002). Dependabot raises them within Haflinger's minor version, after a week; Haflinger's next minor version is raised by hand after reading its changelog, then `uv lock`, and `scripts/check-pins.sh` in the rebuilt test site names any package it needs anew, to pin too ([releasing](releasing.md#the-tested-versions)).
 - **The code lists:** `RELEASE`, `URL` and `SHA256` in `haflinger_saddle/code_lists.py`, raised by hand when the Commission publishes a release on its [registry of artefacts for EN 16931](https://ec.europa.eu/digital-building-blocks/sites/spaces/DIGITAL/pages/467108974/Registry+of+supporting+artefacts+to+implement+EN16931): `sha256sum` of the downloaded file, then the tests, and a site's import from the settings.
 - **Frappe's semgrep rules:** `RULES_COMMIT` in `scripts/check-semgrep.sh`, raised by hand to the commit `git ls-remote https://github.com/frappe/semgrep-rules.git HEAD` names; semgrep's image by Dependabot.
