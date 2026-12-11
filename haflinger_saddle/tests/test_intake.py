@@ -33,7 +33,6 @@ from frappe.client import set_value
 from frappe.core.doctype.file.file import File
 from frappe.desk.form.save import savedocs
 from frappe.email.receive import InboundMail
-from frappe.gettext.translate import compile_translations
 from frappe.locale import get_number_format
 from frappe.model.document import Document
 from frappe.utils import fmt_money, formatdate, now_datetime
@@ -55,6 +54,7 @@ from haflinger_saddle.tests.test_codes import (
 )
 from haflinger_saddle.tests.test_gather import COMPANY, item
 from haflinger_saddle.tests.test_submit import LEITWEG_ID, SubmitTestCase
+from haflinger_saddle.tests.test_translations import in_language
 
 DOCTYPE = "E-Invoice Intake"
 NO_DRAFT_YET = "no draft made yet"
@@ -105,11 +105,19 @@ class IntakeTestCase(SubmitTestCase):
         doc.db_set("reading_started", started)
         return doc
 
+    def ago(self, doc, minutes: float) -> None:
+        """The intake as last changed `minutes` ago."""
+        changed = frappe.utils.now_datetime() - timedelta(minutes=minutes)
+        frappe.db.set_value(DOCTYPE, doc.name, "modified", changed, update_modified=False)
+
     def next_step(self, doc) -> str:
         """What the intake's form says to do next, as it loads."""
         doc = frappe.get_doc(DOCTYPE, doc.name)
         doc.run_method("onload")
         return doc.get_onload().get("next_step") or ""
+
+    def in_language(self, lang: str) -> None:
+        in_language(self, lang)
 
     def results(self, doc) -> dict[str, str]:
         """What became of each received file, by its name."""
@@ -619,14 +627,6 @@ class TestIntakeLifecycle(IntakeTestCase):
         unknown.db_set("company", None)
         self.assertIn("Tax ID", next_step(unknown))
 
-    def in_language(self, lang: str) -> None:
-        """The current user's language, with the app's German compiled, for the test."""
-        compile_translations("haflinger_saddle", "de", force=True)
-        frappe.translate.clear_cache()
-        self.addCleanup(frappe.translate.clear_cache)
-        self.addCleanup(setattr, frappe.local, "lang", frappe.local.lang)
-        frappe.local.lang = lang
-
     def test_the_next_step_is_the_same_in_any_of_the_apps_languages(self):
         # The reason stays in the language it was written in (REQ-001-PRS-NF004).
         waiting = self.read(self.received(("rechnung.xml", ubl_invoice())))
@@ -790,11 +790,6 @@ class TestIntakeLifecycle(IntakeTestCase):
         self.assertIsNone(stopped.reading_started)
         self.assertEqual(running.status, "Received")
         self.assertIsNotNone(running.reading_started)
-
-    def ago(self, doc, minutes: float) -> None:
-        """The intake as last changed `minutes` ago."""
-        changed = frappe.utils.now_datetime() - timedelta(minutes=minutes)
-        frappe.db.set_value(DOCTYPE, doc.name, "modified", changed, update_modified=False)
 
     def test_a_reading_never_started_is_queued_again(self):
         lost = self.received(("rechnung.xml", ubl_invoice()))
@@ -4530,3 +4525,101 @@ class TestWhatWasReceived(DraftTestCase):
         draft.get(kept.TABLE)[0].sha256 = "0" * 64
         with self.assertRaisesRegex(frappe.ValidationError, "Kept e-invoices"):
             draft.save()
+
+
+class TestGerman(DraftTestCase):
+    """What the app writes on an intake, in the language of whoever writes it: for a background
+    job, Frappe's language for the user who queued it (REQ-001-PRS-NF004)."""
+
+    def setUp(self):
+        super().setUp()
+        self.in_language("de")
+
+    def test_an_intake_read_in_german_gets_its_draft_with_its_e_invoice(self):
+        doc = self.intake_of(number=self.unique("R"))
+        self.assertEqual(self.results(doc), {"rechnung.xml": "E-Rechnung"})
+        self.assertEqual(len(self.draft(doc).get(kept.TABLE)), 1)
+
+    def test_the_e_invoice_is_kept_whatever_its_result_says(self):
+        # As where the German of "E-invoice" changed since the intake was read.
+        with patch.object(intake, "_draft_at_once"):
+            doc = self.intake_of(number=self.unique("R"))
+        doc.files[0].db_set("result", "E-Rechnungsdatei")
+        self.assertEqual(len(self.draft(self.create_draft(doc)).get(kept.TABLE)), 1)
+        # A file read before files were marked, its result in English.
+        with patch.object(intake, "_draft_at_once"):
+            earlier = self.intake_of(number=self.unique("R"))
+        earlier.files[0].db_set("e_invoice", 0)
+        earlier.files[0].db_set("result", "E-invoice")
+        self.assertEqual(len(self.draft(self.create_draft(earlier)).get(kept.TABLE)), 1)
+
+    def test_a_reason_is_recognized_as_stored_escaped_or_not(self):
+        for stored in (
+            intake.TIME_UP,
+            intake._text(intake.TIME_UP),
+            "die Zeit zum Lesen war abgelaufen, bevor der Entwurf erstellt war",
+        ):
+            with self.subTest(stored):
+                self.assertTrue(intake._written(stored, intake.TIME_UP))
+        self.assertFalse(intake._written(None, intake.TIME_UP))
+
+    def test_an_intake_read_in_german_waits_in_german(self):
+        with patch.object(intake, "_draft_at_once"):
+            doc = self.intake_of(number=self.unique("R"))
+        self.assertEqual((doc.status, doc.reason), ("Waiting", "noch kein Entwurf erstellt"))
+        intake.create_draft(doc.name)
+        doc.reload()
+        self.assertEqual(doc.status, DRAFT_MADE)
+
+    def test_the_scheduler_writes_in_german(self):
+        stopped = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=16)
+        lost = self.received(("rechnung.xml", ubl_invoice()))
+        self.ago(lost, 11)
+        with patch("frappe.enqueue"):
+            intake.find_stopped()
+        stopped.reload()
+        self.assertEqual((stopped.status, stopped.reason), ("Failed", "Lesen abgebrochen"))
+        said = {"rechnung.xml": "nicht gelesen: Lesen abgebrochen"}
+        self.assertEqual(self.results(stopped), said)
+        self.assertEqual(frappe.db.get_value(DOCTYPE, lost.name, "reason"), "erneut eingereiht")
+        # Queued again in German, and still not started 11 minutes later.
+        self.ago(lost, 11)
+        with patch("frappe.enqueue") as enqueue:
+            intake.find_stopped()
+        enqueue.assert_not_called()
+        lost.reload()
+        self.assertEqual((lost.status, lost.reason), ("Failed", "Lesen nicht begonnen"))
+        # Read in English, the next step is the one for a reading that stopped.
+        self.in_language("en")
+        for doc in (stopped, lost):
+            self.assertIn("The reading stopped or didn't start", self.next_step(doc))
+
+    def test_the_readings_own_words_are_german(self):
+        # Haflinger's reason stays as Haflinger wrote it.
+        reason = "Example reason"
+        for error, said in (
+            (
+                reading.Refused(f"the PDF's embedded invoice: {reason}"),
+                f"abgelehnt: die in der PDF eingebettete Rechnung: {reason}",
+            ),
+            (
+                reading.Refused("the PDF's embedded invoice is a PDF itself"),
+                "abgelehnt: die in der PDF eingebettete Rechnung ist selbst eine PDF",
+            ),
+            (
+                reading.TooLarge("what was read is larger than 4 MB"),
+                "zu groß: das Gelesene ist größer als 4 MB",
+            ),
+            (reading.OutOfTime(reason), f"nicht gelesen: Zeitlimit: {reason}"),
+        ):
+            with self.subTest(said), patch.object(reading, "read_file", side_effect=error):
+                doc = self.read(self.received(("rechnung.pdf", plain_pdf())))
+                self.assertEqual(self.results(doc), {"rechnung.pdf": said})
+                self.assertEqual(doc.status, "Failed")
+                self.assertNotIn(doc.reason, ("too large", "time limit"))
+        for text, said in (
+            ("no time was left for it", "dafür blieb keine Zeit"),
+            ("the time limit ended it", "vom Zeitlimit beendet"),
+        ):
+            found = {"list": "Official rules", "flag": "no verdict", "text": text}
+            self.assertTrue(intake._finding(found)["text"].endswith(f": {said}"))

@@ -12,9 +12,19 @@ import frappe
 from babel.messages.catalog import Catalog
 from babel.messages.pofile import read_po
 from frappe.gettext import translate
+from frappe.gettext.translate import compile_translations
 from frappe.tests import IntegrationTestCase
 
 APP = "haflinger_saddle"
+
+
+def in_language(test: IntegrationTestCase, lang: str) -> None:
+    """The current user's language, with the app's German compiled, for the test."""
+    compile_translations("haflinger_saddle", "de", force=True)
+    frappe.translate.clear_cache()
+    test.addCleanup(frappe.translate.clear_cache)
+    test.addCleanup(setattr, frappe.local, "lang", frappe.local.lang)
+    frappe.local.lang = lang
 
 
 def extracted() -> Catalog:
