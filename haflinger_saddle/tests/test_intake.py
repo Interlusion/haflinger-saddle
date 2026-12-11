@@ -38,7 +38,15 @@ from frappe.model.document import Document
 from frappe.utils import fmt_money, formatdate, now_datetime
 from frappe.utils.number_format import NumberFormat
 from frappe.utils.response import as_raw
-from haflinger import DeliveryNote, LogisticsCharge, PaymentTerm, invoice_to_data
+from haflinger import (
+    AllowanceCharge,
+    DeliveryNote,
+    LogisticsCharge,
+    PaymentTerm,
+    Totals,
+    VatBreakdown,
+    invoice_to_data,
+)
 from rq.timeouts import JobTimeoutException
 
 from haflinger_saddle import codes, intake, kept, reading
@@ -3306,6 +3314,53 @@ class TestTaxes(DraftTestCase):
         self.assertEqual(draft.taxes_and_charges, PURCHASE_DOMESTIC)
         self.assertEqual(draft.items[0].item_tax_template, VAT_19)
         self.assertEqual(draft.total_taxes_and_charges, 57)
+
+    def test_an_e_invoice_without_lines_gives_a_draft_of_its_totals(self):
+        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)]})
+        # As Factur-X BASIC WL states it: the VAT breakdown, whose taxable amounts hold the
+        # document allowance.
+        groups = (
+            VatBreakdown(
+                taxable_amount=Decimal("200.00"),
+                tax_amount=Decimal("38.00"),
+                category_code="S",
+                rate=Decimal("19.00"),
+            ),
+            VatBreakdown(
+                taxable_amount=Decimal("100.00"),
+                tax_amount=Decimal("7.00"),
+                category_code="S",
+                rate=Decimal("7.00"),
+            ),
+        )
+        totals = Totals(
+            allowance_total=Decimal("10.00"),
+            total_without_vat=Decimal("300.00"),
+            vat_total=Decimal("45.00"),
+            total_with_vat=Decimal("345.00"),
+            amount_due=Decimal("345.00"),
+        )
+        doc, draft = TestDraft.drafted_with(
+            self,
+            lines=(),
+            vat_breakdown=groups,
+            allowances=(AllowanceCharge(amount=Decimal("10.00"), reason="Rabatt"),),
+            totals=totals,
+        )
+        number = draft.bill_no
+        self.assertEqual(
+            [(row.item_name, row.qty, row.rate, row.item_tax_template) for row in draft.items],
+            [
+                (f"Invoice {number}, VAT S 19 %", 1, 200, VAT_19),
+                (f"Invoice {number}, VAT S 7 %", 1, 100, VAT_7),
+            ],
+        )
+        self.assertEqual(draft.discount_amount, 0)
+        self.assertEqual((draft.net_total, draft.total_taxes_and_charges), (300, 45))
+        self.assertEqual(draft.grand_total, 345)
+        self.assertIn("states no lines", doc.draft_warnings)
+        # The totals check finds nothing that differs (REQ-003-PRS-F021).
+        self.assertNotIn("BT-109", self.notes(draft))
 
     def comments(self, draft) -> str:
         return " ".join(
