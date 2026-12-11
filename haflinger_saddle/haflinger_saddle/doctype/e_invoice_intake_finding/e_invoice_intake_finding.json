@@ -60,7 +60,7 @@
   {
    "fieldname": "location",
    "fieldtype": "Small Text",
-   "label": "Location",
+   "label": "Place in the XML",
    "read_only": 1
   },
   {

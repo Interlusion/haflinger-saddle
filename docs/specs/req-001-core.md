@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-09 |
+| **Date** | 2026-12-10 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -46,6 +46,7 @@ Key constraints: a Frappe app in the bench with nothing else to host ([ADR-001](
 - REQ-001-P1-2. As the operator, I need each problem shown on the document with the field it concerns, so that I can fix it without knowing the formats.
 - REQ-001-P1-3. As the operator, I need each e-invoice I send or receive kept unchanged with its document, so that I can show it to a tax auditor.
 - REQ-001-P1-4. As the operator, I need to know when an invoice lacks what German VAT law requires of it, so that I neither send such an invoice nor deduct input VAT from one unknowingly.
+- REQ-001-P1-5. As the operator, I need the app's fields, buttons and messages in the language I work in ERPNext, so that I don't switch between ERPNext's German and the app's English.
 - REQ-001-P2-1. As the administrator, I need the app to install and uninstall like any other app, and to follow the rights ERPNext grants, so that it adds no work and no exposure.
 - REQ-001-P3-1. As the maintainer, I need codes set up in ERPNext's records rather than in the code, and the source of every value known, so that a wrong value can be traced to the field it came from.
 
@@ -119,6 +120,12 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 **Description**: The app SHALL install into and uninstall from an ERPNext site like any other Frappe app, and uninstalling SHALL leave ERPNext's documents working.
 
 **Related User Stories**: REQ-001-P2-1 | **Rationale**: [ADR-001](../arc42/adr/ADR-001-a-frappe-app.md).
+
+#### REQ-001-URS-NF004: The app's texts in the user's language
+
+**Description**: The app's own texts, such as its labels, buttons, field descriptions and messages, SHALL be shown in the user's language, as ERPNext's are, where the app has that language; the app SHALL have German.
+
+**Related User Stories**: REQ-001-P1-5 | **Rationale**: The companies the app serves work in ERPNext's German; English texts among German ones slow the operator down and are misread. What an e-invoice states, and the texts of the official rules, aren't the app's texts.
 
 ## PRS — Functional
 
@@ -260,6 +267,14 @@ The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address
 
 **Definition of Done**: in CI, the app is installed into a new site with ERPNext, a sales invoice is created and submitted, the app is uninstalled, and the sales invoice opens and a new one is submitted, with the kept e-invoice still attached; "Protect Attached Files" is on for Sales Invoice and Purchase Invoice while the app is installed, and still on after it is uninstalled; the app's periodic task is scheduled while the app is installed and gone after the uninstall (tests in a bench).
 
+#### REQ-001-PRS-NF004: German
+
+**Description**: The app SHALL bring a German translation, in the form Frappe reads, of each text it marks for translation, including the labels and descriptions of the fields it adds to ERPNext's documents, with the placeholders of the English text. Where ERPNext's German has a term, the translation SHALL use it. As Frappe merges the German of every app into one dictionary for the site, the app SHALL NOT bring German for a text that Frappe or ERPNext have without a context, translated or not; where the app means such a text otherwise, and for words as common as the labels of what an intake read, it SHALL mark the text with a context of its own. A text the app stores, such as an intake's reason, is in the language of the user, or for a background job of the site, that writes it, and SHALL stay as written; what the app shows for such a text, such as the next step for an intake's reason, SHALL be the same whichever of the app's languages it was written in. The texts of the mapping's refusals (REQ-002, REQ-003), Haflinger's findings and the official rules are outside this requirement.
+
+**Related URS**: REQ-001-URS-NF004
+
+**Definition of Done**: every text the app marks for translation, as Frappe's extraction finds them, has a German translation with the same placeholders; none of them is a text Frappe or ERPNext have without a context; for a user whose language is German, the download button reads "E-Rechnung herunterladen", the field "Tax number" added to Company its German label, and an intake's status "Duplicate" "Duplikat" (`test_translations`, in a bench); an intake shows the labels of what was read, such as Issue date, in German, and the same next step for a reason written in German and read in English, and the reverse (`test_intake`, in a bench); the German terms match ERPNext's, such as Ausgangsrechnung, Eingangsrechnung and Lieferant (inspection).
+
 ## Acceptance Criteria
 
 - Every business term comes from a stored value or a derivation a spec names; none from a guess or a default. VAT identifiers and IBANs pass without spaces, and addresses field by field.
@@ -270,6 +285,7 @@ The model's third address line (BT-162, BT-163, BT-165), which ERPNext's Address
 - Every e-invoice handed out or received is attached to its document, private and byte for byte, never overwritten, not deletable once the invoice is submitted, and has its checksum recorded, so that a change shows.
 - No user gets or creates an e-invoice for a document that ERPNext doesn't let them use in that way.
 - The app installs and uninstalls like any app, and ERPNext's invoices work after it is removed.
+- A user working in German sees the app's fields, buttons and messages in German, in ERPNext's terms.
 
 ## Assumptions
 
