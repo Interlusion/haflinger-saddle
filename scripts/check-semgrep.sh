@@ -15,7 +15,7 @@ git init -q "$rules"
 git -C "$rules" fetch -q --depth 1 "$RULES_REPOSITORY" "$RULES_COMMIT"
 git -C "$rules" checkout -q FETCH_HEAD
 
-docker build -q -t haflinger-saddle-semgrep .github/semgrep >/dev/null
+docker build -q -t haflinger-saddle-semgrep tool-images/semgrep >/dev/null
 # As the caller, so files only their owner may read are readable.
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/repo:ro -v "$rules":/rules:ro -w /repo \
   -e HOME=/tmp haflinger-saddle-semgrep \
