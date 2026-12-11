@@ -6,7 +6,8 @@
  "field_order": [
   "file_name",
   "result",
-  "file"
+  "file",
+  "e_invoice"
  ],
  "fields": [
   {
@@ -30,12 +31,20 @@
    "label": "File record",
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "e_invoice",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "E-invoice",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "istable": 1,
  "links": [],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Haflinger Saddle",
  "name": "E-Invoice Intake File",

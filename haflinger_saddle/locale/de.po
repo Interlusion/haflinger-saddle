@@ -502,8 +502,11 @@ msgstr "Einheit eines E-Rechnungseingangs"
 msgid "E-Invoice Intakes"
 msgstr "E-Rechnungseingänge"
 
+#. Label of the e_invoice (Check) field in DocType 'E-Invoice Intake File'
 #. Label of the file_url (Attach) field in DocType 'Kept E-Invoice'
+#: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake_file/e_invoice_intake_file.json
 #: haflinger_saddle/haflinger_saddle/doctype/kept_e_invoice/kept_e_invoice.json
+#: haflinger_saddle/intake.py
 msgid "E-invoice"
 msgstr "E-Rechnung"
 
@@ -605,6 +608,11 @@ msgstr "Fax"
 #: haflinger_saddle/haflinger_saddle/doctype/haflinger_saddle_settings/haflinger_saddle_settings.json
 msgid "Fetch code lists"
 msgstr "Code-Listen abrufen"
+
+#: haflinger_saddle/code_lists.py
+#, python-brace-format
+msgid "Fetching the Commission's file took longer than {0} seconds"
+msgstr "Das Abrufen der Datei der Kommission dauerte länger als {0} Sekunden"
 
 #. Label of the fields (Small Text) field in DocType 'E-Invoice Intake Finding'
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake_finding/e_invoice_intake_finding.json
@@ -1016,6 +1024,7 @@ msgstr "Ausgangsrechnungen"
 
 #. Label of the differ (Check) field in DocType 'E-Invoice Intake'
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake/e_invoice_intake.json
+#: haflinger_saddle/intake.py
 msgid "PDF and XML differ"
 msgstr "PDF und XML unterscheiden sich"
 
@@ -1405,6 +1414,16 @@ msgctxt "E-Invoice Intake"
 msgid "Text"
 msgstr "Text"
 
+#: haflinger_saddle/code_lists.py
+#, python-brace-format
+msgid "The Commission's file couldn't be fetched: {0}"
+msgstr "Die Datei der Kommission konnte nicht abgerufen werden: {0}"
+
+#: haflinger_saddle/code_lists.py
+#, python-brace-format
+msgid "The Commission's file is larger than {0} bytes; no release is"
+msgstr "Die Datei der Kommission ist größer als {0} Bytes; so groß ist kein Release"
+
 #. Description of the 'Commission's file' (Attach) field in DocType 'Haflinger
 #. Saddle Settings'
 #: haflinger_saddle/haflinger_saddle/doctype/haflinger_saddle_settings/haflinger_saddle_settings.json
@@ -1530,6 +1549,11 @@ msgstr "Die Datei gehört nicht zum Eingang."
 #: haflinger_saddle/intake.py
 msgid "The file of an intake or of a kept e-invoice keeps its name."
 msgstr "Die Datei eines Eingangs oder einer aufbewahrten E-Rechnung behält ihren Namen."
+
+#: haflinger_saddle/code_lists.py
+#, python-brace-format
+msgid "The file's SHA-256 is {0}, not that of the release {1} ({2})"
+msgstr "Die SHA-256-Prüfsumme der Datei ist {0}, nicht die des Release {1} ({2})"
 
 #: haflinger_saddle/intake.py
 msgid "The files hold no e-invoice. Where they hold an invoice, enter the purchase invoice by hand from them, attach them to it, then close the intake; where they hold none, as an e-mail that is no invoice, close the intake."
@@ -1962,6 +1986,10 @@ msgid "no country for the code {0}"
 msgstr "kein Land zum Code {0}"
 
 #: haflinger_saddle/intake.py
+msgid "no draft made yet"
+msgstr "noch kein Entwurf erstellt"
+
+#: haflinger_saddle/intake.py
 #, python-brace-format
 msgid "no e-invoice: {0}"
 msgstr "keine E-Rechnung: {0}"
@@ -1969,6 +1997,10 @@ msgstr "keine E-Rechnung: {0}"
 #: haflinger_saddle/intake.py
 msgid "no street"
 msgstr "keine Straße"
+
+#: haflinger_saddle/texts.py
+msgid "no time was left for it"
+msgstr "dafür blieb keine Zeit"
 
 #: haflinger_saddle/intake.py
 msgid "no unit carries it"
@@ -2001,6 +2033,11 @@ msgid "not read: time limit"
 msgstr "nicht gelesen: Zeitlimit"
 
 #: haflinger_saddle/intake.py
+#, python-brace-format
+msgid "not read: time limit: {0}"
+msgstr "nicht gelesen: Zeitlimit: {0}"
+
+#: haflinger_saddle/intake.py
 msgid "not read: too large"
 msgstr "nicht gelesen: zu groß"
 
@@ -2012,6 +2049,18 @@ msgstr "nicht gelesen: {0}"
 #: haflinger_saddle/zugferd.py
 msgid "printing the invoice"
 msgstr "Drucken der Rechnung"
+
+#: haflinger_saddle/intake.py
+msgid "queued again"
+msgstr "erneut eingereiht"
+
+#: haflinger_saddle/intake.py
+msgid "reading not started"
+msgstr "Lesen nicht begonnen"
+
+#: haflinger_saddle/intake.py
+msgid "reading stopped"
+msgstr "Lesen abgebrochen"
 
 #: haflinger_saddle/intake.py
 #, python-brace-format
@@ -2035,6 +2084,15 @@ msgstr "Lieferant nicht erkannt: Mehrere Lieferanten haben {0}: {1}"
 #, python-brace-format
 msgid "supplier not recognized: {0}, by {1}, has the tax ID {2}, not {3}"
 msgstr "Lieferant nicht erkannt: {0}, gefunden über {1}, hat im Feld „Steuernummer“ {2}, nicht {3}"
+
+#: haflinger_saddle/texts.py
+msgid "the PDF's embedded invoice is a PDF itself"
+msgstr "die in der PDF eingebettete Rechnung ist selbst eine PDF"
+
+#: haflinger_saddle/texts.py
+#, python-brace-format
+msgid "the PDF's embedded invoice: {0}"
+msgstr "die in der PDF eingebettete Rechnung: {0}"
 
 #: haflinger_saddle/recognition.py
 #, python-brace-format
@@ -2092,15 +2150,34 @@ msgstr "die Steuernummer {0} des Verkäufers"
 msgid "the time limit"
 msgstr "das Zeitlimit"
 
+#: haflinger_saddle/texts.py
+msgid "the time limit ended it"
+msgstr "vom Zeitlimit beendet"
+
 #: haflinger_saddle/intake.py
 #, python-brace-format
 msgid "they add up to {0}, the draft to {1}"
 msgstr "sie ergeben {0}, der Entwurf {1}"
 
 #: haflinger_saddle/intake.py
+msgctxt "E-Invoice Intake"
+msgid "time limit"
+msgstr "Zeitlimit"
+
+#: haflinger_saddle/intake.py
+msgctxt "E-Invoice Intake"
+msgid "too large"
+msgstr "zu groß"
+
+#: haflinger_saddle/intake.py
 #, python-brace-format
 msgid "too large: {0}"
 msgstr "zu groß: {0}"
+
+#: haflinger_saddle/texts.py
+#, python-brace-format
+msgid "what was read is larger than {0} MB"
+msgstr "das Gelesene ist größer als {0} MB"
 
 #: haflinger_saddle/intake.py
 #, python-brace-format
@@ -2181,6 +2258,11 @@ msgstr "{0} lieferte {1}, nicht die Rechnung"
 #, python-brace-format
 msgid "{0} was paid already (BT-113): ERPNext shows the grand total as outstanding"
 msgstr "{0} wurde bereits bezahlt (BT-113): ERPNext zeigt den Gesamtbetrag als ausstehend"
+
+#: haflinger_saddle/haflinger_saddle/doctype/haflinger_saddle_settings/haflinger_saddle_settings.py
+#, python-brace-format
+msgid "{0}, from the European Commission: {1}"
+msgstr "{0}, von der Europäischen Kommission: {1}"
 
 #: haflinger_saddle/intake.py
 #, python-brace-format

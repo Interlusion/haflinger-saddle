@@ -2,6 +2,7 @@
 and the code lists fetched at install (REQ-001-PRS-F008)."""
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
 
 from haflinger_saddle import code_lists, zugferd
@@ -10,7 +11,9 @@ from haflinger_saddle import code_lists, zugferd
 class HaflingerSaddleSettings(Document):
     @property
     def code_list_source(self) -> str:
-        return f"{code_lists.RELEASE}, from the European Commission: {code_lists.URL}"
+        return _("{0}, from the European Commission: {1}").format(
+            code_lists.RELEASE, code_lists.URL
+        )
 
     @property
     def zugferd_programs(self) -> str:
