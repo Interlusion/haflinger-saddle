@@ -163,7 +163,7 @@ def test_a_logistics_charge_without_a_description_is_named_by_the_intake():
     )
     named = dataclasses.replace(unnamed, description="Fracht")
     lines = purchase_invoice.to_draft(invoice(logistics_charges=(unnamed, named)), PRECISIONS).lines
-    assert [(line.item_name, line.unnamed) for line in lines[-2:]] == [
-        (purchase_invoice.LOGISTICS_CHARGE, True),
-        ("Fracht", False),
+    assert [(line.item_name, line.named and line.named.text) for line in lines[-2:]] == [
+        ("Logistics charge", "Logistics charge"),
+        ("Fracht", None),
     ]

@@ -4,6 +4,10 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ## Unreleased
 
+### Added
+
+- A received e-invoice without lines, as Factur-X MINIMUM and BASIC WL send them, gives a draft of its totals: a line per VAT category and rate, or one at the net total, with a note to check it against the PDF; the German VAT check's finding that it is no e-invoice stays, for "Findings checked" (REQ-003-PRS-F015).
+
 ### Changed
 
 - Haflinger, and the packages it needs that ERPNext lacks (saxonche, factur-x, iso4217, defusedxml), are required in the exact versions the app's tests ran with, so that every bench and image installs what was tested (ADR-002).

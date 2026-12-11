@@ -1350,8 +1350,10 @@ def _store(
     doc.invoice_number = _shown(values.get("number"))
     doc.invoice_date = values.get("issue_date")
     doc.read_values = json.dumps(values, ensure_ascii=False)
+    # A draft without lines holds some terms in other fields (REQ-003-PRS-F015).
+    without_lines = not values.get("lines")
     for finding in _listed(read_file.findings):
-        doc.append("findings", _finding(finding))
+        doc.append("findings", _finding(finding, without_lines=without_lines))
     held_files = read_file.held if keep_held else ()
     stopped = None
     for number, held in enumerate(held_files, start=1):
@@ -1506,7 +1508,7 @@ def _files_table(doc: Document, title: str, rows: list[Document]) -> str:
     return f'{head}<table class="table table-bordered"><tbody>{"".join(cells)}</tbody></table>'
 
 
-def _finding(finding: dict[str, Any]) -> dict[str, object]:
+def _finding(finding: dict[str, Any], *, without_lines: bool = False) -> dict[str, object]:
     text = finding.get("text")
     if isinstance(text, str):
         text = _reading_said(text)
@@ -1521,7 +1523,13 @@ def _finding(finding: dict[str, Any]) -> dict[str, object]:
         "text": _text(text or ""),
         "terms": _text(", ".join(finding.get("terms") or ())),
         # The draft's fields that hold its terms (REQ-003-PRS-F006).
-        "fields": _text(", ".join(purchase_invoice.term_labels(finding.get("terms") or (), _))),
+        "fields": _text(
+            ", ".join(
+                purchase_invoice.term_labels(
+                    finding.get("terms") or (), _, without_lines=without_lines
+                )
+            )
+        ),
         "location": _text(finding.get("location") or ""),
     }
 
@@ -1621,7 +1629,8 @@ def make_draft(
     if draft.schedule_warning:
         notes.append(draft.schedule_warning.said(_))
     _keep_e_invoices(doc, invoice_doc, kept_files)
-    notes = _rounded(draft.reports) + notes
+    # The mapping's own notes first, as that the e-invoice states no lines.
+    notes = [note.said(_) for note in draft.notes] + _rounded(draft.reports) + notes
     # Each note escaped, as it may name what the e-invoice says.
     doc.draft_warnings = _cut("\n".join(_text(note) for note in notes), _TEXT) or None
     shown = [line for line in (doc.warnings, doc.draft_warnings) if line]
@@ -2113,10 +2122,12 @@ def _draft_values(
     ):
         values = {
             "item_code": item_code,
-            # The app's name of an unnamed charge, in the user's language.
-            "item_name": _(purchase_invoice.LOGISTICS_CHARGE) if line.unnamed else line.item_name,
-            "description": _(purchase_invoice.LOGISTICS_CHARGE)
-            if line.unnamed
+            # The app's own name for a line, in the user's language.
+            "item_name": purchase_invoice.as_data(line.named.said(_))
+            if line.named
+            else line.item_name,
+            "description": purchase_invoice.as_html(line.named.said(_))
+            if line.named
             else line.description,
             "haflinger_supplier_part_no": line.supplier_part_no,
             "haflinger_delivery_note": line.delivery_note,

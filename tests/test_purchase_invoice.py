@@ -37,6 +37,7 @@ from haflinger_saddle.mapping.purchase_invoice import (
     paid_already,
     skonto_for_schedule,
     skontos,
+    term_labels,
     to_draft,
     unknown_accounts,
 )
@@ -275,12 +276,6 @@ def test_an_allowance_without_an_amount_waits() -> None:
     with pytest.raises(MappingError) as refused:
         to_draft(unpriced, PRECISIONS)
     assert refused.value.term == "BT-92"
-
-
-def test_an_e_invoice_without_lines_waits() -> None:
-    with pytest.raises(MappingError) as refused:
-        to_draft(invoice(lines=()), PRECISIONS)
-    assert refused.value.term == "BG-25"
 
 
 def test_a_line_of_quantity_zero_waits_naming_it() -> None:
@@ -774,3 +769,104 @@ def test_a_logistics_charge_gives_a_line() -> None:
     with pytest.raises(MappingError) as refused:
         to_draft(invoice(logistics_charges=(unpriced,)), PRECISIONS)
     assert refused.value.term == "BT-X-272"
+
+
+# An e-invoice without lines, as Factur-X MINIMUM and BASIC WL state one: its VAT breakdown, a
+# document allowance and charge, which the breakdown's taxable amounts hold.
+WITHOUT_LINES: dict[str, object] = {
+    "lines": (),
+    "vat_breakdown": (
+        VatBreakdown(category_code="S", rate=Decimal("19.00"), taxable_amount=Decimal("200.00")),
+        VatBreakdown(category_code="S", rate=Decimal("7.00"), taxable_amount=Decimal("100.00")),
+    ),
+    "allowances": (AllowanceCharge(amount=Decimal("10.00"), reason="Rabatt"),),
+    "charges": (AllowanceCharge(amount=Decimal("5.00"), reason="Fracht"),),
+}
+
+
+def summary(draft: Draft) -> list[tuple[str, Decimal, Decimal, str | None, Decimal | None]]:
+    return [
+        (line.item_name, line.qty, line.rate, line.vat_category, line.vat_rate)
+        for line in draft.lines
+    ]
+
+
+def test_an_e_invoice_without_lines_gives_a_line_per_vat_group() -> None:
+    draft = to_draft(invoice(**WITHOUT_LINES), PRECISIONS)
+    assert summary(draft) == [
+        ("Invoice R-1, VAT S 19 %", Decimal("1.000"), Decimal("200.00"), "S", Decimal("19.00")),
+        ("Invoice R-1, VAT S 7 %", Decimal("1.000"), Decimal("100.00"), "S", Decimal("7.00")),
+    ]
+    # Each a line without an item or a unit code, its name the app's, to translate.
+    assert {(line.unit_code, line.supplier_part_no) for line in draft.lines} == {(None, None)}
+    assert [line.named and line.named.text for line in draft.lines] == [
+        "Invoice {0}, VAT {1} {2} %"
+    ] * 2
+    # The allowance and the charge are in the groups' taxable amounts already.
+    assert draft.discount_amount is None
+    assert [str(note) for note in draft.notes] == [
+        "The e-invoice states no lines: the draft has a line for each VAT category and rate of "
+        "its VAT breakdown; check it against the e-invoice's readable copy, such as the PDF"
+    ]
+
+
+def test_an_e_invoice_without_lines_or_breakdown_gives_a_line_of_its_net_total() -> None:
+    draft = to_draft(invoice(lines=()), PRECISIONS)
+    assert summary(draft) == [
+        ("Invoice R-1, net total", Decimal("1.000"), Decimal("300.00"), None, None)
+    ]
+    assert [str(note) for note in draft.notes] == [
+        "The e-invoice states no lines: the draft has a line of its net total; check it against "
+        "the e-invoice's readable copy, such as the PDF"
+    ]
+
+
+def test_a_credit_note_without_lines_gives_a_return_of_minus_one() -> None:
+    for stated in (
+        invoice(type_code="381", lines=()),
+        invoice(lines=(), totals=Totals(total_without_vat=Decimal("-300.00"))),
+    ):
+        draft = to_draft(stated, PRECISIONS)
+        assert draft.is_return
+        assert summary(draft)[0][1:3] == (Decimal("-1.000"), Decimal("300.00"))
+
+
+def test_an_e_invoice_with_neither_lines_nor_net_total_waits() -> None:
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(lines=(), totals=None), PRECISIONS)
+    assert str(refused.value) == "The e-invoice has neither lines nor a total without VAT"
+    assert (refused.value.term, refused.value.field) == ("BG-25", "Items")
+
+
+def test_an_e_invoice_with_lines_has_no_such_note() -> None:
+    assert to_draft(invoice(), PRECISIONS).notes == ()
+
+
+def test_a_vat_group_without_its_taxable_amount_waits_naming_it_and_no_row() -> None:
+    groups = (
+        VatBreakdown(category_code="S", rate=Decimal("19.00"), taxable_amount=Decimal("200.00")),
+        VatBreakdown(category_code="S", rate=Decimal("7.00")),
+    )
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(lines=(), vat_breakdown=groups), PRECISIONS)
+    assert str(refused.value) == "A group of the VAT breakdown, S 7, states no taxable amount"
+    assert (refused.value.term, refused.value.field, refused.value.row) == ("BT-116", "Rate", None)
+
+
+def test_an_amount_the_rate_field_cant_hold_names_no_row() -> None:
+    group = VatBreakdown(category_code="S", rate=Decimal(19), taxable_amount=Decimal("100.005"))
+    with pytest.raises(MappingError) as refused:
+        to_draft(invoice(lines=(), vat_breakdown=(group,)), PRECISIONS)
+    assert (refused.value.term, refused.value.row) == ("BT-116", None)
+
+
+def test_a_line_of_the_totals_writes_the_invoice_number_once() -> None:
+    (line_of_totals,) = to_draft(invoice(number="R<A1", lines=()), PRECISIONS).lines
+    # As the fields keep text: a Data field with `<` before a letter as `&lt;`, HTML escaped.
+    assert line_of_totals.item_name == "Invoice R&lt;A1, net total"
+    assert line_of_totals.description == "Invoice R&lt;A1, net total"
+
+
+def test_a_finding_on_a_groups_taxable_amount_names_the_rate_without_lines() -> None:
+    assert term_labels(["BT-116"]) == []
+    assert term_labels(["BT-116"], without_lines=True) == ["Rate (Purchase Invoice Item)"]
