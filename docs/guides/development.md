@@ -36,6 +36,10 @@ scripts/
   check-secrets.sh          gitleaks over the commits
   check-semgrep.sh          Frappe's semgrep rules
   check-pins.sh             the packages the app adds to the test site, as pyproject.toml pins them
+tool-images/                the images of the checks' tools, each a Dockerfile pinned by digest,
+                            which Dependabot raises: actionlint, gitleaks, lychee, semgrep,
+                            verapdf; outside .github/, where GitHub refused Dependabot's pull
+                            request for them on 2026-12-11
 docs/                       specs, architecture, ADRs, guides, backlog
 AGENTS.md                   rules for coding agents; CLAUDE.md imports it
 pyproject.toml, uv.lock, .python-version
@@ -103,7 +107,7 @@ Test data beyond the company is made by the tests themselves, through ERPNext, w
 
 `scripts/check-install.sh` checks the install and the uninstall (REQ-001-PRS-NF003) in the test site's bench, on a site of its own, `install.localhost`, made anew each time in about a minute: ERPNext and the company as above, without the app; then the steps in `haflinger_saddle/tests/install_check.py` before the install, while the app is installed and after it is uninstalled. The site is dropped at the end; `test.localhost` is left as it is.
 
-`scripts/check-pdfa.sh` has the tests of the ZUGFeRD PDF in `test.localhost` write theirs, of one page and of several pages with a logo, copies them out of the bench and checks each with veraPDF, from its image pinned in `.github/verapdf/Dockerfile`, as PDF/A-3b (REQ-002-PRS-F004). veraPDF needs network access, without which it doesn't finish.
+`scripts/check-pdfa.sh` has the tests of the ZUGFeRD PDF in `test.localhost` write theirs, of one page and of several pages with a logo, copies them out of the bench and checks each with veraPDF, from its image pinned in `tool-images/verapdf/Dockerfile`, as PDF/A-3b (REQ-002-PRS-F004). veraPDF needs network access, without which it doesn't finish.
 
 Known pitfalls of such a site, handled in `tests/site/`:
 
