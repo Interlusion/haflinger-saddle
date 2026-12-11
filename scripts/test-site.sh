@@ -6,6 +6,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Docker's own builder of the current context, which builds on the images Docker holds: a builder
+# of the docker-container driver, where one is chosen with `docker buildx use`, copies ERPNext's
+# image of about 7 GB into a store of its own for each build. BUILDX_BUILDER, where set, chooses
+# another.
+export BUILDX_BUILDER="${BUILDX_BUILDER:-$(docker context show)}"
+
 # One test site per checkout, named after its path: a worktree or a second clone gets its own.
 compose=(docker compose -p "haflinger-saddle-test-$(printf %s "$PWD" | sha256sum | cut -c1-8)"
   -f tests/site/compose.yml)

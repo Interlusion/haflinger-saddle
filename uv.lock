@@ -252,7 +252,11 @@ pdf = [
 name = "haflinger-saddle"
 source = { editable = "." }
 dependencies = [
+    { name = "defusedxml" },
+    { name = "factur-x" },
     { name = "haflinger", extra = ["pdf"] },
+    { name = "iso4217" },
+    { name = "saxonche" },
 ]
 
 [package.dev-dependencies]
@@ -272,7 +276,13 @@ test = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "haflinger", extras = ["pdf"], specifier = ">=0.7.0,<0.8" }]
+requires-dist = [
+    { name = "defusedxml", specifier = "==0.7.1" },
+    { name = "factur-x", specifier = "==7.10" },
+    { name = "haflinger", extras = ["pdf"], specifier = "==0.7.0" },
+    { name = "iso4217", specifier = "==1.16.20260101" },
+    { name = "saxonche", specifier = "==13.1.1" },
+]
 
 [package.metadata.requires-dev]
 dev = [

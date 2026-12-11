@@ -21,6 +21,9 @@ WORKDIR /home/frappe/frappe-bench
 RUN git config --global --add safe.directory /home/frappe/frappe-bench/apps/haflinger_saddle
 # Frappe would download it on the first print otherwise (REQ-002-PRS-F004).
 RUN bench setup-chrome
+# The image's packages, before the app's: scripts/check-pins.sh compares what the app adds with
+# the exact versions in pyproject.toml.
+RUN env/bin/pip freeze > /home/frappe/image-packages.txt
 COPY --chown=frappe:frappe pyproject.toml README.md LICENSE apps/haflinger_saddle/
 COPY --chown=frappe:frappe haflinger_saddle/__init__.py apps/haflinger_saddle/haflinger_saddle/
 RUN env/bin/pip install --no-cache-dir --editable apps/haflinger_saddle

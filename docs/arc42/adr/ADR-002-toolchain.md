@@ -1,9 +1,9 @@
-# ADR-002: Toolchain: ERPNext 16, Haflinger within a minor version, the mapping tested without a bench
+# ADR-002: Toolchain: ERPNext 16, Haflinger pinned exactly, the mapping tested without a bench
 
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-12-04 |
+| **Date** | 2026-12-11 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context
@@ -15,6 +15,9 @@ What the versions allow (read from Frappe's and ERPNext's `pyproject.toml` on 20
 - Frappe 16 requires Python `>=3.14,<3.15`, ERPNext 16 `>=3.14`; Frappe 15 accepts `>=3.10,<3.15`, ERPNext 15 `>=3.10`. Haflinger requires 3.14 (HAFL-ADR-002).
 - An app names the Frappe versions it runs on in `[tool.bench.frappe-dependencies]`, which bench checks when it installs the app; ERPNext 16 names `frappe = ">=16.60.0,<17.0.0"`.
 - Haflinger is at 0.x, where a minor version may change the API (HAFL-ADR-013).
+- Frappe pins its own dependencies by exact version in its `pyproject.toml`, such as `pypdf==6.21.4` in Frappe 16.63 (read on 2026-12-11).
+- bench installs an app's dependencies with pip, from its `pyproject.toml`, at `bench get-app` and at `bench update`, which migrates the sites and restarts the workers after it; so do the images built from a list of apps, as frappe_docker's `apps.json`, and Frappe Cloud. None of them takes a constraints file.
+- On ERPNext 16.62's image, the app adds five packages to the bench: Haflinger, saxonche, factur-x, iso4217 and defusedxml; the others Haflinger needs, such as lxml and pypdf, are in the image already, at Frappe's pins (measured on 2026-12-11).
 
 What `bench new-app` writes on Frappe 16:
 
@@ -36,7 +39,7 @@ Tried on 2026-12-01 with ERPNext's official image `frappe/erpnext:v16.55.0`, Mar
 
 - **ERPNext 16 and Frappe 16**, named in `[tool.bench.frappe-dependencies]` with an upper bound below 17; the lower bounds are the versions the app is first tested on. ERPNext 17 comes as a change of these bounds, tested like any other.
 - **Python 3.14**, `requires-python = ">=3.14"` as bench writes it, and `.python-version`.
-- **Haflinger within one minor version** while it is at 0.x: `haflinger[pdf]` from the version the app is tested on, below the next minor version, raised by hand after reading Haflinger's changelog, as a change of its own. From Haflinger 1.0.0, within one major version. The bounds are in `pyproject.toml`, not in this ADR.
+- **Haflinger, and each package it needs that ERPNext's image lacks, pinned by exact version** in `pyproject.toml`, as Frappe pins its own: a bench, an image and Frappe Cloud install the versions the tests ran with, pytest's and the test site's alike, and `scripts/check-pins.sh` keeps the list to what the app adds to the test site's bench. The packages Haflinger needs that ERPNext's image has, such as pypdf, come in the bench's versions, which pytest's may differ from. Dependabot raises the pins after its cooldown, within Haflinger's patch versions while it is at 0.x; Haflinger's next minor version, which may change the API, is raised by hand after reading its changelog, as a change of its own. From Haflinger 1.0.0, Dependabot raises it within its major version too, and its ignore rule for Haflinger's minor versions goes. The pins are in `pyproject.toml`, not in this ADR.
 - **The mapping in plain Python**: the modules that turn ERPNext's documents into Haflinger's model and back take and return plain data, such as a document's `as_dict()`, and import nothing of Frappe or ERPNext. pytest tests them with uv, without a bench, in seconds, and basedpyright checks them strictly.
 - **A thin Frappe layer**: hooks, custom fields, buttons, background jobs and database access, tested with Frappe's runner in the test site below; the ZUGFeRD PDF there with Ghostscript, checked with veraPDF from its image, pinned by digest, on PDFs the test site makes ([ADR-001](ADR-001-a-frappe-app.md)).
 - **The test site from ERPNext's official image**, the same on a developer's machine and in CI: Docker Compose with `frappe/erpnext` pinned by digest, MariaDB and Valkey, and an image built on the official one that adds Ghostscript and the Chromium Frappe prints with, in the version Frappe pins. The app is mounted into the bench and installed with its pip. The site is created once, with ERPNext's setup wizard for `Example GmbH` in Germany and the test data the app's tests need, made by the app's own code; a developer's site is kept between runs, CI makes a new one for each run. Dependabot proposes each new image as a change of its own; the image pinned when the app's tests first run gives ERPNext's lower bound.
@@ -67,6 +70,12 @@ As `bench new-app` configures ruff, with about 20 rules off, among them unused i
 
 **Rejected because**: while Haflinger is at 0.x, a minor version may change the API, and an update in the bench would break the app without a change of its own.
 
+### Alternative 4a: Haflinger within one minor version, the tested versions in a constraints file
+
+The requirement a range below Haflinger's next minor version, as the app had it until 0.5.0, and the versions the tests ran with in a `constraints.txt` that a release carries and the operator installs.
+
+**Rejected because**: images built from a list of apps and Frappe Cloud can't apply a constraints file, and `bench update` migrates and restarts before the operator could; a site would run versions no test ran with.
+
 ### Alternative 5: A bench built in CI, as `bench new-app`'s workflow does
 
 CI installs Frappe and ERPNext from their repositories into a new bench, with MariaDB and Redis as services, on each run.
@@ -85,7 +94,7 @@ ERPNext's tests make `_Test Company` and the records around it.
 
 - The mapping, where most errors would be, is tested in seconds, without a bench.
 - The app installs like a Frappe app for bench and Frappe Cloud, and its code reads like Haflinger's.
-- An update of Haflinger reaches the app only when it is tested with it.
+- An update of Haflinger, or of a package it needs, reaches a site only when the app is tested with it, however the site installs the app, unless another app in the bench requires another version.
 
 ### Negative
 
@@ -93,19 +102,21 @@ ERPNext's tests make `_Test Company` and the records around it.
 - The official image is built to run ERPNext, not to test apps; a change in it can break the test site, which shows in Dependabot's change of the image.
 - The app makes and keeps its own test data in step with ERPNext's setup.
 - Files Frappe generates, and code taken from Frappe or ERPNext, are reformatted to spaces.
-- Haflinger's bound is raised by hand with each of its minor versions.
+- Haflinger's pin is raised by hand to each of its minor versions while it is at 0.x.
+- Another app in the same bench that needs another version of a pinned package gets its way where bench installs it after the app: pip installs over the pin with no more than a warning, and `bench pip check` shows the conflict.
+- A fixed version of a pinned package, as for a vulnerability in what reads received invoices, reaches a site only with a release of the app; such a fix gets a patch release at once ([releasing](../../guides/releasing.md)).
 
 ## Reconsideration Triggers
 
 1. ERPNext 17 is released, or Frappe changes the Python version it requires.
-2. Haflinger reaches 1.0.0.
+2. Haflinger reaches 1.0.0: Dependabot then raises its minor versions too.
 3. The mapping can't be kept free of Frappe without copying what Frappe computes, such as taxes or rounding.
 4. ERPNext's official image no longer runs Frappe's test runner, or is no longer published.
 
 ## Compliance
 
 - The mapping's modules SHALL NOT import Frappe or ERPNext.
-- The Haflinger requirement SHALL have an upper bound below its next minor version while it is at 0.x.
+- The app's dependencies in `pyproject.toml` SHALL pin, by exact version, each package the app adds to the test site's bench, and no other.
 - CI SHALL run the mapping's tests without a bench, and the Frappe layer's in a site of ERPNext's official image, pinned by digest.
 
 ## References

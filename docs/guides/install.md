@@ -14,6 +14,8 @@ bench get-app https://github.com/Interlusion/haflinger-saddle
 bench --site <site> install-app haflinger_saddle
 ```
 
+bench takes `main`, which may hold changes not yet released. An image built from a list of apps, as frappe_docker's `apps.json`, names a release by its tag instead, `vX.Y.Z`, as the [changelog](../../CHANGELOG.md) lists them. From the release after 0.5.0, Haflinger, and the packages it needs that ERPNext lacks, come in the exact versions the app's tests ran with (ADR-002). Another app that needs other versions of them may install over them; afterwards, and after each update, `bench pip check` lists any such conflict.
+
 The app needs nothing else to host ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.md)). Two things of the bench's own must run, as they do in a bench made by `bench init` or Frappe's images:
 
 - **A worker for the `long` queue.** It reads received files in the background (REQ-003-PRS-F005).
@@ -140,6 +142,8 @@ The app reads received files only through Haflinger, in a separate process, and 
 ```bash
 bench update --apps haflinger_saddle
 ```
+
+An image names the release's tag and is built again. The [changelog](../../CHANGELOG.md) says what each release brings, and under "Upgrading" any step it needs beyond the update.
 
 An update that brings a newer Haflinger may read more of an e-invoice, as Haflinger 0.7 reads the payment terms, delivery notes and logistics charges of a CII. An intake read before keeps what was read then: read again each intake that still waits, before making its draft, so that the draft has what the newer Haflinger reads.
 
