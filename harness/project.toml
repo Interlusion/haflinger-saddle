@@ -1,0 +1,50 @@
+project = "haflinger-saddle"
+lenses = ["docs", "code"]
+
+[sources]
+specs = "docs/specs"
+# pytest's tests of the mapping, the reading and the repository; the Frappe layer's, run in the
+# test site by Frappe's runner, lie inside the package
+tests = ["tests", "haflinger_saddle/tests"]
+code = "haflinger_saddle"
+backlog = "docs/backlog"
+
+[docs]
+# The documents that say what the app does or how it is worked on; not the backlog, the
+# analyses or the changelog, which keep what was true on their day
+scope = [
+    "README.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "AGENTS.md",
+    "docs/README.md",
+    "docs/guides/*.md",
+    "docs/specs/*.md",
+    "docs/arc42/*.md",
+    "docs/arc42/adr/*.md",
+    "haflinger_saddle/pdfa/README.md",
+]
+
+[code]
+# The hints: functions above this complexity, literals of at least this many characters
+# and numbers of at least this size that two modules share
+complexity = 8
+literal_length = 20
+number_size = 100
+# pytest's tests, which run without the test site; the Frappe layer's need it
+coverage_tests = ["tests"]
+# runner = ["uv", "run", "--no-sync"]   the default, which leaves .venv as it is
+
+[brief]
+product = "Haflinger Saddle"
+about = "Haflinger Saddle is a Frappe app for ERPNext 16 that makes a sales invoice's e-invoice at submit, as XRechnung XML or a ZUGFeRD PDF, and turns incoming e-invoices, received by upload or e-mail, into purchase invoice drafts a person reviews; the Haflinger library holds the EN 16931 model, the formats and the official rules, and the app maps ERPNext's documents to and from that model"
+entry = "the doc_events, scheduler_events, permission hooks and install hooks in haflinger_saddle/hooks.py (after_install, after_migrate, before_uninstall; doctype_js, doctype_list_js, persistent_cache_keys), run by Frappe for any user who opens, saves, submits, cancels, deletes or renames a Sales Invoice or Purchase Invoice, inserts, uploads, moves, deletes or renames a File, or whose e-mail account receives a Communication; the E-Invoice Intake controller's events in e_invoice_intake.py (onload, validate, on_trash, before_rename, before_discard), for any user who opens, saves, deletes or renames an intake; the scheduler's intake.find_stopped, every tick, as no user; the patches in patches.txt, run at bench migrate; the methods marked @frappe.whitelist in hand_out.py, submit.py, invoice_fields.py, intake.py and the Haflinger Saddle Settings controller, which any logged-in user may call through /api/method and which check permissions themselves, reached from the forms' scripts in haflinger_saddle/public/js/ and the doctypes' .js files, from the settings' Button fields (fetch_code_lists, import_code_list_file in haflinger_saddle_settings.json) and from download links built in Python (intake.py's _DOWNLOAD) and JavaScript (sales_invoice.js); the background jobs intake.py queues in the long queue: receive, which takes an e-mail's attachments, and read, which reads each received file in a child process (reading.py starts reading_child.py); the DocTypes' definitions in haflinger_saddle/haflinger_saddle/doctype/*/*.json. The JavaScript and JSON are not Python: follow calls into them. Haflinger is called from haflinger_saddle/mapping/, submit.py, reading.py, reading_child.py and zugferd.py; code_lists.py fetches the code lists over HTTP from ec.europa.eu; the mapping in haflinger_saddle/mapping/ is reached only through the rest"
+readers = "the bookkeeper who submits sales invoices and reviews purchase invoice drafts in ERPNext; the customer or public authority who receives the e-invoice; the administrator who installs and sets up the app by docs/guides/install.md; the maintainer, often an agent, who works from the specs and docs/guides/development.md"
+behaviour = "besides pytest's tests in tests/, which show the mapping (haflinger_saddle/mapping/), the reading (reading.py, reading_child.py), the import boundary and the documents' indexes without a bench, the Frappe layer's tests in haflinger_saddle/tests/ (IntegrationTestCase classes) show the rest of the code with ERPNext, run by Frappe's runner only in the test site (scripts/test.sh site); coverage comes from tests/ alone, so an untested hint outside mapping/ and reading.py means only that those tests don't reach it, and reading_child.py runs mostly in a child process that coverage doesn't measure, so its untested hints mean nothing; haflinger_saddle/tests/install_check.py shows the install and uninstall (scripts/check-install.sh), and scripts/check-pdfa.sh that the ZUGFeRD PDF is PDF/A-3b"
+try_on = "against the mapping and the reading, which need no bench: throwaway pytest tests in your folder of the scratchpad, using the helpers of tests/ and haflinger_saddle/tests/received_files.py, run from the repository's root, /home/ubuntu/dev/haflinger-saddle, with uv run --no-sync pytest -p no:cacheprovider --timeout=300 <the test's path> (the repository's pytest settings don't apply to a file outside it, its timeout included); for what only Frappe or ERPNext show, read their code in the test site's bench container, read only, with docker compose -p haflinger-saddle-test-4c5712a0 -f /home/ubuntu/dev/haflinger-saddle/tests/site/compose.yml exec -T bench and a command that only reads (cat, grep, ls) under /home/frappe/frappe-bench/apps/frappe and apps/erpnext. The test site, test.localhost, is one the operator works with: run no script in scripts/ (scripts/test.sh without arguments runs the site's tests too, scripts/test-site.sh down deletes the site), no tests in the site, and no bench console, bench execute, migrate or any other command that writes to its database, files, queues or cache"
+local = "the test site's bench container, through docker compose -p haflinger-saddle-test-4c5712a0 -f /home/ubuntu/dev/haflinger-saddle/tests/site/compose.yml exec -T bench, only to read Frappe's and ERPNext's code; nothing else on the network"
+contract = "docs/specs/, docs/arc42/adr/, AGENTS.md, CLAUDE.md, harness/"
+test_homes = "pytest functions under tests/, one module per area: test_mapping.py for mapping/sales_invoice.py, test_purchase_invoice.py for mapping/purchase_invoice.py, test_refusals.py for the refusals of both mappings and the code lists' texts, test_addresses.py, test_decimals.py, test_identifiers.py for their mapping/ modules, test_reading.py for reading.py and reading_child.py, test_mapping_without_frappe.py for the import boundary, test_docs.py and test_no_company_data.py for the repository; the Frappe layer's IntegrationTestCase classes under haflinger_saddle/tests/, run by Frappe's runner in the test site, by area: test_intake.py for intake.py with intake_permissions.py, recognition.py and read_labels.py, test_submit.py, test_kept.py, test_gather.py, test_codes.py, test_invoice_fields.py, test_hand_out.py, test_zugferd.py for their modules, test_code_lists.py for code_lists.py and the settings controller, test_translations.py for the German texts, test_site.py for the test site itself; install.py's steps in install_check.py, which only scripts/check-install.sh runs"
+docs_checked = "tests/test_docs.py checks that the ADR index lists every ADR with its title, status and date, that the specs index lists every spec with its status, that every requirement ID cited in any tracked file is defined in a spec, and that every test a Definition of Done names exists by name (not that it tests what the requirement says); tests/test_no_company_data.py checks that no tracked file holds a host, e-mail address, IBAN or German VAT ID outside its lists of public hosts and placeholders; scripts/check-links.sh checks with lychee in offline mode (lychee.toml) local links and their #anchors only, external links unchecked, that the README's links are absolute (then remapped to the local files and checked), and no wiki-links; ruff's banned-api rule (pyproject.toml) and tests/test_mapping_without_frappe.py check that the mapping, reading.py and reading_child.py import nothing of Frappe or ERPNext (ADR-002, ADR-004); haflinger_saddle/tests/test_translations.py checks that every text has German and no text of Frappe or ERPNext is changed; scripts/check-pins.sh checks that the packages the app adds match pyproject.toml's pins. Don't report what those checks would catch."
+docs_fixable = "README.md, CONTRIBUTING.md, docs/README.md, the guides in docs/guides/, the architecture in docs/arc42/README.md, haflinger_saddle/pdfa/README.md, and the docstrings and comments in the code"
+location = "a path from the repository root, with :<function or class> where there is one, such as haflinger_saddle/intake.py:make_draft or haflinger_saddle/mapping/sales_invoice.py:<function>; haflinger_saddle/hooks.py:<variable and key>; haflinger_saddle/public/js/<file>.js:<handler>"
