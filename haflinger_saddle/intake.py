@@ -1078,21 +1078,29 @@ def _seller(doc: Document) -> dict[str, Any]:
     return (json.loads(doc.read_values) if doc.read_values else {}).get("seller") or {}
 
 
-def tax_id_offer(doc: Document) -> str | None:
-    """The tax ID to record for the intake's supplier where it has none: the e-invoice's VAT
-    identifier (BT-31), else its tax number (BT-32), while the intake waits or has its draft;
-    once it has its draft, only while the draft, or the last amendment of it, isn't cancelled
-    and names that supplier, as the operator may have moved it to another (REQ-003-PRS-F011)."""
+def offers_for_supplier(doc: Document) -> bool:
+    """Whether the intake offers to add what its e-invoice states to its supplier, the tax ID
+    or an account: while it waits or has its draft, not while it waits with its draft deleted,
+    as to reject the invoice before closing the intake; once it has its draft, only while the
+    draft, or the last amendment of it, isn't cancelled and names that supplier, as the operator
+    may have moved it to another (REQ-003-PRS-F011, REQ-003-PRS-F019)."""
     if doc.status not in ("Waiting", DRAFT_MADE) or not doc.supplier:
-        return None
-    # Its draft deleted, as to reject the invoice before closing the intake.
+        return False
     if doc.status == "Waiting" and _written(doc.draft_reason, DRAFT_DELETED):
-        return None
+        return False
     if doc.purchase_invoice:
         invoice, docstatus = last_invoice(doc.purchase_invoice)
         supplier = frappe.db.get_value(PURCHASE_INVOICE, invoice, "supplier")
-        if docstatus not in (0, 1) or supplier != doc.supplier:
-            return None
+        return docstatus in (0, 1) and supplier == doc.supplier
+    return True
+
+
+def tax_id_offer(doc: Document) -> str | None:
+    """The tax ID to record for the intake's supplier where it has none and no other supplier
+    holds it: the e-invoice's VAT identifier (BT-31), else its tax number (BT-32), while the
+    intake offers it (REQ-003-PRS-F011)."""
+    if not offers_for_supplier(doc):
+        return None
     if frappe.db.get_value("Supplier", doc.supplier, "tax_id"):
         return None
     value = _tax_id(_seller(doc))
@@ -2387,7 +2395,10 @@ def draft_onload(invoice: Document, method: str | None = None) -> None:
         note = _("Once the blocking findings are checked, tick {0} on the {1} tab.")
         tick = [note.format(_("Findings checked"), _("E-Invoice"))]
     invoice.set_onload("haflinger_notes", _findings_note(name) + tick + made + notes.warnings)
-    accounts = offered(notes.unknown_accounts)
+    # Not to add from a cancelled one, nor while its intake is closed, as for a rejected
+    # invoice, also from an amendment made since (REQ-003-PRS-F019).
+    rejected = invoice.docstatus == 2 or frappe.db.get_value(DOCTYPE, name, "status") == "Closed"
+    accounts = offered(notes.unknown_accounts) if not rejected else []
     invoice.set_onload("haflinger_unknown_accounts", accounts)
     invoice.set_onload(
         "haflinger_banks", {account: notes.banks.get(account) for account in accounts}
