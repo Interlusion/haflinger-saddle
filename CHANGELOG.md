@@ -12,6 +12,10 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 - Haflinger, and the packages it needs that ERPNext lacks (saxonche, factur-x, iso4217, defusedxml), are required in the exact versions the app's tests ran with, so that every bench and image installs what was tested (ADR-002).
 
+### Fixed
+
+- "Create draft" no longer makes an invoice of a type code the draft doesn't take at once, such as a corrected invoice (`384`), before the intake has named it: where the intake waited for its supplier or more, or its draft was deleted, the first click names the type code and the invoices it corrects, and the next makes the invoice; the intake then says to check them (REQ-003-PRS-F015).
+
 ## 0.5.0 (2026-12-11)
 
 ### Added

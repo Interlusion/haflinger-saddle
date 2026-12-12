@@ -40,6 +40,18 @@ from haflinger_saddle.texts import N_
 # negative.
 _INVOICE = "380"
 _CORRECTED = "384"
+# The refusals of a type code the draft takes only as the operator makes it all the same, as
+# `to_draft` makes them, which the Frappe layer tells apart (REQ-003-PRS-F015).
+TYPE_CODE_REFUSALS = (
+    N_(
+        "The type code {0} is no invoice the app makes a draft of at once; Create draft makes an "
+        "invoice of it"
+    ),
+    N_(
+        "The type code {0} is no invoice the app makes a draft of at once; Create draft makes an "
+        "invoice of it. It corrects {1} (BT-25): check that it isn't booked"
+    ),
+)
 # BT-81: a direct debit, and a card, which the supplier collects, and cash (REQ-003-PRS-F024):
 # none asks for a credit transfer.
 _COLLECTED = ("49", "59", "48", "54", "55")

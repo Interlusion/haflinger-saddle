@@ -649,6 +649,9 @@ class TestIntakeLifecycle(IntakeTestCase):
                 ),
                 "der Entwurf konnte nicht erstellt werden; ein Administrator findet den Grund im "
                 "Fehlerprotokoll": "Error Log",
+                "das kann der Entwurf nicht übernehmen: Der Typcode 389 ist keine Rechnung, von "
+                "der die App sofort einen Entwurf erstellt; Entwurf erstellen macht eine Rechnung "
+                "daraus (BT-3, Ist Rückgabe)": "type code",
             },
             "de": {
                 "a unit to pick for H87: Nos, Unit": "Maßeinheit für jeden Code",
@@ -660,6 +663,8 @@ class TestIntakeLifecycle(IntakeTestCase):
                 "the draft couldn't be made; an administrator finds why in the Error Log": (
                     "Fehlerprotokoll"
                 ),
+                "the draft can't take: The type code 389 is no invoice the app makes a draft of at "
+                "once; Create draft makes an invoice of it (BT-3, Is Return)": "Typcode",
             },
         }
         for lang, reasons in cases.items():
@@ -2780,6 +2785,34 @@ class TestDraft(DraftTestCase):
             self.assertIn(named, doc.reason)
         draft = self.draft(self.create_draft(doc))
         self.assertIn("R-1", draft.remarks)
+
+    def test_create_draft_names_the_type_code_first(self):
+        doc = self.intake_of(
+            number=self.unique("R"),
+            seller=self.unique("Anders"),
+            seller_vat=None,
+            iban=OTHER_IBAN,
+            type_code="384",
+            corrects="R-1",
+        )
+        doc.supplier = self.seller()
+        doc.save()
+        self.assertEqual(doc.reason, NO_DRAFT_YET)
+        # Named at the first Create draft, also once a draft made after it is deleted.
+        for _turn in range(2):
+            doc = self.create_draft(doc)
+            self.assertEqual(doc.status, "Waiting")
+            for named in ("384", "R-1"):
+                self.assertIn(named, doc.reason)
+            self.assertIn("type code", self.next_step(doc))
+            draft = self.draft(self.create_draft(doc))
+            self.assertFalse(draft.is_return)
+            frappe.delete_doc(PURCHASE_INVOICE, draft.name)
+            doc.reload()
+        # Before the step for the files that differ, which Create draft went to already.
+        doc = self.create_draft(doc)
+        doc.db_set("differ", 1)
+        self.assertIn("type code", self.next_step(doc))
 
     def test_a_line_without_an_item_is_noted(self):
         doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"))

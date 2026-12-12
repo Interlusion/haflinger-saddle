@@ -241,6 +241,10 @@ msgid "Charges"
 msgstr "Zuschläge"
 
 #: haflinger_saddle/intake.py
+msgid "Check the type code and, where the e-invoice names an invoice it corrects, whether that one is booked already; then click Create draft, which makes an invoice of it, or close the intake with the reason."
+msgstr "Prüfen Sie den Typcode und, wo die E-Rechnung eine Rechnung nennt, die sie korrigiert, ob diese schon gebucht ist; dann klicken Sie auf Entwurf erstellen, das eine Rechnung daraus macht, oder schließen Sie den Eingang mit dem Grund."
+
+#: haflinger_saddle/intake.py
 #, python-brace-format
 msgid "Check {0}: where this is another invoice with the same number, click Create draft; where it is the same invoice, close this intake."
 msgstr "Prüfen Sie {0}: Ist dies eine andere Rechnung mit derselben Nummer, klicken Sie auf Entwurf erstellen; ist es dieselbe Rechnung, schließen Sie diesen Eingang."
