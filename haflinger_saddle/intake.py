@@ -497,6 +497,10 @@ def next_step(doc: Document, *, may_change: bool, may_create_supplier: bool) -> 
             "Choose the supplier, save, then click Create draft; where it is a new one, ask "
             "someone who may create suppliers."
         )
+    # The type code named at the operator's Create draft, which the differing files or the known
+    # number went to already (REQ-003-PRS-F015).
+    if _type_code_named(doc.draft_reason):
+        return _draft_step(doc)
     if doc.differ:
         return _(
             "Compare the PDF and the XML file: where the XML file is the invoice, click Create "
@@ -543,11 +547,31 @@ def _draft_step(doc: Document) -> str:
             "Click Create draft to try again; where it fails again, tell the administrator, who "
             "finds why in the Error Log."
         )
+    if _type_code_named(reason):
+        return _(
+            "Check the type code and, where the e-invoice names an invoice it corrects, whether "
+            "that one is booked already; then click Create draft, which makes an invoice of it, or "
+            "close the intake with the reason."
+        )
     return _(
         "Resolve what the reason names, then click Create draft. Where the draft can't take the "
         "e-invoice, as a credit note with a negative net total, enter the purchase invoice by "
         "hand from it, then close the intake."
     )
+
+
+def _type_code_named(reason: str | None) -> bool:
+    """Whether the draft's reason is its e-invoice's type code, which the operator's Create draft
+    makes an invoice of (REQ-003-PRS-F015), in whichever of the app's languages it was written."""
+    if not reason:
+        return False
+    for lang in _languages():
+        start = _("the draft can't take: {0}", lang=lang).split("{0}")[0]
+        for refusal in purchase_invoice.TYPE_CODE_REFUSALS:
+            prefix = start + _(refusal, lang=lang).split("{0}")[0]
+            if reason.startswith((prefix, _text(prefix))):
+                return True
+    return False
 
 
 def _languages() -> list[str]:
@@ -1580,8 +1604,9 @@ def _wait_after_error(intake: str, reason: str) -> None:
 @frappe.whitelist(methods=["POST"])
 def create_draft(intake: str) -> None:
     """The draft made by the operator, of an intake waiting with its company and supplier, also
-    for a known invoice number, PDF and XML that differ, or another type code, which then gives
-    an invoice (REQ-003-PRS-F014, REQ-003-PRS-F015)."""
+    for a known invoice number, PDF and XML that differ, or another type code, which gives an
+    invoice once the intake's reason names it; before, the intake waits naming it
+    (REQ-003-PRS-F014, REQ-003-PRS-F015)."""
     doc = frappe.get_doc(DOCTYPE, intake)
     doc.check_permission("write")
     _refuse_while_read(doc)
@@ -1602,13 +1627,19 @@ def make_draft(
     `kept_files`: Draft made; or Waiting, with what the draft can't take, a unit to pick, or
     ERPNext's message (REQ-003-PRS-F015, REQ-003-PRS-F016). The notes on the draft replace
     those of a draft made before, and go on the draft with the intake's warnings."""
+    # The operator makes an invoice of a type code the draft doesn't take once the intake's
+    # reason names it, not before: an intake that waited for more, or whose draft was deleted,
+    # names it at the first Create draft. Where a later wait, as a unit to pick, replaced that
+    # reason, or a release reworded it, the next Create draft names it again: one click more,
+    # for a rare invoice, rather than a field that keeps the operator's word.
+    any_type = by_operator and _type_code_named(doc.draft_reason)
     doc.draft_reason = doc.draft_warnings = None
     try:
         invoice = purchase_invoice.invoice_of_read(json.loads(doc.read_values))
         if invoice.currency_code:
             codes.currency_for(invoice.currency_code, term="BT-5", field="Currency")
         draft = purchase_invoice.to_draft(
-            invoice, _precisions(invoice.currency_code), any_type=by_operator
+            invoice, _precisions(invoice.currency_code), any_type=any_type
         )
     except MappingError as error:
         _wait_for_draft(doc, _("the draft can't take: {0}").format(_described(error)))
