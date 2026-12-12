@@ -27,4 +27,4 @@ Haflinger Saddle is maintained for our own use. Contributions are welcome ([cont
 
 ## Licence
 
-GPL-3.0, as it builds on ERPNext ([LICENSE](https://github.com/Interlusion/haflinger-saddle/blob/main/LICENSE)). Haflinger itself is Apache-2.0.
+GPL-3.0, as it builds on ERPNext ([LICENSE](https://github.com/Interlusion/haflinger-saddle/blob/main/LICENSE)). Haflinger's own code is Apache-2.0; it ships third-party validation files and XML Schemas under their own licences.
