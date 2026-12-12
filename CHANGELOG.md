@@ -4,6 +4,8 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ## Unreleased
 
+## 0.6.0 (2026-12-12)
+
 ### Added
 
 - A received e-invoice without lines, as Factur-X MINIMUM and BASIC WL send them, gives a draft of its totals: a line per VAT category and rate, or one at the net total, with a note to check it against the PDF; the German VAT check's finding that it is no e-invoice stays, for "Findings checked" (REQ-003-PRS-F015).
