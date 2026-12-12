@@ -18,6 +18,7 @@ from frappe.model.document import Document
 from frappe.utils import get_fullname
 
 from haflinger_saddle import codes, invoice_fields
+from haflinger_saddle.mapping.decimals import DEFAULT_ROUNDING
 from haflinger_saddle.mapping.sales_invoice import (
     NUMBER_FIELDS,
     AddressRecord,
@@ -136,10 +137,6 @@ def _bank_account(invoice: Document) -> BankAccountRecord | None:
     return BankAccountRecord(account=account.as_dict(), swift_number=swift_number)
 
 
-# Frappe's rounding method where System Settings name none.
-_DEFAULT_ROUNDING = "Banker's Rounding (legacy)"
-
-
 def sales_invoice_records(
     invoice: Document, *, profile: str, default_mode_of_payment: str | None
 ) -> Records:
@@ -158,7 +155,7 @@ def sales_invoice_records(
     )
     return Records(
         # As ERPNext rounds a tax row (REQ-002-PRS-F010).
-        rounding=frappe.get_system_settings("rounding_method") or _DEFAULT_ROUNDING,
+        rounding=frappe.get_system_settings("rounding_method") or DEFAULT_ROUNDING,
         round_row_wise=bool(frappe.get_single_value("Accounts Settings", "round_row_wise_tax")),
         delivery_period=invoice_fields.delivery_period(invoice),
         invoice=values,

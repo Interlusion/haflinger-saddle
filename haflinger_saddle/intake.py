@@ -86,7 +86,7 @@ from haflinger_saddle import (
 from haflinger_saddle.database import ends_the_transaction, of_the_database
 from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.addresses import read_address_fields
-from haflinger_saddle.mapping.decimals import from_stored
+from haflinger_saddle.mapping.decimals import DEFAULT_ROUNDING, from_stored
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.identifiers import compact, same
 from haflinger_saddle.texts import N_
@@ -1725,7 +1725,8 @@ def make_draft(
         return
     invoice_doc, notes = made
     notes += _taxes_erpnext_changed(invoice_doc, taxes, doc.read_values or "{}")
-    notes = taxes.notes + notes + _without_items(invoice_doc) + _unconverted(invoice_doc)
+    notes = taxes.notes + notes + _amounts_otherwise(invoice_doc, draft)
+    notes += _without_items(invoice_doc) + _unconverted(invoice_doc)
     notes += left_out_notes(draft.left_out)
     if draft.schedule_warning:
         notes.append(draft.schedule_warning.said(_))
@@ -1740,6 +1741,27 @@ def make_draft(
         invoice_doc.add_comment("Comment", "<br>".join(shown).replace("\n", "<br>"))
     doc.purchase_invoice = invoice_doc.name
     doc.status, doc.reason = DRAFT_MADE, _text(invoice_doc.name)
+
+
+def _amounts_otherwise(invoice: Document, draft: purchase_invoice.Draft) -> list[str]:
+    """A note per line whose amount ERPNext computed otherwise than the e-invoice's net amount
+    (BT-131) the line's rate should give, as ERPNext's floating point arithmetic can round a half
+    cent the other way, for the reviewer to check the rate (REQ-003-PRS-F015)."""
+    notes = []
+    for row, line in zip(invoice.items, draft.lines, strict=True):
+        if line.net_amount is None:
+            continue
+        df = row.meta.get_field("amount")
+        amount = from_stored(
+            row.amount or 0, get_field_precision(df, doc=row), term="BT-131", field=df.label
+        )
+        if amount != line.net_amount:
+            note = _(
+                "line {0}: ERPNext computes its amount as {1}, the e-invoice states {2} (BT-131); "
+                "check the rate"
+            )
+            notes.append(note.format(row.idx, amount, line.net_amount))
+    return notes
 
 
 def _without_items(invoice: Document) -> list[str]:
@@ -1928,13 +1950,17 @@ def _rounded(reports: tuple[MappingError, ...]) -> list[str]:
 
 
 def _precisions(currency: str | None) -> purchase_invoice.Precisions:
-    """The precisions of the draft's number fields, its amounts' in the invoice's currency."""
+    """The precisions of the draft's number fields, its amounts' in the invoice's currency, and
+    the site's rounding method."""
     item = frappe.get_meta("Purchase Invoice Item")
     header = frappe.get_meta(PURCHASE_INVOICE)
     return purchase_invoice.Precisions(
         rate=get_field_precision(item.get_field("rate"), currency=currency),
         quantity=get_field_precision(item.get_field("qty")),
         amount=get_field_precision(header.get_field("discount_amount"), currency=currency),
+        line_amount=get_field_precision(item.get_field("amount"), currency=currency),
+        # As ERPNext rounds the line's amount it computes (REQ-003-PRS-F015).
+        rounding=frappe.get_system_settings("rounding_method") or DEFAULT_ROUNDING,
     )
 
 

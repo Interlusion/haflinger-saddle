@@ -2310,6 +2310,11 @@ msgstr "Zeile {0} hat keinen Artikel: ERPNext bucht sie auf {1}; setzen Sie eine
 
 #: haflinger_saddle/intake.py
 #, python-brace-format
+msgid "line {0}: ERPNext computes its amount as {1}, the e-invoice states {2} (BT-131); check the rate"
+msgstr "Zeile {0}: ERPNext berechnet ihren Betrag mit {1}, die E-Rechnung nennt {2} (BT-131); prüfen Sie den Einzelpreis"
+
+#: haflinger_saddle/intake.py
+#, python-brace-format
 msgid "line {0}: ERPNext set the item tax template or rates of its item ({1}) where the VAT category of the e-invoice gives {2}: check its VAT"
 msgstr "Zeile {0}: ERPNext hat die Artikelsteuervorlage oder die Sätze ihres Artikels ({1}) gesetzt, wo die Umsatzsteuerkategorie der E-Rechnung {2} ergibt: Prüfen Sie ihre Umsatzsteuer"
 
