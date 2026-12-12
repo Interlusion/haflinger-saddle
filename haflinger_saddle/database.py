@@ -13,14 +13,23 @@ def of_the_database(error: BaseException) -> bool:
     return isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError, *driver))
 
 
+# The driver's codes for a connection lost: the server gone away, or lost during a query.
+_CONNECTION_LOST = {2006, 2013}
+
+
 def ends_the_transaction(error: BaseException) -> bool:
     """Whether the database ended the transaction or the connection: a deadlock, a wait for a
     lock, or a connection lost; not an error of a query alone, as a column that doesn't exist,
-    after which the transaction goes on."""
+    after which the transaction goes on. Only the database's errors: Frappe's checks of a code
+    look at an error's first value alone, which another error may hold too."""
+    if isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError)):
+        return True
+    if not of_the_database(error):
+        return False
     db = frappe.db
     return (
-        isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError))
-        or db.is_deadlocked(error)
+        db.is_deadlocked(error)
         or db.is_timedout(error)
         or db.is_interface_error(error)
+        or (bool(error.args) and error.args[0] in _CONNECTION_LOST)
     )
