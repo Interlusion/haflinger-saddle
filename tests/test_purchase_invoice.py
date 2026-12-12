@@ -29,6 +29,7 @@ from haflinger import (
 
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.purchase_invoice import (
+    TYPE_CODE_REFUSALS,
     DatedSkonto,
     Draft,
     Precisions,
@@ -216,6 +217,14 @@ def test_another_type_code_waits_naming_it_unless_the_operator_makes_the_draft(c
     assert refused.value.term == "BT-3"
     assert code in refused.value.reason
     assert not to_draft(other, PRECISIONS, any_type=True).is_return
+
+
+def test_the_type_code_refusals_are_those_the_frappe_layer_tells_apart() -> None:
+    corrected = invoice(type_code="384", preceding_invoices=(PrecedingInvoice(number="R-1"),))
+    for refused in (invoice(type_code="389"), corrected):
+        with pytest.raises(MappingError) as error:
+            to_draft(refused, PRECISIONS)
+        assert error.value.message.text in TYPE_CODE_REFUSALS
 
 
 def test_a_charge_gives_a_line_named_after_its_reason() -> None:
