@@ -122,6 +122,15 @@ def with_app_fields(records: Records) -> Records:
     return {**records, "invoice": invoice}
 
 
+def set_for_the_test(case: IntegrationTestCase, doctype: str, field: str, value: Any) -> None:
+    """Set a setting for the test: it is cached, which outlasts the rollback that ends it."""
+    before = frappe.db.get_single_value(doctype, field)
+    case.addCleanup(frappe.clear_cache)
+    case.addCleanup(frappe.db.set_single_value, doctype, field, before)
+    frappe.db.set_single_value(doctype, field, value)
+    frappe.clear_cache()
+
+
 class GatherTestCase(IntegrationTestCase):
     """The codes, addresses, bank account and items of a complete sales invoice of the company,
     for a customer in Austria."""
@@ -438,14 +447,6 @@ class TestGather(GatherTestCase):
             categories = [codes["vat_category"] for codes in records["line_codes"]]
             self.assertEqual(categories, ["S", "S"])
 
-    def set_for_the_test(self, doctype, field, value):
-        """Set a setting for the test: it is cached, which outlasts the rollback that ends it."""
-        before = frappe.db.get_single_value(doctype, field)
-        self.addCleanup(frappe.clear_cache)
-        self.addCleanup(frappe.db.set_single_value, doctype, field, before)
-        frappe.db.set_single_value(doctype, field, value)
-        frappe.clear_cache()
-
     def assert_vat_per_rate_as_tax_rows(self, invoice):
         """BT-117 as ERPNext's tax rows, one per rate in its German setup; their amounts."""
         rows = sorted(row.tax_amount for row in invoice.taxes if row.tax_amount)
@@ -462,13 +463,13 @@ class TestGather(GatherTestCase):
         methods = ("Banker's Rounding", "Commercial Rounding", "Banker's Rounding (legacy)")
         for method in methods:
             with self.subTest(method=method):
-                self.set_for_the_test("System Settings", "rounding_method", method)
+                set_for_the_test(self, "System Settings", "rounding_method", method)
                 rows = self.assert_vat_per_rate_as_tax_rows(self.sales_invoice(items=items))
                 self.assertIn(1.22 if method == "Banker's Rounding" else 1.23, rows)
 
     def test_vat_per_rate_as_erpnext_rounds_its_tax_rows_line_by_line(self):
         # Two lines of 17.50 at 7 %: 1.23 each, rounded line by line; 2.45 together.
-        self.set_for_the_test("System Settings", "rounding_method", "Commercial Rounding")
+        set_for_the_test(self, "System Settings", "rounding_method", "Commercial Rounding")
         items = [
             {"item_code": self.services, "qty": 2, "rate": 50, "item_tax_template": VAT_19},
             {"item_code": self.services, "qty": 1, "rate": 17.5, "item_tax_template": VAT_7},
@@ -476,7 +477,7 @@ class TestGather(GatherTestCase):
         ]
         for row_wise in (1, 0):
             with self.subTest(row_wise=row_wise):
-                self.set_for_the_test("Accounts Settings", "round_row_wise_tax", row_wise)
+                set_for_the_test(self, "Accounts Settings", "round_row_wise_tax", row_wise)
                 rows = self.assert_vat_per_rate_as_tax_rows(self.sales_invoice(items=items))
                 self.assertIn(2.46 if row_wise else 2.45, rows)
 
