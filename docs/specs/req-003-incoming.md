@@ -288,11 +288,11 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 
 #### REQ-003-PRS-F016: What ERPNext refuses
 
-**Description**: Where ERPNext refuses to save a draft the app makes, the intake SHALL wait with ERPNext's message, and no draft SHALL remain.
+**Description**: Where ERPNext refuses to save a draft the app makes, the intake SHALL wait with ERPNext's message, and no draft SHALL remain. Where it refuses the draft for the permissions of the user it is made for, as a draft the reading makes for the user who queued it, the uploader or the operator who clicked Read again, the message SHALL name that user, so that one who may make it creates the draft.
 
 **Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext checks more than this spec lists, such as a missing expense account and its own check of invoice numbers. It does save a draft with a negative line among positive ones; the totals check and the reviewer see that line (read in ERPNext 16 on 2026-12-06). Where the cause is in ERPNext, the operator fixes it and creates the draft again; where it is in the e-invoice, the operator enters the invoice by hand and closes the intake.
 
-**Definition of Done**: each of these gives Waiting with ERPNext's message and no draft: a line without an item for a company without a Default Cost of Goods Sold Account; and, with ERPNext's check of supplier invoice numbers switched on, a known invoice number the operator makes the draft of (`test_erpnext_refuses`, in a bench).
+**Definition of Done**: each of these gives Waiting with ERPNext's message and no draft: a line without an item for a company without a Default Cost of Goods Sold Account; and, with ERPNext's check of supplier invoice numbers switched on, a known invoice number the operator makes the draft of; and a draft a user may not make for its supplier names ERPNext's reason, the supplier, and the user, not only that permission is refused (`test_erpnext_refuses`, `test_a_draft_refused_for_permissions_says_why_and_whose`, in a bench).
 
 #### REQ-003-PRS-F017: The items recognized
 
