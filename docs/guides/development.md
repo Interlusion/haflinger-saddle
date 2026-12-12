@@ -33,11 +33,13 @@ scripts/
   check-pdfa.sh             veraPDF over the ZUGFeRD PDFs the test site makes
   check-links.sh            the Markdown link check
   check-workflows.sh        actionlint and zizmor
+  check-js.sh               prettier and eslint over the forms' scripts; `format` formats them
   check-secrets.sh          gitleaks over the commits
   check-semgrep.sh          Frappe's semgrep rules
   check-pins.sh             the packages the app adds to the test site, as pyproject.toml pins them
 tool-images/                the images of the checks' tools, each a Dockerfile pinned by digest,
-                            which Dependabot raises: actionlint, gitleaks, lychee, semgrep,
+                            which Dependabot raises: actionlint, gitleaks, javascript (Node,
+                            with prettier and eslint in its package-lock.json), lychee, semgrep,
                             verapdf; outside .github/, where GitHub refused Dependabot's pull
                             request for them on 2026-12-11
 docs/                       specs, architecture, ADRs, guides, backlog
@@ -76,6 +78,7 @@ scripts/check-install.sh    # install and uninstall (REQ-001-PRS-NF003)
 scripts/check-pdfa.sh       # veraPDF over the ZUGFeRD PDFs (REQ-002-PRS-F004)
 scripts/check-links.sh
 scripts/check-workflows.sh
+scripts/check-js.sh         # prettier and eslint; `scripts/check-js.sh format` formats
 scripts/check-secrets.sh
 scripts/check-semgrep.sh    # Frappe's semgrep rules
 scripts/check-pins.sh       # the packages the app adds, as pyproject.toml pins them

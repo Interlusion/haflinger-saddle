@@ -46,6 +46,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Workflows
         run: scripts/check-workflows.sh
+      # The forms' scripts: prettier and eslint (ADR-002).
+      - name: JavaScript
+        run: scripts/check-js.sh
 
   # The Frappe layer's tests in the test site from ERPNext's official image (ADR-002): a new
   # site on each run; veraPDF over the ZUGFeRD PDFs it makes (REQ-002-PRS-F004); then the install
