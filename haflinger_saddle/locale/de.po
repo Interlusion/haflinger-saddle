@@ -260,6 +260,10 @@ msgid "Choose the account's bank in the form that opens; where it isn't listed, 
 msgstr "Wählen Sie die Bank des Kontos im Formular, das sich öffnet; ist sie nicht aufgeführt, legt ein System-Manager sie unter Bank an."
 
 #: haflinger_saddle/intake.py
+msgid "Choose the company, save, then click Create draft. So that the next e-invoice is recognized, ask someone who may change companies, as an Accounts Manager, to enter the company's VAT ID as its Tax ID."
+msgstr "Wählen Sie das Unternehmen, speichern Sie, dann klicken Sie auf Entwurf erstellen. Damit die nächste E-Rechnung erkannt wird, bitten Sie jemanden, der Unternehmen ändern darf, etwa mit der Rolle „Leitung Buchhaltung“, die USt-IdNr. des Unternehmens in dessen Feld „Steuernummer“ einzutragen."
+
+#: haflinger_saddle/intake.py
 msgid "Choose the company, save, then click Create draft. So that the next e-invoice is recognized, enter the company's VAT ID as its Tax ID."
 msgstr "Wählen Sie das Unternehmen, speichern Sie, dann klicken Sie auf Entwurf erstellen. Damit die nächste E-Rechnung erkannt wird, tragen Sie die USt-IdNr. des Unternehmens in dessen Feld „Steuernummer“ ein."
 
@@ -268,8 +272,8 @@ msgid "Choose the supplier, or click Create supplier where it is a new one; save
 msgstr "Wählen Sie den Lieferanten, oder klicken Sie auf Lieferant anlegen, wenn er neu ist; speichern Sie, dann klicken Sie auf Entwurf erstellen."
 
 #: haflinger_saddle/intake.py
-msgid "Choose the supplier, save, then click Create draft; where it is a new one, ask someone who may create suppliers."
-msgstr "Wählen Sie den Lieferanten, speichern Sie, dann klicken Sie auf Entwurf erstellen; ist er neu, bitten Sie jemanden, der Lieferanten anlegen darf."
+msgid "Choose the supplier, save, then click Create draft; where it is a new one, ask someone who may create suppliers, as a Purchase Master Manager."
+msgstr "Wählen Sie den Lieferanten, speichern Sie, dann klicken Sie auf Entwurf erstellen; ist er neu, bitten Sie jemanden, der Lieferanten anlegen darf, etwa mit der Rolle „Leiter Einkaufsstammdaten“."
 
 #: haflinger_saddle/zugferd.py
 msgid "Chromium: installed, or not needed by the default print format"
@@ -1233,6 +1237,10 @@ msgstr "Telefonnummer (Unternehmen)"
 #: haflinger_saddle/intake.py
 msgid "Pick the unit of measure for each code under Units, save, then click Create draft."
 msgstr "Wählen Sie unter „Einheiten“ die Maßeinheit für jeden Code, speichern Sie, dann klicken Sie auf Entwurf erstellen."
+
+#: haflinger_saddle/intake.py
+msgid "Pick the unit of measure for each code under Units, save, then click Create draft. So that the next e-invoice takes a code no unit carries, ask a System Manager to link its unit to it in the code list of units."
+msgstr "Wählen Sie unter „Einheiten“ die Maßeinheit für jeden Code, speichern Sie, dann klicken Sie auf Entwurf erstellen. Damit die nächste E-Rechnung einen Code übernimmt, dem keine Einheit zugeordnet ist, bitten Sie jemanden mit der Rolle „System-Manager“, seine Einheit damit in der Code-Liste der Einheiten zu verknüpfen."
 
 #: haflinger_saddle/intake.py
 msgid "Pick the unit of measure for each code under Units, save, then click Create draft. So that the next e-invoice takes a code no unit carries, link its unit to it in the code list of units: open the code's Common Code and add the UOM under Applies To."
@@ -2531,18 +2539,18 @@ msgstr "das Gelesene ist größer als {0} MB"
 
 #: haflinger_saddle/codes.py
 #, python-brace-format
-msgid "{0} \"{1}\" has no code in the list of {2} nor in its Common Code field. To link one, open the Common Code of its code in the list of {2} and add the {0} under \"Applies To\""
-msgstr "{0} „{1}“ hat keinen Code in der Liste der {2} und auch keinen im Feld „Gemeinsamer Code“. Um einen zu verknüpfen, öffnen Sie den Gemeinsamen Code ihres Codes in der Liste der {2} und fügen Sie {0} „{1}“ unter „Gilt für“ hinzu"
+msgid "{0} \"{1}\" has no code in the list of {2} nor in its Common Code field. An Item Manager enters its code in that field; or, to link one, a System Manager opens the Common Code of its code in the list of {2} and adds the {0} under \"Applies To\""
+msgstr "{0} „{1}“ hat keinen Code in der Liste der {2} und auch keinen im Feld „Gemeinsamer Code“. Jemand mit der Rolle „Artikel-Manager“ trägt den Code in dieses Feld ein; oder, um einen zu verknüpfen, öffnet jemand mit der Rolle „System-Manager“ den Gemeinsamen Code ihres Codes in der Liste der {2} und fügt {0} „{1}“ unter „Gilt für“ hinzu"
 
 #: haflinger_saddle/codes.py
 #, python-brace-format
-msgid "{0} \"{1}\" has no code in the list of {2}, and the code \"{3}\" in its Common Code field isn't in the list or is linked to another {0}. To link one, open the Common Code of its code in the list of {2} and add the {0} under \"Applies To\""
-msgstr "{0} „{1}“ hat keinen Code in der Liste der {2}, und der Code „{3}“ im Feld „Gemeinsamer Code“ ist nicht in der Liste oder mit einem anderen Datensatz vom Typ {0} verknüpft. Um einen zu verknüpfen, öffnen Sie den Gemeinsamen Code ihres Codes in der Liste der {2} und fügen Sie {0} „{1}“ unter „Gilt für“ hinzu"
+msgid "{0} \"{1}\" has no code in the list of {2}, and the code \"{3}\" in its Common Code field isn't in the list or is linked to another {0}. An Item Manager corrects the code in that field; or, to link one, a System Manager opens the Common Code of its code in the list of {2} and adds the {0} under \"Applies To\""
+msgstr "{0} „{1}“ hat keinen Code in der Liste der {2}, und der Code „{3}“ im Feld „Gemeinsamer Code“ ist nicht in der Liste oder mit einem anderen Datensatz vom Typ {0} verknüpft. Jemand mit der Rolle „Artikel-Manager“ korrigiert den Code in diesem Feld; oder, um einen zu verknüpfen, öffnet jemand mit der Rolle „System-Manager“ den Gemeinsamen Code ihres Codes in der Liste der {2} und fügt {0} „{1}“ unter „Gilt für“ hinzu"
 
 #: haflinger_saddle/codes.py
 #, python-brace-format
-msgid "{0} \"{1}\" has no code in the list of {2}. To link one, open the Common Code of its code in the list of {2} and add the {0} under \"Applies To\""
-msgstr "{0} „{1}“ hat keinen Code in der Liste der {2}. Um einen zu verknüpfen, öffnen Sie den Gemeinsamen Code ihres Codes in der Liste der {2} und fügen Sie {0} „{1}“ unter „Gilt für“ hinzu"
+msgid "{0} \"{1}\" has no code in the list of {2}. To link one, a System Manager opens the Common Code of its code in the list of {2} and adds the {0} under \"Applies To\""
+msgstr "{0} „{1}“ hat keinen Code in der Liste der {2}. Um einen zu verknüpfen, öffnet jemand mit der Rolle „System-Manager“ den Gemeinsamen Code ihres Codes in der Liste der {2} und fügt {0} „{1}“ unter „Gilt für“ hinzu"
 
 #: haflinger_saddle/codes.py
 #, python-brace-format
@@ -2672,8 +2680,8 @@ msgstr "{0} enthält {1}, keinen Text"
 
 #: haflinger_saddle/mapping/sales_invoice.py
 #, python-brace-format
-msgid "{0} holds {1}, which is neither a VAT identifier nor the {2}: enter the VAT identifier, or clear it"
-msgstr "{0} enthält {1}, was weder eine USt-IdNr. noch die {2} ist: Geben Sie die USt-IdNr. ein oder leeren Sie das Feld"
+msgid "{0} holds {1}, which is neither a VAT identifier nor the {2}: an Accounts Manager enters the VAT identifier as the company's Tax ID, or clears it"
+msgstr "{0} enthält {1}, was weder eine USt-IdNr. noch die {2} ist: Jemand mit der Rolle „Leitung Buchhaltung“ trägt die USt-IdNr. im Feld „Steuernummer“ des Unternehmens ein oder leert es"
 
 #: haflinger_saddle/codes.py
 #, python-brace-format

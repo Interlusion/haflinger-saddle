@@ -133,8 +133,9 @@ def _required_code(
             raise MappingError(
                 N_(
                     '{0} "{1}" has no code in the list of {2}, and the code "{3}" in its Common '
-                    "Code field isn't in the list or is linked to another {0}. To link one, open "
-                    'the Common Code of its code in the list of {2} and add the {0} under "Applies '
+                    "Code field isn't in the list or is linked to another {0}. An Item Manager "
+                    "corrects the code in that field; or, to link one, a System Manager opens the "
+                    'Common Code of its code in the list of {2} and adds the {0} under "Applies '
                     'To"'
                 ),
                 Text(doctype),
@@ -147,14 +148,16 @@ def _required_code(
             )
         raise MappingError(
             N_(
-                '{0} "{1}" has no code in the list of {2} nor in its Common Code field. To link '
-                "one, open the Common Code of its code in the list of {2} and add the {0} under "
-                '"Applies To"'
+                '{0} "{1}" has no code in the list of {2} nor in its Common Code field. An Item '
+                "Manager enters its code in that field; or, to link one, a System Manager opens "
+                'the Common Code of its code in the list of {2} and adds the {0} under "Applies '
+                'To"'
             )
             if doctype in _OWN_FIELD
             else N_(
-                '{0} "{1}" has no code in the list of {2}. To link one, open the Common Code of '
-                'its code in the list of {2} and add the {0} under "Applies To"'
+                '{0} "{1}" has no code in the list of {2}. To link one, a System Manager opens '
+                'the Common Code of its code in the list of {2} and adds the {0} under "Applies '
+                'To"'
             ),
             Text(doctype),
             name,

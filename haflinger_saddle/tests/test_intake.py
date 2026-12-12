@@ -1967,6 +1967,42 @@ class TestIntakePermissions(RecognitionTestCase):
         second_company_and_users()
         self.addCleanup(frappe.set_user, "Administrator")
 
+    def test_a_user_is_asked_to_ask_for_steps_they_may_not_take(self):
+        # Waiting for its company, for a unit no unit carries, and for a new supplier.
+        no_company = self.intake_of(number=self.unique("R"))
+        no_company.db_set("company", None)
+        unit = self.intake_of(number=self.unique("R"))
+        unit.append("units", {"unit_code": "H87"}).db_insert()
+        unit.db_set("draft_reason", intake._text("a unit to pick for H87: no unit carries it"))
+        no_supplier = self.intake_of(
+            number=self.unique("R"), seller=self.unique("Example Neu"), seller_vat=None
+        )
+
+        def step(doc) -> str:
+            shown = frappe.get_doc(DOCTYPE, doc.name)
+            return intake.next_step(shown, may_change=True, may_create_supplier=False) or ""
+
+        def steps() -> tuple[str, str, str]:
+            return step(no_company), step(unit), step(no_supplier)
+
+        company, code, supplier = steps()
+        self.assertIn("as its Tax ID", company)
+        self.assertNotIn("ask someone", company)
+        self.assertIn("Common Code", code)
+        self.assertIn("as a Purchase Master Manager", supplier)
+        # An Accounts Manager may change the company, but not the code list.
+        frappe.set_user(MANAGER)
+        company, code, _supplier = steps()
+        self.assertNotIn("ask someone", company)
+        self.assertIn("ask a System Manager", code)
+        # An Accounts User may only read the company, and not open the code list.
+        frappe.set_user(BUYER)
+        company, code, supplier = steps()
+        self.assertIn("ask someone who may change companies, as an Accounts Manager", company)
+        self.assertNotIn("Common Code", code)
+        self.assertIn("System Manager", code)
+        self.assertIn("as a Purchase Master Manager", supplier)
+
     def intakes(self):
         """An intake for each company, and one for none."""
         ours = self.intake_of()
