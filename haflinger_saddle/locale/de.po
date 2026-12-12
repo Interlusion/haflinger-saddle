@@ -2829,6 +2829,11 @@ msgstr "{0}, mit derselben E-Rechnungsdatei, ist geschlossen oder nicht mehr da:
 
 #: haflinger_saddle/intake.py
 #, python-brace-format
+msgid "{0}, with the permissions of {1}"
+msgstr "{0}, mit den Berechtigungen von {1}"
+
+#: haflinger_saddle/intake.py
+#, python-brace-format
 msgid "{0}: ERPNext {1}, the e-invoice ({2}) {3}"
 msgstr "{0}: ERPNext {1}, die E-Rechnung ({2}) {3}"
 

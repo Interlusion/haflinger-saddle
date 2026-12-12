@@ -434,11 +434,26 @@ def close_several(intakes: list[str] | str, reason: str | None = None) -> list[l
             close(str(name), reason)
         except (frappe.ValidationError, frappe.PermissionError) as error:
             frappe.db.rollback(save_point="haflinger_close")
-            frappe.clear_messages()
-            # Frappe's refusal of a permission says why in its flags alone.
-            why = str(error) or frappe.flags.get("error_message") or type(error).__name__
-            refused.append([str(name), " ".join(strip_html_tags(str(why)).split())])
+            refused.append([str(name), _refusal_text(error)])
     return refused
+
+
+def _refusal_text(error: Exception) -> str:
+    """Frappe's or ERPNext's refusal as text, on one line and without tags. For a permission,
+    the message Frappe logged, which says why, as the field linking a record the user may not
+    use, else the one in its flags, which only names the right; the error itself often holds
+    none. Frappe's messages and flag are cleared, done with."""
+    said = str(error)
+    if isinstance(error, frappe.PermissionError):
+        logged = [
+            entry.get("message")
+            for entry in frappe.get_message_log()
+            if isinstance(entry, dict) and entry.get("message")
+        ]
+        flagged = frappe.flags.pop("error_message", None)
+        said = (logged[-1] if logged else None) or flagged or said
+    frappe.clear_messages()
+    return " ".join(strip_html_tags(str(said)).split()) or type(error).__name__
 
 
 def next_step(doc: Document, *, may_change: bool, may_create_supplier: bool) -> str | None:
@@ -2349,8 +2364,13 @@ def _try_insert(values: dict[str, Any]) -> Document:
     except (frappe.ValidationError, frappe.PermissionError) as error:
         # ERPNext's refusal; anything else, as a database error, isn't one, and goes on.
         _roll_back("haflinger_intake_draft")
-        frappe.clear_messages()
-        message = " ".join(strip_html_tags(str(error)).split()) or type(error).__name__
+        message = _refusal_text(error)
+        if isinstance(error, frappe.PermissionError):
+            # The user it was made for: who queued the reading of a draft made at once, as the
+            # uploader, or who clicked Create draft (REQ-003-PRS-F016).
+            message = _("{0}, with the permissions of {1}").format(
+                message.rstrip("."), frappe.session.user
+            )
         raise _Refused(message) from None
 
 

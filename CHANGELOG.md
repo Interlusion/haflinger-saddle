@@ -7,6 +7,7 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 ### Fixed
 
 - A sales invoice paid by SEPA or other credit transfer (`58`, `30`) for which ERPNext proposes no bank account is refused naming where ERPNext takes the account from, the customer's Company Bank Account or the company's account marked Is Default Account and Is Company Account, not the IBAN of an account that isn't there (REQ-002-PRS-F010).
+- An intake whose draft ERPNext refuses for a user's permissions, as a draft made at once for the user who queued its reading, says ERPNext's reason, as the supplier the user may not book for, and whose permissions it was, not only "PermissionError" (REQ-003-PRS-F016).
 
 ## 0.6.0 (2026-12-12)
 
