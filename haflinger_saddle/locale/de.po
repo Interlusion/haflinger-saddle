@@ -335,6 +335,10 @@ msgstr "Code-Listen nicht importiert"
 msgid "Commission's file"
 msgstr "Datei der Kommission"
 
+#: haflinger_saddle/mapping/sales_invoice.py
+msgid "Company Bank Account (Customer) or Is Default Account and Is Company Account (Bank Account)"
+msgstr "Firmenkonto (Kunde) oder Ist Standardkonto und Ist Unternehmenskonto (Bankkonto)"
+
 #. Label of the parties_section (Section Break) field in DocType 'E-Invoice
 #. Intake'
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake/e_invoice_intake.json
