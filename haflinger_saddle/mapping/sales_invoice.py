@@ -625,6 +625,12 @@ def _address(
     return address_terms(record["address"], record["country_code"])
 
 
+# The company's fields BG-4 and BG-6 fall back to, by their labels.
+_COMPANY = N_("Company")
+_COMPANY_PHONE = N_("Phone No (Company)")
+_COMPANY_EMAIL = N_("Email (Company)")
+
+
 def _contact_phone(records: Records) -> tuple[str | None, str]:
     """BT-42 of the invoice's Company Contact Person, and the field it comes from: the contact's
     phone, else its mobile number, which Frappe fills only from a number ticked as primary, else
@@ -636,7 +642,7 @@ def _contact_phone(records: Records) -> tuple[str | None, str]:
         (contact, "phone", N_("Phone (Contact)"), None),
         (contact, "mobile_no", N_("Mobile No (Contact)"), None),
         *((row, "phone", _CONTACT_NUMBERS, number) for number, row in enumerate(numbers, 1)),
-        (records["company"], "phone_no", N_("Phone No (Company)"), None),
+        (records["company"], "phone_no", _COMPANY_PHONE, None),
     ]
     for record, name, label, row in sources:
         if (phone := _text(record, name, term="BT-42", label=label, row=row)) is not None:
@@ -650,7 +656,7 @@ def _contact_email(records: Records) -> tuple[str | None, str]:
     named where neither is set."""
     sources = (
         (records["company_contact"] or {}, "email_id", N_("Email Address (Contact)")),
-        (records["company"], "email", N_("Email (Company)")),
+        (records["company"], "email", _COMPANY_EMAIL),
     )
     for record, name, label in sources:
         if (email := _text(record, name, term="BT-43", label=label)) is not None:
@@ -674,17 +680,22 @@ def _seller_contact(records: Records) -> Contact | None:
         )
     else:
         company = records["company"]
-        point = (
-            _text(records, "submitted_by", term="BT-41", label=N_("Full Name (User)"))
-            if records["submitted_by"] is not None
-            else _text(company, "company_name", term="BT-41", label=N_("Company"))
-        )
+        record, field, label = _seller_point(records)
         terms = Contact(
-            point=point,
-            telephone=_text(company, "phone_no", term="BT-42", label=N_("Phone No (Company)")),
-            email=_text(company, "email", term="BT-43", label=N_("Email (Company)")),
+            point=_text(record, field, term="BT-41", label=label),
+            telephone=_text(company, "phone_no", term="BT-42", label=_COMPANY_PHONE),
+            email=_text(company, "email", term="BT-43", label=_COMPANY_EMAIL),
         )
     return terms if terms != Contact() else None
+
+
+def _seller_point(records: Records) -> tuple[Mapping[str, object], str, str]:
+    """Where BT-41 comes from without a Company Contact Person: the record, its field and the
+    field's label; the user who submits the invoice, else the company's name, where that is the
+    Administrator."""
+    if records["submitted_by"] is not None:
+        return records, "submitted_by", N_("Full Name (User)")
+    return records["company"], "company_name", _COMPANY
 
 
 def _not_subject_to_vat(records: Records) -> bool:
@@ -728,13 +739,13 @@ def _seller(records: Records) -> Party:
             field=label,
         )
     return Party(
-        name=_text(company, "company_name", term="BT-27", label=N_("Company")),
+        name=_text(company, "company_name", term="BT-27", label=_COMPANY),
         legal_registration_id=_register_number(company),  # BT-30
         # BT-31; none on an invoice not subject to VAT (BR-O-02).
         vat_id=None if _not_subject_to_vat(records) else vat,
         tax_registration_id=tax_number or (tax_id if vat is None else None),  # BT-32
         electronic_address=_email(  # BT-34
-            _text(company, "email", term="BT-34", label=N_("Email (Company)"))
+            _text(company, "email", term="BT-34", label=_COMPANY_EMAIL)
         ),
         contact=_seller_contact(records),  # BG-6
         **_address(invoice, "company_address", records["company_address"]),  # BG-5
@@ -759,16 +770,29 @@ def _delivery(records: Records) -> Delivery | None:
     """BT-72, and the shipping address where it isn't the customer address (BG-15); for an
     intra-community supply without another, the customer address."""
     invoice = records["invoice"]
-    shipping = _text(invoice, "shipping_address_name", term="BG-15")
-    customer = _text(invoice, "customer_address", term="BG-8")
-    if shipping is not None and shipping != customer:
-        address = _address(invoice, "shipping_address_name", records["shipping_address"])
-    elif any(codes["vat_category"] == _INTRA_COMMUNITY for codes in records["line_codes"]):
-        address = _address(invoice, "customer_address", records["customer_address"])
+    deliver_to = _deliver_to(records)
+    if deliver_to == "shipping_address_name":
+        address = _address(invoice, deliver_to, records["shipping_address"])
+    elif deliver_to == "customer_address":
+        address = _address(invoice, deliver_to, records["customer_address"])
     else:
         address = _address(invoice, "shipping_address_name", None)
     delivery = Delivery(date=_date(invoice, DELIVERY_DATE, term="BT-72"), **address)
     return delivery if delivery != Delivery() else None
+
+
+def _deliver_to(records: Records) -> str | None:
+    """The invoice's field naming the deliver-to address (BG-15): the shipping address where it
+    isn't the customer address; for an intra-community supply without another, the customer
+    address; else none."""
+    invoice = records["invoice"]
+    shipping = _text(invoice, "shipping_address_name", term="BG-15")
+    customer = _text(invoice, "customer_address", term="BG-8")
+    if shipping is not None and shipping != customer:
+        return "shipping_address_name"
+    if any(codes["vat_category"] == _INTRA_COMMUNITY for codes in records["line_codes"]):
+        return "customer_address"
+    return None
 
 
 def _invoicing_period(records: Records) -> Period | None:
@@ -1246,6 +1270,14 @@ def _own_exemption_reason(invoice: Mapping[str, object]) -> str | None:
 _EXEMPTION_CATEGORIES = frozenset({"E", "AE", "K", "G", "O"})
 
 
+def _mapped_lines(records: Records) -> list[_Line]:
+    """The invoice's lines as `to_invoice` maps them, at its precisions of amounts, which a
+    second time leaves as they are."""
+    mapped = {**records, "precisions": _amount_precisions(records["precisions"])}
+    is_return = _ticked(records["invoice"], "is_return", term="BT-3")
+    return _lines(mapped, is_return)  # pyright: ignore[reportArgumentType]
+
+
 def _takes_own_reason(group: list[_Line]) -> bool:
     """Whether a VAT group states the invoice's own exemption text: its category states an
     exemption reason, and its lines take their category from the invoice's taxes and charges
@@ -1402,7 +1434,8 @@ def to_invoice(records: Records) -> Invoice:
     tax_currency = company_currency if company_currency not in {None, currency} else None
     _refuse_cases(invoice, records, is_return)
     issue_date = _date(invoice, "posting_date", term="BT-2")
-    lines = _lines(records, is_return)
+    # As `term_labels` takes them too.
+    lines = _mapped_lines(records)
     allowances = _allowances(lines)
     totals = _totals(
         records,
@@ -1468,8 +1501,8 @@ _NO_BANK_ACCOUNT = N_(
 _RECORD_TERMS = {
     "BT-6": N_("Default Currency (Company)"),
     "BT-24": _PROFILE,
-    "BT-27": N_("Company"),
-    "BT-34": N_("Email (Company)"),
+    "BT-27": _COMPANY,
+    "BT-34": _COMPANY_EMAIL,
     "BT-84": N_("IBAN (Bank Account)"),
     "BT-86": N_("SWIFT number (Bank)"),
 }
@@ -1500,7 +1533,9 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
     address's field by the invoice's field that names the address, a line's without its row. A
     term worked out from several fields, such as a total of the lines, names none; one left empty
     because ERPNext proposes no record, as a bank account, names where ERPNext looks for one. In
-    the language `translate` gives, as Frappe's `_` (REQ-001-PRS-NF004)."""
+    the language `translate` gives, as Frappe's `_` (REQ-001-PRS-NF004). For an invoice
+    `to_invoice` maps: its lines are mapped again for their VAT groups, so one it refuses raises
+    the refusal here too."""
     invoice = records["invoice"]
     labels: dict[str, str | tuple[str, str]] = {
         term: _LABELS[name] for term, name in _INVOICE_TERMS.items()
@@ -1522,10 +1557,9 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
         labels["BT-32"] = _TAX_NUMBER
     if _text(company, "register_number", label=_REGISTER_NUMBER) is not None:
         labels["BT-30"] = _REGISTER_NUMBER
-    # Where a group states the invoice's own exemption text.
+    # Where a group states the invoice's own exemption text, as `_vat_breakdown` decides it.
     if _own_exemption_reason(invoice) is not None and any(
-        codes["vat_category"] in _EXEMPTION_CATEGORIES and not codes["from_item_template"]
-        for codes in records["line_codes"]
+        _takes_own_reason(group) for group in _groups(_mapped_lines(records)).values()
     ):
         labels["BT-120"] = _OWN_REASON_LABEL
     labels.update({term: (label, _ITEM) for term, label in _LINE_TERMS.items()})
@@ -1541,11 +1575,9 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
     else:
         labels.update(
             {
-                "BT-41": N_("Full Name (User)")
-                if records["submitted_by"] is not None
-                else N_("Company"),
-                "BT-42": N_("Phone No (Company)"),
-                "BT-43": N_("Email (Company)"),
+                "BT-41": _seller_point(records)[2],
+                "BT-42": _COMPANY_PHONE,
+                "BT-43": _COMPANY_EMAIL,
             }
         )
     # BT-49, as `_buyer` reads it.
@@ -1555,14 +1587,7 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
         else N_("Email Id (Customer)")
     )
     # The deliver-to address, as `_delivery` chooses it.
-    shipping = _text(invoice, "shipping_address_name")
-    customer = _text(invoice, "customer_address")
-    if shipping is not None and shipping != customer:
-        delivery = "shipping_address_name"
-    elif any(codes["vat_category"] == _INTRA_COMMUNITY for codes in records["line_codes"]):
-        delivery = "customer_address"
-    else:
-        delivery = None
+    delivery = _deliver_to(records)
     for name, (seller, buyer, deliver_to) in _ADDRESS_TERMS.items():
         label = ADDRESS_LABELS[name]
         labels[seller] = (label, _LABELS["company_address"])
