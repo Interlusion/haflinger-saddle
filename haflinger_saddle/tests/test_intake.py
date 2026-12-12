@@ -3818,6 +3818,56 @@ IBAN = "DE79000000001234567890"
 
 
 class TestWarnings(DraftTestCase):
+    def test_no_bank_account_is_offered_for_another_supplier_or_a_rejected_invoice(self):
+        doc = self.intake_of(number=self.unique("R"))
+        draft = self.draft(doc)
+
+        def offered(record) -> list[str]:
+            record = frappe.get_doc(record.doctype, record.name)
+            record.run_method("onload")
+            return record.get_onload().get("haflinger_unknown_accounts") or []
+
+        self.assertEqual(offered(doc), [IBAN])
+        # The draft moved to another supplier: the intake's isn't the one to add it to.
+        frappe.db.set_value(PURCHASE_INVOICE, draft.name, "supplier", self.supplier("Andere"))
+        self.assertEqual(offered(doc), [])
+        self.assertIn(IBAN, self.notes(doc))
+        frappe.db.set_value(PURCHASE_INVOICE, draft.name, "supplier", self.seller())
+        # Booked, then cancelled, as a rejected invoice: the warning stays, the offer goes.
+        draft.reload()
+        draft.submit()
+        draft.cancel()
+        self.assertEqual((offered(draft), offered(doc)), ([], []))
+        self.assertIn(IBAN, self.notes(doc))
+        self.assertIn(IBAN, self.notes(draft))
+        intake.close(doc.name, "Example reason")
+        self.assertEqual(offered(doc), [])
+        # Its amendment, made after the intake was closed as rejected.
+        amended = frappe.copy_doc(draft)
+        amended.docstatus, amended.amended_from = 0, draft.name
+        amended.insert()
+        self.assertEqual(offered(amended), [])
+
+    def test_a_waiting_intake_offers_the_account_until_rejected(self):
+        def offered(doc) -> list[str]:
+            doc = frappe.get_doc(DOCTYPE, doc.name)
+            doc.run_method("onload")
+            return doc.get_onload().get("haflinger_unknown_accounts") or []
+
+        # Waiting for its supplier, then chosen: offered; closed: not.
+        waiting = self.intake_of(
+            number=self.unique("R"), seller=self.unique("Anders"), seller_vat=None
+        )
+        waiting.supplier = self.seller()
+        waiting.save()
+        self.assertEqual((waiting.status, offered(waiting)), ("Waiting", [IBAN]))
+        intake.close(waiting.name, "Example reason")
+        self.assertEqual(offered(waiting), [])
+        # Its draft deleted, as to reject the invoice: not.
+        drafted = self.intake_of(number=self.unique("R"))
+        frappe.delete_doc(PURCHASE_INVOICE, self.draft(drafted).name)
+        self.assertEqual(offered(drafted), [])
+
     def test_iban_warning(self):
         doc = self.intake_of(number=self.unique("R"))
         for shown in (self.notes(doc), self.notes(self.draft(doc))):
