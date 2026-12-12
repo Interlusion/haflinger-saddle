@@ -22,7 +22,8 @@ haflinger_saddle/           the app's package
   hooks.py                  what Frappe reads of the app
   modules.txt, patches.txt  Frappe's lists of the app's modules and patches
   public/js/                the forms' scripts, which `hooks.py` names
-  config/, patches/, templates/   as `bench new-app` writes them
+  patches/                  the app's patches, which patches.txt names, run at `bench migrate`
+  config/, templates/       as `bench new-app` writes them
 tests/                      pytest: the mapping's tests and the repository's
   site/                     the test site: compose.yml, Dockerfile, setup.sh, new-site.sh;
                             the install check's site: install.sh
@@ -50,7 +51,7 @@ CHANGELOG.md                what each release brings
 
 ## Setup
 
-You need [uv](https://docs.astral.sh/uv/) at the version `pyproject.toml` pins (`required-version`), and Docker for the test site and the link, workflow, secrets and semgrep checks.
+You need [uv](https://docs.astral.sh/uv/) at the version `pyproject.toml` pins (`required-version`), and Docker for the test site and the link, workflow, JavaScript, secrets and semgrep checks.
 
 ```sh
 uv sync --locked            # Python 3.14, Haflinger, the tools
@@ -126,6 +127,7 @@ Known pitfalls of such a site, handled in `tests/site/`:
 - `bench execute` refuses a module of an app the site hasn't installed; the install check runs its steps with the bench's Python.
 - A change to `hooks.py` reaches a kept site after `bench --site test.localhost clear-cache` in the bench container, as Frappe keeps the hooks in its cache.
 - What only the app's install sets up, such as "Protect Attached Files" on the invoices (REQ-001-PRS-F006), a kept site gets only when it is made anew: migrating doesn't run the install; `scripts/test-site.sh down` and `up`.
+- Migrating adds the custom fields a site lacks but changes none it has (`after_migrate` in `haflinger_saddle/install.py`), so a change to one of the app's existing custom fields reaches installed sites, and a kept test site, only through a patch in `haflinger_saddle/patches/`, named in `patches.txt`, as `field_descriptions.py` does. CI's new site gets the field as the code has it and shows no missing patch.
 
 Pitfalls of the invoices tests make through ERPNext, which each such test handles itself, as `haflinger_saddle/tests/test_gather.py` does:
 

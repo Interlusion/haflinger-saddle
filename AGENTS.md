@@ -8,7 +8,7 @@ Haflinger Saddle: XRechnung and ZUGFeRD e-invoicing for ERPNext, a Frappe app bu
 
 ## Rules
 
-- **Format knowledge lives in Haflinger.** The elements of CII and UBL, the official rules and how XML goes into a ZUGFeRD PDF belong to the library; this app holds none of them. What the library lacks is changed there, in its own repository (HAFL-ADR-001); a spec that waits for it cites Haflinger's item, `HAFL-ITEM-012`.
+- **Format knowledge lives in Haflinger.** The elements of CII and UBL, the official rules and how XML goes into a ZUGFeRD PDF belong to the library; this app holds none of them. What the library lacks is changed there, in its own repository (HAFL-ADR-001); a spec that waits for it cites Haflinger's backlog item by its ID, such as `HAFL-ITEM-005`.
 - **Easy to install, for anyone.** The app installs into a bench like any other app, with nothing else to host. What needs more than pip, such as Ghostscript for the ZUGFeRD PDF, is optional, and the app says plainly where it is missing; it never hands out a PDF that only looks like ZUGFeRD.
 - **Incoming invoices are outside input.** They are read only through Haflinger, in a background job, with a size limit.
 - **Amounts are `Decimal`, exactly as ERPNext keeps them.** ERPNext hands numbers to Python as floats; the mapping turns each into a `Decimal` at its field's precision, with no float arithmetic and no rounding on the way, except that a float is first taken at the nine places ERPNext's number columns keep (REQ-001-PRS-NF001).

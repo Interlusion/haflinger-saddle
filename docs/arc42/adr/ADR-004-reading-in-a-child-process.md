@@ -3,7 +3,7 @@
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-12-06 |
+| **Date** | 2026-12-12 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context
@@ -15,7 +15,7 @@ The app reads in Frappe's background job (REQ-003-PRS-F005). The job's own timeo
 ## Decision
 
 - **All of Haflinger's work on a file runs in a child process**, one per file: a new Python interpreter in isolated mode (`python -I`), so that neither the working directory nor `PYTHON*` variables change what it imports, which imports Haflinger and nothing of Frappe, started with `subprocess` and given the file's bytes on its standard input. It reads the e-invoice, the XML file or the one a PDF holds, then has the official rules and, for a seller in Germany, the German check run on it, each with the time that remains of the file's 2 minutes, at most 45 seconds, as Haflinger bounds them; a check left without time gives "no verdict".
-- **The job ends the child** once the file's 2 minutes are spent, with its whole process group, which it starts in a group of its own, so that Saxon's worker ends with it. As a backstop, should the job itself die, the child limits its CPU time, which Saxon's worker inherits, to a multiple of its 2 minutes.
+- **The job ends the child** once the file's 2 minutes are spent, or sooner where less is left of the job's 6 minutes (REQ-003-PRS-F005), with its whole process group, which it starts in a group of its own, so that Saxon's worker ends with it. Once the 6 minutes are spent, it reads no further file, which the intake names unread. As a backstop, should the job itself die, the child limits its CPU time, which Saxon's worker inherits, to a multiple of its 2 minutes.
 - **What the child read comes back as JSON** on its standard output, a line as each part is done: the terms read, with the model's names, and the reading's findings first, then each check's findings. Where the job ends the child during a check, it keeps what was read, and each check not done gives "no verdict". The job needs no model of its own, and a child that a crafted file took over can hand it only data, never code, as a pickle could.
 - A child that is ended before it read the file, crashes or exits with an error gives that file "time limit" or "reading stopped" at once, and the intake Failed where no other file held an e-invoice; its exit code and error output go to Frappe's error log.
 
@@ -50,7 +50,7 @@ The app reads in Frappe's background job (REQ-003-PRS-F005). The job's own timeo
 **Positive:**
 
 - A file that hangs, crashes or exhausts memory ends its child only; the job goes on with the next file, and the intake shows why at once. The child, and Saxon's worker it starts, ask the system to end them first where memory runs out, so that it ends the reading rather than the database or a web worker.
-- Each file's checks have its own 2 minutes, which the files after it can't take.
+- Each file's checks are bounded by its own 2 minutes and by what remains of the job's 6: a file that hangs costs the files after it no more than its 2 minutes.
 - The child imports Haflinger only, so what it touches is what the file needs.
 
 **Negative:**

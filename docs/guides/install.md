@@ -2,8 +2,9 @@
 
 | Meta | Value |
 | :- | :- |
-| **Date** | 2026-12-06 |
+| **Date** | 2026-12-12 |
 | **Status** | Draft |
+| **Author** | loxy (drafted with Claude) |
 
 How to install Haflinger Saddle into an ERPNext 16 site and set up what it needs. The app is in development; this guide grows with it.
 
@@ -66,7 +67,7 @@ What the app reads from ERPNext, and where to set it. A record that lacks what i
 
 An e-invoice states its units, VAT categories and payment means as codes from official lists. Installing the app fetches these lists into ERPNext's Code List; Haflinger Saddle Settings shows any that are missing, and fetches or imports them (REQ-001-PRS-F008); where System Settings' Allowed File Extensions is set, that needs `GC`, and an uploaded file `ZIP`. A code applies to a record where its Common Code lists the record under Applies To:
 
-- **Units of measure** (UN/ECE Recommendation 20): ERPNext gives its standard units their code in their own Common Code field, such as `C62` for Nos and `HUR` for Hour, and the app takes it. Give any other unit an invoice uses its code there, or link the code to it in the code list of units, which wins over the field (REQ-001-PRS-F002). A code the list doesn't hold, as ERPNext's `BX` for Box (the list's is `XBX`), is refused, naming it: correct it, or link the right code.
+- **Units of measure** (UN/ECE Recommendation 20): ERPNext gives its standard units their code in their own Common Code field, such as `C62` for Nos and `HUR` for Hour, and the app takes it. ERPNext gives `C62` to both Nos and Unit, so an incoming `C62` waits for a unit to be picked wherever the line's item doesn't settle it: link `C62` in the code list of units to the one the company means. Give any other unit an invoice uses its code there, or link the code to it in the code list of units, which wins over the field (REQ-001-PRS-F002). A code the list doesn't hold, as ERPNext's `BX` for Box (the list's is `XBX`), is refused, naming it: correct it, or link the right code.
 - **Taxes** (VAT categories, UNTDID 5305): link a VAT category code to each sales and purchase taxes and charges template and each item tax template, such as `S` for standard rate, `AE` for reverse charge, `K` for an intra-community supply, `G` for an export; for a category that needs one, also an exemption reason code (BT-121) from the VATEX list (REQ-001-PRS-F003). A line takes its item tax template's category only where the invoice's tax rows hold one of that template's accounts, as ERPNext then charges its rate; on an invoice whose taxes template has no rows, as one for an export or an intra-community supply, the lines take that template's category, whatever their item tax templates, unless "Automatically add Taxes and Charges from Item Tax Template" adds their rows; on an invoice without a taxes template, the item tax template's.
 - **Modes of payment** (UNTDID 4461): link a payment means code to each mode of payment an invoice names, such as `58` for a SEPA credit transfer and `59` for a SEPA direct debit.
 
@@ -153,7 +154,7 @@ An update that brings a newer Haflinger may read more of an e-invoice, as Haflin
 bench --site <site> uninstall-app haflinger_saddle
 ```
 
-First, set the Append To of each Email Account, or each of its IMAP folders, that names E-Invoice Intake to another DocType, or clear it: once the intake is gone, Frappe can't create a record for their e-mails. The kept e-invoices stay attached to their invoices, and "Protect Attached Files" stays on (REQ-001-PRS-NF003); the records of their SHA-256, and the intakes, go with the app. The intakes' files stay, as private files: delete them in the File list, filtered by Attached To DocType "E-Invoice Intake".
+First, set the Append To of each Email Account, or each of its IMAP folders, that names E-Invoice Intake to another DocType, or clear it: once the intake is gone, Frappe can't create a record for their e-mails. The kept e-invoices stay attached to their invoices, and "Protect Attached Files" stays on (REQ-001-PRS-NF003); the records of their SHA-256, and the intakes, go with the app. The intakes' files stay, as private files that belong to the Administrator: logged in as Administrator, delete them in the File list, filtered by Attached To DocType "E-Invoice Intake". Other users, System Managers too, neither see nor delete them once the intake is gone.
 
 ## References
 

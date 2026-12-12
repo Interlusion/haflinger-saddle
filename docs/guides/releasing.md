@@ -2,8 +2,9 @@
 
 | Meta | Value |
 | :- | :- |
-| **Date** | 2026-12-11 |
+| **Date** | 2026-12-12 |
 | **Status** | Draft |
+| **Author** | loxy (drafted with Claude) |
 
 How a release of Haflinger Saddle is made. A release is a tag, `vX.Y.Z`, on a commit of `main`; what it brings is in the [changelog](../../CHANGELOG.md), and the versions of Haflinger and what it brings that its tests ran with are pinned in `pyproject.toml`.
 
@@ -35,4 +36,4 @@ The app's dependencies in `pyproject.toml` pin, by exact version, Haflinger and 
 
 4. Those who build benches with the app told of the release, with what its "Upgrading" says.
 
-A fixed version of a pinned package for a vulnerability, as Dependabot proposes it at once, gets a patch release as soon as its pull request is merged: sites get it only with a release.
+A fixed version of a pinned package for a vulnerability, as Dependabot proposes it at once, gets a patch release as soon as its pull request is merged: sites get it only with a release. So does a fix for a vulnerability in the app itself, as the next release from `main` ([security policy](../../SECURITY.md)).
