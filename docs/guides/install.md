@@ -24,7 +24,7 @@ The app needs nothing else to host ([ADR-001](../arc42/adr/ADR-001-a-frappe-app.
 Installing the app also sets up what the whole site then has:
 
 - **"Protect Attached Files" on Sales Invoice and Purchase Invoice** (REQ-001-PRS-F006). No attachment of a submitted invoice can be changed or deleted then, the app's or not, and after the cancel only by users who may delete the invoice. Uninstalling the app leaves the setting on.
-- **One "Default e-invoice profile"** in Haflinger Saddle Settings, for the customers of every company of the site that have no profile of their own (REQ-002-PRS-F001). Where the companies of a site send different e-invoices, set the profile on each customer.
+- **One "Default e-invoice profile"** in Haflinger Saddle Settings, for the customers of every company of the site that have no profile of their own and whose Customer Type isn't Individual; an Individual without a profile of its own gets None (REQ-002-PRS-F001). Where the companies of a site send different e-invoices, set the profile on each customer.
 
 ### Memory
 
@@ -49,12 +49,12 @@ bench --site <site> execute frappe.delete_doc --args '["Custom Field", "Purchase
 bench --site <site> install-app haflinger_saddle
 ```
 
-The app reads none of eu_einvoice's other fields, which are on its "E Invoicing" tab and named without the app's `haflinger_` in front; the app's own are on the "E-Invoice" tab. Carry over, for each customer:
+The app reads none of eu_einvoice's other fields, which are on its "E Invoicing" tab and named without the app's `haflinger_` in front; the app's own are on the customer's "E-Invoice" tab, and on the sales invoice under Tax Id on its first tab. Carry over, for each customer:
 
 - **Its buyer reference**: copy eu_einvoice's Buyer Reference (`buyer_reference`), a public buyer's Leitweg-ID or another customer's reference, into the app's Buyer reference (`haflinger_buyer_reference`).
-- **Its profile**, from eu_einvoice's E Invoice Profile: XRECHNUNG gives XRechnung; an empty one, which gave no e-invoice, gives None; the others give EN 16931. Set it where it isn't the app's default ([The company and its customers](#the-company-and-its-customers)).
+- **Its profile**, from eu_einvoice's E Invoice Profile: XRECHNUNG gives XRechnung; an empty one, which gave no e-invoice, gives None; the others give EN 16931. Set it where it isn't the app's default, or where the customer's type is Individual ([The company and its customers](#the-company-and-its-customers)).
 
-A sales invoice takes the customer's Buyer reference, at the latest at the submit. Where a draft sales invoice or an open sales order holds another one in eu_einvoice's field, such as a Leitweg-ID for one office, enter it in the invoice's Buyer reference. The app doesn't read eu_einvoice's Electronic Address of the company or the customer either: it states the company's e-mail address as the seller's and the invoice contact's as the buyer's (BT-34, BT-49).
+A sales invoice takes the customer's Buyer reference, at the latest at the submit. Where a draft sales invoice or an open sales order holds another one in eu_einvoice's field, such as a Leitweg-ID for one office, enter it in the invoice's Buyer reference, under Tax Id on its first tab. The app doesn't read eu_einvoice's Electronic Address of the company or the customer either: it states the company's e-mail address as the seller's and the invoice contact's as the buyer's (BT-34, BT-49).
 
 eu_einvoice's fields can then be deleted, logged in as Administrator, who created them, in the Custom Field list, or with `frappe.delete_doc` as above.
 
@@ -64,7 +64,7 @@ What the app reads from ERPNext, and where to set it. A record that lacks what i
 
 ### Codes
 
-An e-invoice states its units, VAT categories and payment means as codes from official lists. Installing the app fetches these lists into ERPNext's Code List; Haflinger Saddle Settings shows any that are missing, and fetches or imports them (REQ-001-PRS-F008). A code applies to a record where its Common Code lists the record under Applies To:
+An e-invoice states its units, VAT categories and payment means as codes from official lists. Installing the app fetches these lists into ERPNext's Code List; Haflinger Saddle Settings shows any that are missing, and fetches or imports them (REQ-001-PRS-F008); where System Settings' Allowed File Extensions is set, that needs `GC`, and an uploaded file `ZIP`. A code applies to a record where its Common Code lists the record under Applies To:
 
 - **Units of measure** (UN/ECE Recommendation 20): ERPNext gives its standard units their code in their own Common Code field, such as `C62` for Nos and `HUR` for Hour, and the app takes it. Give any other unit an invoice uses its code there, or link the code to it in the code list of units, which wins over the field (REQ-001-PRS-F002). A code the list doesn't hold, as ERPNext's `BX` for Box (the list's is `XBX`), is refused, naming it: correct it, or link the right code.
 - **Taxes** (VAT categories, UNTDID 5305): link a VAT category code to each sales and purchase taxes and charges template and each item tax template, such as `S` for standard rate, `AE` for reverse charge, `K` for an intra-community supply, `G` for an export; for a category that needs one, also an exemption reason code (BT-121) from the VATEX list (REQ-001-PRS-F003). A line takes its item tax template's category only where the invoice's tax rows hold one of that template's accounts, as ERPNext then charges its rate; on an invoice whose taxes template has no rows, as one for an export or an intra-community supply, the lines take that template's category, whatever their item tax templates, unless "Automatically add Taxes and Charges from Item Tax Template" adds their rows; on an invoice without a taxes template, the item tax template's.
@@ -72,12 +72,12 @@ An e-invoice states its units, VAT categories and payment means as codes from of
 
 ### The app's settings
 
-In Haflinger Saddle Settings: the **Default e-invoice profile** for company customers without one of their own, None until set (REQ-002-PRS-F001); the **Default mode of payment** for invoices that name none (REQ-002-PRS-F014); whether the programs the ZUGFeRD PDF needs are there; and whether to **refuse the submit without the ZUGFeRD PDF**, off unless set (REQ-002-PRS-F005). With ERPNext Germany installed, an invoice's "Tax Exemption Reason" is stated as the exemption reason (BT-120) of each VAT group (BG-23) whose exemption reason code comes from the invoice's taxes and charges template (REQ-002-PRS-F010).
+In Haflinger Saddle Settings: the **Default e-invoice profile** for customers without one of their own whose Customer Type isn't Individual, None until set (REQ-002-PRS-F001); the **Default mode of payment** for invoices that name none (REQ-002-PRS-F014); whether the programs the ZUGFeRD PDF needs are there; and whether to **refuse the submit without the ZUGFeRD PDF**, off unless set (REQ-002-PRS-F005). With ERPNext Germany installed, an invoice's "Tax Exemption Reason" is stated as the exemption reason (BT-120) of each VAT group (BG-23) whose exemption reason code comes from the invoice's taxes and charges template (REQ-002-PRS-F010).
 
 ### The company and its customers
 
 - **The company**: its tax ID, which is its VAT identifier (BT-31); its tax number, the Steuernummer, in the app's field "Tax number" (BT-32); with ERPNext Germany, its register type and number (BT-30); its address on the invoices, with a post code; its e-mail address, the seller's electronic address (BT-34), which XRechnung requires; and the phone and e-mail address of a contact (BT-42, BT-43), the invoice's company contact person's, else the company's own; a contact person without a phone gives their mobile number, else the first number listed, else the company's phone, and one without an e-mail address the company's. A company bank account with an IBAN, as ERPNext's default for the customer or the company, gives the payment instructions (BG-16).
-- **Each customer**: its e-invoice profile, where it isn't the default; for a public buyer, its Leitweg-ID as Buyer reference (BT-10); an address with a post code; and on the invoice a contact e-mail address, which XRechnung requires as the buyer's electronic address (BT-49).
+- **Each customer**: its e-invoice profile, where it isn't the default, and for a business ERPNext has as Individual, such as a sole trader, whatever it is; for a public buyer, its Leitweg-ID as Buyer reference (BT-10); an address with a post code; and on the invoice a contact e-mail address, which XRechnung requires as the buyer's electronic address (BT-49).
 
 ### Roles
 
@@ -123,7 +123,7 @@ Each e-mail that arrives in the mailbox becomes an intake, with one intake for e
    - With IMAP (Use IMAP ticked): in the IMAP Folder table, add the folder, usually `INBOX`, with Append To set to **E-Invoice Intake**. Where people read the mailbox too, set Email Sync Option to **ALL**. The first fetch then takes the folder's existing e-mails too, up to Initial Sync Count, each as an intake: start with an empty folder, or lower the count.
    - Without IMAP: set Append To on the account to **E-Invoice Intake**.
 3. **Let e-invoices of up to 20 MB through** (REQ-003-PRS-F007): set the account's Attachment Limit (MB) to at least 20, or leave it empty, and System Settings' Max File Size (MB) to at least 20, or leave it empty for 25. Frappe drops a larger attachment without a trace.
-4. **Allow XML and PDF uploads**: where System Settings' Allowed File Extensions is set, it must name `XML` and `PDF`. Frappe applies it to uploads only, not to e-mails or the files an e-invoice holds.
+4. **Allow the file types the app stores**: where System Settings' Allowed File Extensions is set, it must name `XML` and `PDF`, and, for fetching or importing the code lists in Haflinger Saddle Settings, `GC`, and `ZIP` for the uploaded file ([Codes](#codes)). Frappe applies it to each file stored while the desk asks, as an upload, a submit or a button in the settings, not to e-mails, the install or the background reading.
 
 Frappe drops an attachment it refuses to store, such as a PDF with JavaScript, and logs "Unable to save email attachment" in the Error Log; the e-mail's intake then lacks it (measured with Frappe 16.63.1 on 2026-12-08).
 
