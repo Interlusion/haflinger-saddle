@@ -59,7 +59,7 @@ The personas are REQ-001's.
 
 #### REQ-002-URS-F004: The time of supply
 
-**Description**: The e-invoice SHALL state only the delivery date and invoicing period held in the sales invoice's own fields, which the operator can see and change until submit.
+**Description**: The e-invoice SHALL state as the delivery date only the date held in the sales invoice's own field, which the operator can see and change until submit, and as the invoicing period the invoice's From Date and To Date where both are set, else the span of the posting dates of the delivery notes its lines come from (REQ-002-PRS-F008); an operator who wants another period, or none from the delivery notes, sets both From Date and To Date.
 
 **Related User Stories**: REQ-002-P1-3 | **Rationale**: §14(4) no. 6 UStG; ERPNext 16's sales invoice has no delivery date of its own.
 

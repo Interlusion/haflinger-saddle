@@ -27,7 +27,7 @@ Out of scope:
 
 ## Supported versions
 
-There is no release yet. Until the first, fixes go to `main`.
+Fixes go into a new release: a patch release of the latest version, made as soon as the fix is merged, as the [releasing guide](docs/guides/releasing.md) describes. Older releases get no fixes: update to the latest release ([changelog](CHANGELOG.md)). While the app is at 0.x, only the latest release is supported.
 
 ## What to expect
 

@@ -4,9 +4,9 @@ Decisions about Haflinger Saddle. The architecture they shape is in the [arc42 o
 
 | ADR | Title | Status | Last changed |
 | :- | :- | :- | :- |
-| [ADR-001](ADR-001-a-frappe-app.md) | A Frappe app in the bench, with nothing else to host | Accepted | 2026-11-20 |
+| [ADR-001](ADR-001-a-frappe-app.md) | A Frappe app in the bench, with nothing else to host | Accepted | 2026-12-12 |
 | [ADR-002](ADR-002-toolchain.md) | Toolchain: ERPNext 16, Haflinger pinned exactly, the mapping tested without a bench | Accepted | 2026-12-11 |
-| [ADR-003](ADR-003-licences-and-name.md) | GPL-3.0, what the app uses and ships, and a name without ERPNext or Frappe | Accepted | 2026-12-04 |
+| [ADR-003](ADR-003-licences-and-name.md) | GPL-3.0, what the app uses and ships, and a name without ERPNext or Frappe | Accepted | 2026-12-12 |
 | [ADR-004](ADR-004-reading-in-a-child-process.md) | Received files read in a child process | Accepted | 2026-12-06 |
 | [ADR-005](ADR-005-what-was-read-as-the-model.md) | What was read, rebuilt as Haflinger's model for the draft | Accepted | 2026-12-06 |
 

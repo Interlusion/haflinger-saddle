@@ -3,7 +3,7 @@
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-11-20 |
+| **Date** | 2026-12-12 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context
@@ -14,6 +14,7 @@ What the app needs at run time:
 
 - **Haflinger and `saxonche`**, from PyPI. `saxonche` is a native wheel of about 105 MB, for glibc, not musl; Haflinger runs it in a worker process of its own, so a crash of Saxon doesn't take the caller's process down (HAFL-ADR-010).
 - **Ghostscript, for the ZUGFeRD PDF only.** ERPNext writes no PDF/A, and `embed` takes only PDF/A; Ghostscript converts ERPNext's PDF ([ITEM-001](../../backlog/item-001-invoices-in-erpnext.md#pdfa-from-erpnext)). It is a system package, not on PyPI, under AGPL-3.0.
+- **Frappe's Chromium, where the print format prints with Chrome**, as ERPNext's do: Frappe downloads it into the bench (`bench setup-chrome`), about 300 MB; the app doesn't let Frappe download it during a submit.
 
 Where a bench gets a system package:
 
@@ -31,7 +32,7 @@ apt-dependencies = ["ghostscript"]
 - **A Frappe app, `haflinger_saddle`**, installed into the bench like any other app (`bench get-app`, or Frappe Cloud). It calls Haflinger in its own Python environment; Saxon runs in Haflinger's worker process.
 - **Nothing else to host**: no service of the app's own, no second container.
 - **XML works everywhere**: XRechnung and ZUGFeRD's XML need only what pip installs.
-- **The ZUGFeRD PDF when Ghostscript is there.** The app declares it for Frappe Cloud as above, and the install guide names it for the other setups. Where it is missing, the app sends the invoice as XML, which is the e-invoice, and says why; it never hands out a PDF that isn't PDF/A.
+- **The ZUGFeRD PDF when Ghostscript, and Frappe's Chromium where the print format needs it, are there.** The app declares Ghostscript for Frappe Cloud as above, and the install guide names both for the other setups. Where one is missing, the app keeps the XML, which is the e-invoice, and says why, or, where its setting asks for it, refuses the submit naming the program (REQ-002-PRS-F005); it never hands out a PDF that isn't PDF/A.
 - **Per feature, later**: should a host be unable to run one feature, such as the PDF/A conversion, a new ADR may move that feature alone out of the bench.
 
 ## Alternatives Considered
@@ -60,7 +61,7 @@ Frappe 16 keeps WeasyPrint as a legacy renderer, and it writes PDF/A-3b itself.
 
 - One install, the way ERPNext's users already install apps; nothing to run beside the bench.
 - Invoices stay inside ERPNext.
-- Works on Frappe Cloud, Ghostscript included.
+- Works on Frappe Cloud, Ghostscript included; whether Frappe Cloud's benches have Frappe's Chromium is not known yet.
 
 ### Negative
 
