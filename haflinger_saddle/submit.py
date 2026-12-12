@@ -45,8 +45,10 @@ from haflinger import (
     check_german_vat,
     write_cii,
 )
+from rq.timeouts import BaseTimeoutException
 
 from haflinger_saddle import gather, invoice_fields, kept
+from haflinger_saddle.database import ends_the_transaction
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.sales_invoice import (
     Records,
@@ -148,6 +150,20 @@ def on_submit(doc: Document, method: str | None = None) -> None:
     profile = _profile(doc)
     if profile is None:
         return
+    try:
+        _keep_e_invoice(doc, profile, made, deadline)
+    except BaseException as error:
+        # The database's, or the end of the job's time, stop the submit; a caller that goes on,
+        # as Auto Repeat, commits it written without an e-invoice, which the form then says.
+        if isinstance(error, BaseTimeoutException) or ends_the_transaction(error):
+            _say_gone_on(doc, escape_html(str(error) or type(error).__name__))
+        raise
+
+
+def _keep_e_invoice(doc: Document, profile: str, made: Made | None, deadline: float) -> None:
+    """The e-invoice kept, once the submit is written: `made` before it where the invoice is
+    unchanged, else made again; for EN 16931 the ZUGFeRD PDF where it can be made, else the XML;
+    refused where the settings ask; and the German VAT check's other findings shown."""
     if made is None or not _unchanged(doc, profile, made):
         made = _attempt(doc, profile, deadline, written=True)
     without_pdf = None
@@ -251,6 +267,17 @@ def _attempt(doc: Document, profile: str, deadline: float, *, written: bool = Fa
         frappe.throw(message, exc=EInvoiceRefusedError, title=_("No e-invoice"))
 
 
+def _say_gone_on(doc: Document, cause: str) -> None:
+    """The note kept once a caller that goes on, as Auto Repeat, commits the invoice written
+    without an e-invoice, as the database or the job's time stopped making it
+    (REQ-002-PRS-F013)."""
+    gone_on = _(
+        "The invoice is submitted without an e-invoice: making it stopped ({0}), but what "
+        "submitted the invoice went on. Cancel and amend the invoice to make one."
+    ).format(cause)
+    frappe.db.after_commit.add(lambda: _remember(doc, gone_on, refused=True))
+
+
 def _unchanged(doc: Document, profile: str, made: Made) -> bool:
     """Whether the invoice still maps to the model the e-invoice was made from."""
     try:
@@ -334,7 +361,11 @@ def _before_write(doc: Document, model: Invoice, deadline: float) -> Invoice:
     for path in frappe.get_hooks(HOOK):
         try:
             model = frappe.get_attr(path)(doc, model)
-        except Exception as error:  # noqa: BLE001 - any app's failure refuses, with its message
+        except Exception as error:
+            # The database's, or the end of the job's time, stop the submit as without the app
+            # (REQ-002-PRS-F013), as for printing.
+            if isinstance(error, BaseTimeoutException) or ends_the_transaction(error):
+                raise
             if isinstance(error, frappe.ValidationError):
                 # Shown by the function already, and here again with its name.
                 frappe.clear_last_message()

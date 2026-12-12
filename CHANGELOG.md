@@ -9,6 +9,7 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 - A sales invoice paid by SEPA or other credit transfer (`58`, `30`) for which ERPNext proposes no bank account is refused naming where ERPNext takes the account from, the customer's Company Bank Account or the company's account marked Is Default Account and Is Company Account, not the IBAN of an account that isn't there (REQ-002-PRS-F010).
 - An intake whose draft ERPNext refuses for a user's permissions, as a draft made at once for the user who queued its reading, says ERPNext's reason, as the supplier the user may not book for, and whose permissions it was, not only "PermissionError" (REQ-003-PRS-F016).
 - A finding on BT-120 names the invoice's Tax Exemption Reason only where its VAT group took that text, not for a group whose lines come partly from an item tax template (REQ-002-PRS-F010).
+- A deadlock, a wait for a lock or a lost connection to the database in another app's function under `haflinger_saddle_before_write`, and the end of a background job's time, stop the submit as they would without the app, instead of refusing it as something the bookkeeper corrects; a lost connection is recognized as such while printing too. Where the submit was written already and the caller goes on, as Auto Repeat, the invoice says it is submitted without an e-invoice (REQ-002-PRS-F013).
 
 ## 0.6.0 (2026-12-12)
 

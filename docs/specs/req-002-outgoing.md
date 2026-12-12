@@ -249,11 +249,11 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 #### REQ-002-PRS-F013: Values added by other apps
 
-**Description**: Before the model is written, the app SHALL call each function that other apps list under the hook `haflinger_saddle_before_write`, in the order the apps are installed, with the sales invoice and the model, and write the model the last function returns. What the functions add or change is written, checked and kept like the rest (REQ-002-PRS-F003). A function that raises SHALL fail the submit with its message.
+**Description**: Before the model is written, the app SHALL call each function that other apps list under the hook `haflinger_saddle_before_write`, in the order the apps are installed, with the sales invoice and the model, and write the model the last function returns. What the functions add or change is written, checked and kept like the rest (REQ-002-PRS-F003). A function that raises SHALL fail the submit with its message; a deadlock, a wait for a lock or a lost connection to the database in it, and the end of a background job's time, SHALL stop the submit as they would without the app, as for printing (REQ-002-PRS-F005).
 
 **Related URS**: REQ-002-URS-F006 | **Rationale**: REQ-001-PRS-F001 leaves the values a function sets to its app.
 
-**Definition of Done**: a test app's function adds the register number (BT-30) and finds it in the e-invoice; two functions run in install order, the second seeing the first's result; one that adds an electronic address with an unknown scheme fails the submit with the finding; one that raises fails the submit with its message (`TestHook`, in a bench).
+**Definition of Done**: a test app's function adds the register number (BT-30) and finds it in the e-invoice; two functions run in install order, the second seeing the first's result; one that adds an electronic address with an unknown scheme fails the submit with the finding; one that raises fails the submit with its message, one that meets a deadlock, a lost connection or the end of the job's time stops the submit with it, keeping no attempt, while one whose query names an unknown column is refused with its message; and where the submit is written already and the caller goes on, as Auto Repeat, a wait for a lock leaves the note that the invoice is submitted without an e-invoice (`TestHook`, in a bench).
 
 #### REQ-002-PRS-F014: The mode of payment
 

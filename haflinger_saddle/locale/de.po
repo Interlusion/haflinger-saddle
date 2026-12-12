@@ -1851,6 +1851,11 @@ msgstr "Die Rechnung ist mit der XML als ihrer E-Rechnung gebucht: Die Einstellu
 msgid "The invoice is submitted without an e-invoice: it was refused, but what submitted the invoice went on. Cancel and amend the invoice to make one."
 msgstr "Die Rechnung ist ohne E-Rechnung gebucht: Sie wurde abgelehnt, der auslösende Vorgang lief aber weiter. Stornieren Sie die Rechnung und klicken Sie auf „Berichtigen“, um eine zu erstellen."
 
+#: haflinger_saddle/submit.py
+#, python-brace-format
+msgid "The invoice is submitted without an e-invoice: making it stopped ({0}), but what submitted the invoice went on. Cancel and amend the invoice to make one."
+msgstr "Die Rechnung ist ohne E-Rechnung gebucht: Ihre Erstellung brach ab ({0}), der auslösende Vorgang lief aber weiter. Stornieren Sie die Rechnung und klicken Sie auf „Berichtigen“, um eine zu erstellen."
+
 #: haflinger_saddle/mapping/purchase_invoice.py
 #, python-brace-format
 msgid "The invoice number is longer than the {0} characters ERPNext keeps, with each `<` that starts a tag written as `&lt;`"

@@ -24,6 +24,7 @@ from haflinger import (
     write_cii,
 )
 from haflinger.pdf import extract_xml
+from rq.timeouts import JobTimeoutException
 
 from haflinger_saddle import codes, kept, submit
 from haflinger_saddle.invoice_fields import (
@@ -101,6 +102,26 @@ def throw(doc, invoice: Invoice) -> Invoice:
     return invoice
 
 
+def meet_a_deadlock(doc, invoice: Invoice) -> Invoice:
+    raise frappe.QueryDeadlockError("Example")
+
+
+def lose_the_connection(doc, invoice: Invoice) -> Invoice:
+    raise frappe.db.OperationalError(2013, "Lost connection to server during query")
+
+
+def run_out_of_time(doc, invoice: Invoice) -> Invoice:
+    raise JobTimeoutException("Example")
+
+
+def wait_for_a_lock(doc, invoice: Invoice) -> Invoice:
+    raise frappe.QueryTimeoutError("Example")
+
+
+def name_an_unknown_column(doc, invoice: Invoice) -> Invoice:
+    raise frappe.db.OperationalError(1054, "Unknown column 'custom_example'")
+
+
 def return_nothing(doc, invoice: Invoice) -> None:
     pass
 
@@ -122,6 +143,10 @@ class SubmitTestCase(GatherTestCase):
         frappe.clear_messages()
         # The cache outlasts the rollback that ends each test, and names repeat in the next.
         submit.forget_all_attempts()
+        # So do the callbacks for after a commit, which a full rollback drops: a test that
+        # stops a submit leaves its note for the next test's commit otherwise.
+        frappe.db.after_commit.reset()
+        self.addCleanup(frappe.db.after_commit.reset)
         self.addCleanup(submit.forget_all_attempts)
 
     def without_post_code(self) -> str:
@@ -687,6 +712,43 @@ class TestHook(SubmitTestCase):
     def test_a_function_that_raises_refuses_the_submit_with_its_message(self):
         with self.patch_hooks({HOOK: [_hook(fail)]}):
             self.assert_refused(self.sales_invoice(), _hook(fail), "The register is unreachable")
+
+    def test_a_deadlock_in_a_function_stops_the_submit(self):
+        # As without the app, not a refusal the bookkeeper corrects, as for printing
+        # (REQ-002-PRS-F013, REQ-002-PRS-F005).
+        for function, raised in (
+            (meet_a_deadlock, frappe.QueryDeadlockError),
+            (lose_the_connection, frappe.db.OperationalError),
+            (run_out_of_time, JobTimeoutException),
+        ):
+            invoice = self.sales_invoice()
+            with (
+                self.subTest(function.__name__),
+                self.patch_hooks({HOOK: [_hook(function)]}),
+                self.assertRaises(raised),
+            ):
+                invoice.submit()
+            self.assertIsNone(submit.last_attempt(invoice.name))
+
+    def test_a_query_error_in_a_function_refuses_the_submit(self):
+        # After an unknown column, the transaction goes on.
+        with self.patch_hooks({HOOK: [_hook(name_an_unknown_column)]}):
+            self.assert_refused(self.sales_invoice(), "custom_example")
+
+    def test_a_wait_for_a_lock_once_written_says_the_invoice_is_submitted(self):
+        # Submitted without validation, the e-invoice is made once the submit is written.
+        invoice = self.sales_invoice()
+        invoice.flags.ignore_validate = True
+        with (
+            self.patch_hooks({HOOK: [_hook(wait_for_a_lock)]}),
+            self.assertRaises(frappe.QueryTimeoutError),
+        ):
+            invoice.submit()
+        # The caller, as Auto Repeat, commits what is there.
+        frappe.db.after_commit.run()
+        attempt = submit.last_attempt(invoice.name)
+        self.assertIsNotNone(attempt)
+        self.assertIn("submitted without an e-invoice", attempt["message"])
 
     def test_a_message_a_function_shows_itself_is_shown_once(self):
         with self.patch_hooks({HOOK: [_hook(throw)]}):
