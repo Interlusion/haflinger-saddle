@@ -143,8 +143,8 @@ def tracked() -> list[Path]:
 def test_no_tracked_file_holds_a_companys_host_address_or_identifier() -> None:
     found: list[str] = []
     for path in tracked():
-        if path.name == "uv.lock":
-            continue  # the hashes of packages, read by uv only
+        if path.name in ("uv.lock", "package-lock.json"):
+            continue  # the packages' sources and hashes, read by uv and npm only
         try:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError, FileNotFoundError:

@@ -26,13 +26,15 @@ updates:
     groups:
       python:
         update-types: [minor, patch]
-  # The images of CI's tools (actionlint, gitleaks, lychee, semgrep, veraPDF), pinned by digest;
-  # outside .github/, where GitHub refused Dependabot's pull request for them (2026-12-11).
+  # The images of CI's tools (actionlint, gitleaks, lychee, semgrep, veraPDF, and Node for the
+  # JavaScript check), pinned by digest; outside .github/, where GitHub refused Dependabot's pull
+  # request for them (2026-12-11).
   - package-ecosystem: docker
     directories:
       [
         /tool-images/actionlint,
         /tool-images/gitleaks,
+        /tool-images/javascript,
         /tool-images/lychee,
         /tool-images/semgrep,
         /tool-images/verapdf,
@@ -41,8 +43,23 @@ updates:
       interval: weekly
     cooldown:
       default-days: 14
+    # Node's next major version is raised by hand, to the next long-term support one.
+    ignore:
+      - dependency-name: node
+        update-types: [version-update:semver-major]
     groups:
       images:
+        update-types: [minor, patch]
+  # The JavaScript check's prettier and eslint, as tool-images/javascript/package-lock.json pins
+  # them.
+  - package-ecosystem: npm
+    directory: /tool-images/javascript
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      javascript:
         update-types: [minor, patch]
   # The test site's images (ADR-002): ERPNext's within version 16, as ERPNext 17 is a change of
   # the app's bounds in pyproject.toml; MariaDB's and Valkey's.

@@ -3,7 +3,7 @@
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-12-11 |
+| **Date** | 2026-12-12 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context
@@ -46,7 +46,7 @@ Tried on 2026-12-01 with ERPNext's official image `frappe/erpnext:v16.55.0`, Mar
 - **What bench writes, kept where Frappe needs it**: `flit_core` and the version in `__init__.py`; Frappe's semgrep rules in CI, pinned to a commit, for what they find in Frappe apps, such as methods open to guests, methods that change data on a GET request, and SQL built from strings; they don't find a missing permission check, which the app's tests and review cover. Frappe Cloud's system packages go into the current `[tool.frappe-cloud]` table ([ADR-001](ADR-001-a-frappe-app.md)), not the older one.
 - **ruff as in Haflinger**: 4 spaces, lines of 100 and Haflinger's strict rule set, which catches mistakes such as a bare `except` or SQL built from strings before review. Files Frappe generates in tabs are reformatted once; the type hints Frappe writes into a DocType's controller keep the file's indentation, so saving a DocType doesn't undo it. Two settings for Frappe: `typing-modules = ["frappe.types.DF"]`, so that ruff reads `DF.Literal["Draft", "Sent"]` in those hints as `Literal`, and the pytest rules off for the Frappe layer's tests, which are unittest classes.
 - **uv beside bench**: uv locks the development tools and the dependencies the mapping's tests need, and runs the checks, as in Haflinger: mdformat, the link, workflow and secrets checks, and `uv audit` of the lock. Today's `pyproject.toml`, which holds only the checks' tools, is merged with the one `bench new-app` writes.
-- **JavaScript** for the buttons in ERPNext's forms: prettier and eslint, as bench configures them, from the first JavaScript file on.
+- **JavaScript** for the buttons in ERPNext's forms: prettier and eslint, from an image of their own as the other checks' tools (`scripts/check-js.sh`), with the app's own settings rather than bench's: 4 spaces and lines of 100, as its Python, and eslint's recommended rules with the globals Frappe's desk provides.
 
 ## Alternatives Considered
 
