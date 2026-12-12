@@ -17,7 +17,7 @@ Each pull request that changes what an operator or a user sees adds its line und
 
 ## The tested versions
 
-The app's dependencies in `pyproject.toml` pin, by exact version, Haflinger and each package it needs that ERPNext's image lacks (ADR-002), so that the tests, the test site's and pytest's, run with the versions of these that a site installs. Dependabot raises them, each after a week; `scripts/check-pins.sh` fails where the packages the app adds to the test site differ from the pins, as when Haflinger needs a new one or ERPNext's image brings one already, and names what to change.
+The app's dependencies in `pyproject.toml` pin, by exact version, Haflinger and each package it needs that ERPNext's image lacks (ADR-002), so that the tests, the test site's and pytest's, run with the versions of these that a site installs. Dependabot raises them, each after a week, Haflinger only within its minor version: its next minor version is raised by hand after reading its changelog ([development](development.md#updating)); `scripts/check-pins.sh` fails where the packages the app adds to the test site differ from the pins, as when Haflinger needs a new one or ERPNext's image brings one already, and names what to change.
 
 ## Making the release
 

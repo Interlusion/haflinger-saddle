@@ -30,7 +30,7 @@ Haflinger Saddle is a Frappe app that brings e-invoicing into ERPNext, built on 
 | :- | :- |
 | GPL-3.0 | The app imports ERPNext ([ADR-003](adr/ADR-003-licences-and-name.md)) |
 | Runs in a Frappe bench | [ADR-001](adr/ADR-001-a-frappe-app.md) |
-| ERPNext 16 and Frappe 16, Python 3.14; Haflinger and what it brings pinned exactly | [ADR-002](adr/ADR-002-toolchain.md) |
+| ERPNext 16 and Frappe 16, Python 3.14; Haflinger, and each package it needs that ERPNext's image lacks, pinned exactly; those ERPNext's image has come in the bench's versions | [ADR-002](adr/ADR-002-toolchain.md) |
 | Haflinger's public API only, `haflinger` and `haflinger.pdf` | HAFL-ADR-012 |
 | No format knowledge of its own | It lives in Haflinger (HAFL-ADR-001) |
 | "ERPNext" and "Frappe" not in the name | Frappe's trademark policy |
@@ -70,18 +70,20 @@ A Frappe app in the bench, with nothing else to host; XML everywhere, the ZUGFeR
 flowchart TB
     subgraph frappe["Frappe layer: tested in a bench"]
         submit["submit, zugferd, hand_out<br/>(outgoing)"]
-        intake["intake, recognition,<br/>intake_permissions (incoming)"]
-        reading["reading"]
-        shared["gather, codes, code_lists, kept,<br/>invoice_fields, install"]
+        intake["intake, recognition, read_labels,<br/>intake_permissions (incoming)"]
+        shared["gather, codes, code_lists, kept,<br/>invoice_fields, install, database"]
     end
     subgraph plain["Plain Python: tested without a bench"]
         mapping["mapping: sales_invoice, purchase_invoice,<br/>addresses, decimals, identifiers, errors"]
+        reading["reading"]
         child["reading_child<br/>(a process of its own)"]
+        texts["texts"]
     end
     lib["Haflinger"]
     submit --> shared --> mapping --> lib
     intake --> reading -. "file's bytes in, JSON out" .-> child --> lib
     intake --> shared
+    intake --> mapping
 ```
 
 | Block | Does |
@@ -90,24 +92,25 @@ flowchart TB
 | `gather`, `codes`, `code_lists` | Read the invoice and the records it names from ERPNext; turn ERPNext's records into codes and back (REQ-001-PRS-F002); fetch the Commission's code lists (REQ-001-PRS-F008). |
 | `submit`, `zugferd`, `hand_out` | Make the e-invoice at submit, as XML or ZUGFeRD PDF, show its problems, and hand the kept file out by download and e-mail (REQ-002). |
 | `kept` | Keeps an e-invoice with its document, with its SHA-256, and guards the file (REQ-001-PRS-F005 to REQ-001-PRS-F007). |
-| `intake`, `recognition`, `intake_permissions` | The E-Invoice Intake: upload and e-mail, the job that reads it, the company, supplier and items recognized, the draft, and who sees what (REQ-003). |
-| `reading`, `reading_child` | Read one received file through Haflinger in a child process with a time limit ([ADR-004](adr/ADR-004-reading-in-a-child-process.md)). |
-| `invoice_fields`, `install` | The app's fields and settings, and what installing and migrating set up (REQ-001-PRS-NF003). |
+| `intake`, `recognition`, `read_labels`, `intake_permissions` | The E-Invoice Intake: upload and e-mail, the job that reads it, the company, supplier and items recognized, the labels of the terms it shows, the draft, and who sees what (REQ-003). |
+| `reading`, `reading_child` | Read one received file through Haflinger in a child process with a time limit; neither imports Frappe, and pytest tests both without a bench ([ADR-004](adr/ADR-004-reading-in-a-child-process.md)). |
+| `texts` | The app's words, marked for translation, which the modules without Frappe use (REQ-001-PRS-NF004). |
+| `invoice_fields`, `install`, `database` | The app's fields and settings, what installing and migrating set up (REQ-001-PRS-NF003), and the database errors that end the work at hand. |
 
 ## 6. Runtime view
 
 **A sales invoice submitted** (REQ-002-PRS-F003): before the submit writes anything, `submit` gathers the invoice, maps it, lets other apps change the model through `haflinger_saddle_before_write`, and has Haflinger write the CII and check it; a refusal or a blocking finding refuses the submit. Once submitted, the CII is made again only where the invoice changed since, `zugferd` prints the invoice and makes the ZUGFeRD PDF where it can, else the XML stays the e-invoice, or a setting refuses the submit, and `kept` attaches the file. All of it within one time limit (REQ-002-PRS-NF001).
 
-**An e-invoice received** (REQ-003): an upload, or an e-mail an e-mail account appends to the intake, gives an intake, Received, and queues its reading in the `long` queue. The job marks the intake, reads each file in a child process, stores what was read and found, splits off an intake for each further e-invoice, and commits; then it makes the draft of each intake nothing makes wait, each committed on its own. The scheduler finds a reading that stopped or never started (REQ-003-PRS-F002).
+**An e-invoice received** (REQ-003): an upload gives an intake, Received, and queues its reading in the `long` queue. An e-mail an e-mail account appends to the intake (Frappe makes that intake) queues a job in the `long` queue that takes its first 50 attachments onto the intake, or onto a new one where Frappe added the e-mail to an earlier intake, and then queues the reading; a taking that fails gives the intake Failed (REQ-003-PRS-F004). The job marks the intake, reads each file in a child process, stores what was read and found, splits off an intake for each further e-invoice, and commits; then it makes the draft of each intake nothing makes wait, each committed on its own. The scheduler finds a reading that stopped, and queues again a reading or a taking that never started (REQ-003-PRS-F002).
 
 ## 7. Deployment view
 
-One bench, as any Frappe app: the web workers make outgoing e-invoices at submit, a worker for the `long` queue reads incoming ones, the scheduler fetches e-mails and finds stopped readings. Ghostscript and Frappe's Chromium are system programs the ZUGFeRD PDF needs; Haflinger starts Saxon in a process of its own beside each process that checks an e-invoice. The [install guide](../guides/install.md) has the setup, the memory and the site-wide settings.
+One bench, as any Frappe app: the e-invoice is made in the process that submits the sales invoice, a web worker for the form and the REST API, a worker for the `short` queue for a bulk submit of 20 invoices or more, and a worker for the `long` queue for Auto Repeat. A worker for the `long` queue also takes a received e-mail's attachments and reads incoming e-invoices; the scheduler fetches e-mails and finds stopped readings. Ghostscript and Frappe's Chromium, which the ZUGFeRD PDF needs, are needed wherever invoices are submitted; Haflinger starts Saxon in a process of its own beside each process that checks an e-invoice. The [install guide](../guides/install.md) has the setup, the memory and the site-wide settings.
 
 ## 8. Crosscutting concepts
 
 - **Amounts as `Decimal`**, at the precision ERPNext keeps them, without float arithmetic (REQ-001-PRS-NF001).
-- **Received content is text:** each value from a received file is escaped and cut before a field the desk shows holds it; received and held files are only downloaded (REQ-003-PRS-F009).
+- **Received content is text:** each value from a received file is cut, and its markup escaped, before an intake's field holds it. Text written into ERPNext's records, as the draft's bill number, item names, part numbers and remarks, and a supplier the app creates, has each `<` that starts a tag written as `&lt;`, and is cut to ERPNext's 140 characters (REQ-003-PRS-NF004). Received and held files are only downloaded (REQ-003-PRS-F009).
 - **The app's records are the app's:** what was read, the kept e-invoices and their files are written by the app alone, and a save that changes them is refused (REQ-001-PRS-F007, REQ-003-PRS-NF002).
 - **Problems in the user's words:** each refusal and finding names its rule or term, severity and, where known, the field and row (REQ-001-PRS-F004).
 - **Specs first:** a changed behaviour starts in a spec, then its test, then the code ([development guide](../guides/development.md)).
