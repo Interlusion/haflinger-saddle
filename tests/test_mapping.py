@@ -1846,6 +1846,40 @@ def test_the_invoice_with_skonto_is_written_in_both_profiles(profile: str) -> No
 # The fields the terms come from, for the findings (REQ-001-PRS-F004)
 
 
+def test_a_group_partly_from_an_item_template_names_no_own_reason() -> None:
+    values = {
+        "items": [line(1), line(2)],
+        "taxes": [tax(VAT_19, 0.0, 0.0)],
+        "net_total": 200.0,
+        "total_taxes_and_charges": 0.0,
+        "base_total_taxes_and_charges": 0.0,
+        "grand_total": 200.0,
+        "tax_exemption_reason": "Steuerfrei nach § 4 Nr. 14 UStG",
+    }
+    mixed = records(invoice=values, line_codes=[codes("E"), codes("E", item_template=True)])
+    (group,) = to_invoice(mixed).vat_breakdown
+    # The group doesn't take the invoice's text, so a finding on BT-120 names no field of it.
+    assert group.exemption_reason is None
+    assert "BT-120" not in term_labels(mixed)
+    # Beside a group from an item tax template, the exempt group from the invoice's template does.
+    two = records(
+        invoice={
+            **values,
+            "items": [line(1), line(2, item_tax_rate=f'{{"{VAT_19}": 19.0}}')],
+            "taxes": [tax(VAT_19, 0.0, 19.0)],
+            "total_taxes_and_charges": 19.0,
+            "base_total_taxes_and_charges": 19.0,
+            "grand_total": 219.0,
+        },
+        line_codes=[codes("E"), codes("S", item_template=True)],
+    )
+    assert [group.exemption_reason for group in to_invoice(two).vat_breakdown] == [
+        "Steuerfrei nach § 4 Nr. 14 UStG",
+        None,
+    ]
+    assert term_labels(two)["BT-120"] == "Tax Exemption Reason"
+
+
 def test_each_term_names_the_field_the_mapping_filled_it_from() -> None:
     labels = term_labels(records())
     assert labels["BT-2"] == "Posting Date"
