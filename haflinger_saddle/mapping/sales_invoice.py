@@ -1459,6 +1459,11 @@ _INVOICE_TERMS = {
     "BT-109": "net_total",
     "BT-110": "total_taxes_and_charges",
 }
+# BT-84 and BG-17 where ERPNext proposes no bank account: the customer's, else the company's
+# account marked both default and company account (ERPNext's get_default_company_bank_account).
+_NO_BANK_ACCOUNT = N_(
+    "Company Bank Account (Customer) or Is Default Account and Is Company Account (Bank Account)"
+)
 # The terms read from one field of another record, by that field's label.
 _RECORD_TERMS = {
     "BT-6": N_("Default Currency (Company)"),
@@ -1493,8 +1498,9 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
     """The label of the field each term is read from, for the invoice `to_invoice` mapped, so
     that a finding Haflinger names the term for can name the field (REQ-001-PRS-F004): an
     address's field by the invoice's field that names the address, a line's without its row. A
-    term worked out from several fields, such as a total of the lines, names none. In the
-    language `translate` gives, as Frappe's `_` (REQ-001-PRS-NF004)."""
+    term worked out from several fields, such as a total of the lines, names none; one left empty
+    because ERPNext proposes no record, as a bank account, names where ERPNext looks for one. In
+    the language `translate` gives, as Frappe's `_` (REQ-001-PRS-NF004)."""
     invoice = records["invoice"]
     labels: dict[str, str | tuple[str, str]] = {
         term: _LABELS[name] for term, name in _INVOICE_TERMS.items()
@@ -1507,6 +1513,10 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
         labels.pop("BT-73")
         labels.pop("BT-74")
     labels.update(_RECORD_TERMS)
+    # Without an account, where ERPNext looks for one, not the IBAN of one that isn't there;
+    # BG-17 for XRechnung's rule, which names the group.
+    if records["bank_account"] is None:
+        labels["BT-84"] = labels["BG-17"] = _NO_BANK_ACCOUNT
     company = records["company"]
     if _text(company, TAX_NUMBER, label=_TAX_NUMBER) is not None:
         labels["BT-32"] = _TAX_NUMBER
