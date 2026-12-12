@@ -1334,6 +1334,20 @@ def test_a_credit_transfer_without_an_iban_or_bic_states_none(
     ).payment_instructions == PaymentInstructions(means_code="58", remittance_information=NUMBER)
 
 
+def test_a_credit_transfer_without_a_bank_account_names_where_erpnext_takes_it() -> None:
+    # The official rules report the account missing (BR-61); the field to fix is where ERPNext
+    # looks for the account, not the IBAN of one that isn't there.
+    labels = term_labels(records(bank_account=None))
+    where = (
+        "Company Bank Account (Customer) or Is Default Account and Is Company Account "
+        "(Bank Account)"
+    )
+    # BR-61, and on XRechnung BR-DE-23-a, which names BG-17.
+    assert (labels["BT-84"], labels["BG-17"]) == (where, where)
+    assert term_labels(records())["BT-84"] == "IBAN (Bank Account)"
+    assert "BG-17" not in term_labels(records())
+
+
 def test_a_bic_without_an_iban_states_no_account() -> None:
     # The official rules then report the account missing (BR-61).
     assert to_invoice(
