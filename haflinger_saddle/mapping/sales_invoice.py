@@ -718,8 +718,8 @@ def _seller(records: Records) -> Party:
         label = _LABELS["company_tax_id"]
         raise MappingError(
             N_(
-                "{0} holds {1}, which is neither a VAT identifier nor the {2}: enter the VAT "
-                "identifier, or clear it"
+                "{0} holds {1}, which is neither a VAT identifier nor the {2}: an Accounts "
+                "Manager enters the VAT identifier as the company's Tax ID, or clears it"
             ),
             Text(label),
             repr(tax_id),

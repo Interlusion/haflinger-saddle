@@ -483,10 +483,16 @@ def next_step(doc: Document, *, may_change: bool, may_create_supplier: bool) -> 
         ).format(doc.earlier)
     if doc.status != "Waiting":
         return None
-    if not doc.company:
+    if not doc.company and frappe.has_permission("Company", "write"):
         return _(
             "Choose the company, save, then click Create draft. So that the next e-invoice is "
             "recognized, enter the company's VAT ID as its Tax ID."
+        )
+    if not doc.company:
+        return _(
+            "Choose the company, save, then click Create draft. So that the next e-invoice is "
+            "recognized, ask someone who may change companies, as an Accounts Manager, to enter "
+            "the company's VAT ID as its Tax ID."
         )
     if not doc.supplier and may_create_supplier:
         return _(
@@ -496,7 +502,7 @@ def next_step(doc: Document, *, may_change: bool, may_create_supplier: bool) -> 
     if not doc.supplier:
         return _(
             "Choose the supplier, save, then click Create draft; where it is a new one, ask "
-            "someone who may create suppliers."
+            "someone who may create suppliers, as a Purchase Master Manager."
         )
     # The type code named at the operator's Create draft, which the differing files or the known
     # number went to already (REQ-003-PRS-F015).
@@ -525,11 +531,17 @@ def _draft_step(doc: Document) -> str:
     if any(reason.startswith(_text(_unit_template(lang).split("{0}")[0])) for lang in languages):
         no_unit = any(_text(_no_unit(lang)) in reason for lang in languages)
         if any(not row.uom for row in doc.units) and no_unit:
+            if frappe.has_permission("Common Code", "write"):
+                return _(
+                    "Pick the unit of measure for each code under Units, save, then click Create "
+                    "draft. So that the next e-invoice takes a code no unit carries, link its unit "
+                    "to it in the code list of units: open the code's Common Code and add the UOM "
+                    "under Applies To."
+                )
             return _(
                 "Pick the unit of measure for each code under Units, save, then click Create "
-                "draft. So that the next e-invoice takes a code no unit carries, link its unit to "
-                "it in the code list of units: open the code's Common Code and add the UOM under "
-                "Applies To."
+                "draft. So that the next e-invoice takes a code no unit carries, ask a System "
+                "Manager to link its unit to it in the code list of units."
             )
         if any(not row.uom for row in doc.units):
             return _(
