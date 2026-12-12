@@ -51,7 +51,7 @@ flowchart LR
         app["Haflinger Saddle"]
         lib["Haflinger"]
     end
-    gs["Ghostscript, Chromium<br/>(system programs, optional)"]
+    gs["Ghostscript (system program),<br/>Frappe's Chromium in the bench<br/>(optional)"]
 
     operator --> erpnext
     erpnext -- "sales invoice, its PDF" --> app

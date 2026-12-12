@@ -90,7 +90,8 @@ In Haflinger Saddle Settings: the **Default e-invoice profile** for customers wi
 | Records a supplier's tax ID | Accounts User and Purchase Manager |
 | Adds an IBAN to a supplier | Accounts User; the bank, where ERPNext doesn't have it yet, a System Manager adds |
 | Teaches an item its supplier part number at submit | Item Manager, else the number isn't recorded |
-| Links codes, changes the app's settings | System Manager |
+| Links codes in the code lists, changes the app's settings | System Manager |
+| Enters or corrects a unit's code in its own Common Code field | Item Manager |
 
 An intake is opened only by a user who may create its company's purchase invoices, as Accounts Users and Accounts Managers, and by the Administrator; a System Manager needs one of those roles too, and a Purchase Master Manager without Accounts User creates suppliers in the supplier list, not from an intake. The intake hides a button its user may not use. The Purchase Invoice list leads to the intake list, where e-invoices are uploaded.
 
@@ -119,7 +120,7 @@ A draft shows the e-invoice's Skonto, and warns until the payment schedule holds
 
 Each e-mail that arrives in the mailbox becomes an intake, with one intake for each e-invoice it holds (REQ-003-PRS-F004). The app has no mail code of its own: an ERPNext e-mail account fetches the e-mails and creates the intake.
 
-1. **Use a mailbox of its own for invoices**, such as `rechnungen@example.com`, which only ERPNext reads. An e-mail opened in a mail client first is marked as read, and ERPNext fetches only unread e-mails unless told otherwise.
+1. **Use a mailbox of its own for invoices**, such as `rechnungen@example.com`, which only ERPNext reads, and an e-mail account of its own for it. Frappe records no IMAP folder on an e-mail, so once the account, or any one of its IMAP folders, has E-Invoice Intake as Append To, every e-mail the account receives becomes an intake, whatever its own folder appends to, and its attachments are seen by who may create purchase invoices for the intake's company (REQ-003-PRS-NF001). An e-mail opened in a mail client first is marked as read, and ERPNext fetches only unread e-mails unless told otherwise.
 2. **Create an Email Account** for it, with Enable Incoming ticked.
    - With IMAP (Use IMAP ticked): in the IMAP Folder table, add the folder, usually `INBOX`, with Append To set to **E-Invoice Intake**. Where people read the mailbox too, set Email Sync Option to **ALL**. The first fetch then takes the folder's existing e-mails too, up to Initial Sync Count, each as an intake: start with an empty folder, or lower the count.
    - Without IMAP: set Append To on the account to **E-Invoice Intake**.

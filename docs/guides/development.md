@@ -24,7 +24,7 @@ haflinger_saddle/           the app's package
   public/js/                the forms' scripts, which `hooks.py` names
   patches/                  the app's patches, which patches.txt names, run at `bench migrate`
   config/, templates/       as `bench new-app` writes them
-tests/                      pytest: the mapping's tests and the repository's
+tests/                      pytest: the mapping's and the reading's tests, and the repository's
   site/                     the test site: compose.yml, Dockerfile, setup.sh, new-site.sh;
                             the install check's site: install.sh
 scripts/
@@ -88,7 +88,7 @@ uv audit --locked           # known vulnerabilities in uv.lock
 
 ## Tests
 
-|  | The mapping and the repository | The Frappe layer |
+|  | The mapping, the reading and the repository | The Frappe layer |
 | :- | :- | :- |
 | Where | `tests/` | `haflinger_saddle/tests/`, files named `test_*.py` |
 | Runner | pytest, without a bench | Frappe's runner, in the test site |
@@ -97,7 +97,7 @@ uv audit --locked           # known vulnerabilities in uv.lock
 
 `scripts/test.sh` runs both; without the test site it runs pytest and says that it skipped the rest. Further arguments go to the runner: `scripts/test.sh pytest -k docs`.
 
-The mapping's tests take plain data, as a document's `as_dict()` gives it: numbers as floats, as ERPNext hands them over (`3.0` for a quantity of three). That the mapping imports nothing of Frappe is checked twice: ruff refuses such an import in `haflinger_saddle/mapping/`, and a test imports the mapping where stand-ins for Frappe and ERPNext would notice.
+The mapping's tests take plain data, as a document's `as_dict()` gives it: numbers as floats, as ERPNext hands them over (`3.0` for a quantity of three). That the mapping and the reading of received files (`reading.py`, `reading_child.py`) import nothing of Frappe is checked twice (ADR-002, ADR-004): ruff refuses such an import in `haflinger_saddle/mapping/`, `reading.py` and `reading_child.py`, and a test imports them where stand-ins for Frappe and ERPNext would notice.
 
 The repository's tests check that the ADR and specs indexes match their documents, that every requirement ID the repository cites exists, and that no file holds a company's host, e-mail address, IBAN or German VAT ID. A new public site or placeholder goes on the list in `tests/test_no_company_data.py`.
 
