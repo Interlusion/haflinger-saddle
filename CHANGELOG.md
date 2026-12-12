@@ -15,6 +15,7 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 ### Fixed
 
 - "Create draft" no longer makes an invoice of a type code the draft doesn't take at once, such as a corrected invoice (`384`), before the intake has named it: where the intake waited for its supplier or more, or its draft was deleted, the first click names the type code and the invoices it corrects, and the next makes the invoice; the intake then says to check them (REQ-003-PRS-F015).
+- The intake's "Record tax ID" button shows also once the draft is made, the usual case for a supplier recognized by name without a tax ID; it was hidden there. It is offered only while the intake waits or has its draft, not once the draft is deleted or cancelled or names another supplier, and not where another supplier holds the tax ID, so that a rejected or misread e-invoice's tax ID doesn't reach a supplier, and no two suppliers share one (REQ-003-PRS-F011).
 
 ## 0.5.0 (2026-12-11)
 
