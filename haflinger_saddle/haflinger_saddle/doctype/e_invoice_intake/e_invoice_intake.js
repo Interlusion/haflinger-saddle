@@ -36,6 +36,8 @@ frappe.ui.form.on("E-Invoice Intake", {
 			return;
 		}
 		if (frm.doc.status === "Draft made" && !cancelled) {
+			// Where a supplier found by name usually ends up (REQ-003-PRS-F011).
+			offer_tax_id(frm);
 			return;
 		}
 		if (frm.doc.status !== "Closed") {
@@ -78,13 +80,19 @@ frappe.ui.form.on("E-Invoice Intake", {
 		if (frm.doc.status === "Waiting" && supplier_wanted && !frm.is_dirty()) {
 			frm.add_custom_button(__("Create supplier"), () => call(frm, "create_supplier"));
 		}
-		const tax_id = frm.doc.__onload?.tax_id_offer;
-		if (tax_id && !frm.is_dirty()) {
-			const label = __("Record tax ID {0}", [frappe.utils.escape_html(tax_id)]);
-			frm.add_custom_button(label, () => call(frm, "record_tax_id"));
-		}
+		offer_tax_id(frm);
 	},
 });
+
+// The tax ID the intake's supplier lacks recorded, where the server offers it
+// (REQ-003-PRS-F011).
+function offer_tax_id(frm) {
+	const tax_id = frm.doc.__onload?.tax_id_offer;
+	if (tax_id && !frm.is_dirty()) {
+		const label = __("Record tax ID {0}", [frappe.utils.escape_html(tax_id)]);
+		frm.add_custom_button(label, () => call(frm, "record_tax_id"));
+	}
+}
 
 // Whether the intake is saved: a company or supplier chosen but not saved would be lost.
 function saved(frm) {

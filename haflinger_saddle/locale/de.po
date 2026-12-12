@@ -1969,6 +1969,10 @@ msgid "The supplier was created without an address: the e-invoice gives {0}."
 msgstr "Der Lieferant wurde ohne Adresse angelegt: Die E-Rechnung nennt {0}."
 
 #: haflinger_saddle/intake.py
+msgid "The tax ID is recorded only while the intake waits or has its draft for its supplier, and while no other supplier holds it."
+msgstr "Das Feld „Steuernummer“ wird nur übernommen, solange der Eingang wartet oder seinen Entwurf für seinen Lieferanten hat und kein anderer Lieferant diese Steuernummer führt."
+
+#: haflinger_saddle/intake.py
 #, python-brace-format
 msgid "The totals couldn't be checked: {0}"
 msgstr "Die Summen konnten nicht geprüft werden: {0}"

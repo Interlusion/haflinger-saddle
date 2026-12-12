@@ -2814,6 +2814,68 @@ class TestDraft(DraftTestCase):
         doc.db_set("differ", 1)
         self.assertIn("type code", self.next_step(doc))
 
+    def test_the_tax_id_is_offered_also_once_the_draft_is_made(self):
+        # A supplier found by name with no tax ID: nothing to wait for, so the draft is made.
+        seller = self.unique("Example Werkstatt")
+        name = self.supplier(seller)
+        doc = self.intake_of(
+            number=self.unique("R"), seller=seller, seller_vat=THIRD_VAT, iban=OTHER_IBAN
+        )
+        self.draft(doc)
+        shown = frappe.get_doc(DOCTYPE, doc.name)
+        shown.run_method("onload")
+        self.assertEqual(shown.get_onload().get("tax_id_offer"), THIRD_VAT)
+        intake.record_tax_id(doc.name)
+        self.assertEqual(frappe.db.get_value("Supplier", name, "tax_id"), THIRD_VAT)
+
+    def test_no_tax_id_is_offered_for_another_supplier_or_a_closed_intake(self):
+        seller = self.unique("Example Werkstatt")
+        name = self.supplier(seller)
+        doc = self.intake_of(
+            number=self.unique("R"), seller=seller, seller_vat=THIRD_VAT, iban=OTHER_IBAN
+        )
+        draft = self.draft(doc)
+        # The operator moved the draft to another supplier: the e-invoice isn't that one's.
+        other = self.supplier(self.unique("Example Andere"))
+        frappe.db.set_value(PURCHASE_INVOICE, draft.name, "supplier", other)
+        self.assertIsNone(intake.tax_id_offer(doc))
+        with self.assertRaises(frappe.ValidationError):
+            intake.record_tax_id(doc.name)
+        frappe.db.set_value(PURCHASE_INVOICE, draft.name, "supplier", name)
+        self.assertEqual(intake.tax_id_offer(doc), THIRD_VAT)
+        # Rejected: the draft deleted and the intake closed.
+        frappe.delete_doc(PURCHASE_INVOICE, draft.name)
+        doc.reload()
+        self.assertIsNone(intake.tax_id_offer(doc))
+        intake.close(doc.name, "Example reason")
+        doc.reload()
+        self.assertEqual(doc.status, "Closed")
+        self.assertIsNone(intake.tax_id_offer(doc))
+        self.assertIsNone(frappe.db.get_value("Supplier", name, "tax_id"))
+
+    def test_no_tax_id_is_offered_for_a_cancelled_draft_or_that_another_supplier_holds(self):
+        seller = self.unique("Example Werkstatt")
+        name = self.supplier(seller)
+        doc = self.intake_of(
+            number=self.unique("R"), seller=seller, seller_vat=THIRD_VAT, iban=OTHER_IBAN
+        )
+        draft = self.draft(doc)
+        draft.submit()
+        self.assertEqual(intake.tax_id_offer(doc), THIRD_VAT)
+        draft.cancel()
+        self.assertIsNone(intake.tax_id_offer(doc))
+        # Its amendment names the supplier again.
+        amended = frappe.copy_doc(draft)
+        amended.docstatus, amended.amended_from = 0, draft.name
+        amended.insert()
+        self.assertEqual(intake.tax_id_offer(doc), THIRD_VAT)
+        # A supplier created since holds it: a second one would make both wait.
+        self.supplier(self.unique("Example Werkstatt GmbH"), "DE 555 666 772")
+        self.assertIsNone(intake.tax_id_offer(doc))
+        with self.assertRaises(frappe.ValidationError):
+            intake.record_tax_id(doc.name)
+        self.assertIsNone(frappe.db.get_value("Supplier", name, "tax_id"))
+
     def test_a_line_without_an_item_is_noted(self):
         doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"))
         self.assertFalse(self.draft(doc).items[0].item_code)

@@ -27,8 +27,9 @@ intake no one has touched yet takes an e-mail; one whose take failed is read aga
 the e-mail again.
 
 Reading recognizes the company and the supplier, or says why not; while the intake waits, the
-operator can choose either, or create the supplier from the e-invoice, and record the
-e-invoice's tax ID for a supplier without one (REQ-003-PRS-F010 to REQ-003-PRS-F012). The reason
+operator can choose either, or create the supplier from the e-invoice, and, also once the
+draft is made for it, record the e-invoice's tax ID for a supplier without one
+(REQ-003-PRS-F010 to REQ-003-PRS-F012). The reason
 an e-invoice read waits for is what is still missing.
 
 Where nothing is missing, reading makes the purchase invoice draft at once; else the operator
@@ -87,7 +88,7 @@ from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.addresses import read_address_fields
 from haflinger_saddle.mapping.decimals import from_stored
 from haflinger_saddle.mapping.errors import MappingError
-from haflinger_saddle.mapping.identifiers import compact
+from haflinger_saddle.mapping.identifiers import compact, same
 from haflinger_saddle.texts import N_
 
 DOCTYPE = "E-Invoice Intake"
@@ -1079,10 +1080,37 @@ def _seller(doc: Document) -> dict[str, Any]:
 
 def tax_id_offer(doc: Document) -> str | None:
     """The tax ID to record for the intake's supplier where it has none: the e-invoice's VAT
-    identifier (BT-31), else its tax number (BT-32) (REQ-003-PRS-F011)."""
-    if not doc.supplier or frappe.db.get_value("Supplier", doc.supplier, "tax_id"):
+    identifier (BT-31), else its tax number (BT-32), while the intake waits or has its draft;
+    once it has its draft, only while the draft, or the last amendment of it, isn't cancelled
+    and names that supplier, as the operator may have moved it to another (REQ-003-PRS-F011)."""
+    if doc.status not in ("Waiting", DRAFT_MADE) or not doc.supplier:
         return None
-    return _tax_id(_seller(doc))
+    # Its draft deleted, as to reject the invoice before closing the intake.
+    if doc.status == "Waiting" and _written(doc.draft_reason, DRAFT_DELETED):
+        return None
+    if doc.purchase_invoice:
+        invoice, docstatus = last_invoice(doc.purchase_invoice)
+        supplier = frappe.db.get_value(PURCHASE_INVOICE, invoice, "supplier")
+        if docstatus not in (0, 1) or supplier != doc.supplier:
+            return None
+    if frappe.db.get_value("Supplier", doc.supplier, "tax_id"):
+        return None
+    value = _tax_id(_seller(doc))
+    if value is None or _held_elsewhere(doc.supplier, value):
+        return None
+    return value
+
+
+def _held_elsewhere(supplier: str, tax_id: str) -> bool:
+    """Whether another supplier that isn't disabled holds the tax ID, as recognition compares
+    it: a second would leave both unrecognized by it (REQ-003-PRS-F011)."""
+    held = {tax_id, purchase_invoice.as_data(tax_id)}
+    others = frappe.get_all(
+        "Supplier",
+        filters={"disabled": 0, "name": ["!=", supplier], "tax_id": ["is", "set"]},
+        pluck="tax_id",
+    )
+    return any(other in held or same(other, tax_id) for other in others)
 
 
 def _tax_id(seller: dict[str, Any]) -> str | None:
@@ -1098,8 +1126,15 @@ def record_tax_id(intake: str) -> None:
     doc = frappe.get_doc(DOCTYPE, intake)
     doc.check_permission("write")
     value = tax_id_offer(doc)
-    if value is None:
+    if value is None and _tax_id(_seller(doc)) is None:
         frappe.throw(_("There is no tax ID to record for the intake's supplier."))
+    if value is None:
+        frappe.throw(
+            _(
+                "The tax ID is recorded only while the intake waits or has its draft for its "
+                "supplier, and while no other supplier holds it."
+            )
+        )
     supplier = frappe.get_doc("Supplier", doc.supplier)
     supplier.tax_id = purchase_invoice.as_data(value)
     supplier.save()
