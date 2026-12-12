@@ -3203,6 +3203,48 @@ class TestERPNextRefuses(DraftTestCase):
         self.assertFalse(frappe.db.exists(PURCHASE_INVOICE, {"bill_no": number}))
         self.assertFalse(doc.purchase_invoice)
 
+    def test_a_draft_refused_for_permissions_says_why_and_whose(self):
+        doc = self.intake_of(
+            number=self.unique("R"),
+            seller=self.unique("Anders"),
+            seller_vat=None,
+            iban=OTHER_IBAN,
+        )
+        doc.supplier = self.seller()
+        doc.save()
+        # A bookkeeper whose purchase invoices are for another supplier alone.
+        user = "einkauf-andere@example.com"
+        if not frappe.db.exists("User", user):
+            frappe.get_doc(
+                {
+                    "doctype": "User",
+                    "email": user,
+                    "first_name": "Example",
+                    "send_welcome_email": 0,
+                    "roles": [{"role": "Accounts User"}],
+                }
+            ).insert(ignore_permissions=True)
+        frappe.get_doc(
+            {
+                "doctype": "User Permission",
+                "user": user,
+                "allow": "Supplier",
+                "for_value": self.supplier(self.unique("Example Andere")),
+                "apply_to_all_doctypes": 0,
+                "applicable_for": PURCHASE_INVOICE,
+            }
+        ).insert(ignore_permissions=True)
+        self.addCleanup(frappe.set_user, "Administrator")
+        frappe.set_user(user)
+        intake.make_draft(doc, by_operator=True)
+        self.assertEqual(doc.status, "Waiting")
+        self.assertFalse(doc.purchase_invoice)
+        self.assertNotIn("PermissionError", doc.draft_reason)
+        # ERPNext's reason: the supplier the user may not book for, not only a missing right.
+        self.assertIn(self.seller(), doc.draft_reason)
+        self.assertIn(user, doc.draft_reason)
+        self.assertNotIn("., with", doc.draft_reason)
+
     def test_erpnexts_check_of_supplier_invoice_numbers_refuses_a_known_one(self):
         frappe.db.set_single_value("Accounts Settings", "check_supplier_invoice_uniqueness", 1)
         number = self.unique("R")
