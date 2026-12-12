@@ -4495,6 +4495,56 @@ class TestSubmit(DraftTestCase):
         rows = frappe.get_doc("Item", code).supplier_items
         self.assertEqual([row.supplier_part_no for row in rows], [part_no])
 
+    def test_a_part_number_held_as_received_stays_with_its_item(self):
+        # As an earlier version stored it, and Frappe keeps a typed one (REQ-003-PRS-NF004).
+        part_no = f"X<Y{frappe.generate_hash(length=6)}"
+        old = frappe.get_doc("Item", item(self.unique("Example Alt"), "Nos"))
+        old.append("supplier_items", {"supplier": self.seller(), "supplier_part_no": part_no})
+        old.save()
+        self.assertEqual(old.supplier_items[0].supplier_part_no, part_no)
+        code = item(self.unique("Example Neu"), "Nos")
+        doc = self.intake_of(number=self.unique("R"), period=True, part_no=escape(part_no))
+        draft = self.draft(doc)
+        self.assertEqual(draft.items[0].item_code, old.name)
+        draft.items[0].item_code = code
+        draft.save()
+        draft.submit()
+        self.assertEqual(frappe.get_doc("Item", code).supplier_items, [])
+        doc = self.intake_of(number=self.unique("R"), period=True, part_no=escape(part_no))
+        self.assertEqual(self.draft(doc).items[0].item_code, old.name)
+        # Held escaped, with the line holding it as received, as the reviewer typed it.
+        part_no = f"X<Z{frappe.generate_hash(length=6)}"
+        escaped = frappe.get_doc("Item", item(self.unique("Example Alt"), "Nos"))
+        escaped.append(
+            "supplier_items",
+            {"supplier": self.seller(), "supplier_part_no": part_no.replace("<", "&lt;")},
+        )
+        escaped.save()
+        code = item(self.unique("Example Neu"), "Nos")
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        draft.items[0].haflinger_supplier_part_no = part_no
+        draft.items[0].item_code = code
+        draft.save()
+        draft.submit()
+        self.assertEqual(frappe.get_doc("Item", code).supplier_items, [])
+
+    def test_a_part_number_another_item_has_in_other_case_is_learnt(self):
+        # Recognition compares exactly: another item's `abc-1` doesn't recognize `ABC-1`.
+        part_no = self.unique("sp").upper()
+        other = frappe.get_doc("Item", item(self.unique("Example Alt"), "Nos"))
+        other.append(
+            "supplier_items", {"supplier": self.seller(), "supplier_part_no": part_no.lower()}
+        )
+        other.save()
+        code = item(self.unique("Example Neu"), "Nos")
+        draft = self.draft(self.intake_of(number=self.unique("R"), period=True, part_no=part_no))
+        self.assertFalse(draft.items[0].item_code)
+        draft.items[0].item_code = code
+        draft.save()
+        draft.submit()
+        rows = frappe.get_doc("Item", code).supplier_items
+        self.assertEqual([row.supplier_part_no for row in rows], [part_no])
+
     def test_a_part_number_only_a_disabled_item_has_is_learnt(self):
         part_no = self.unique("SP")
         old = frappe.get_doc("Item", item(self.unique("Example Alt"), "Nos"))
@@ -4576,6 +4626,24 @@ class TestSubmit(DraftTestCase):
         draft.submit()
         (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
         frappe.db.delete("File", row.file)
+        amended = self.amend(draft)
+        self.assertEqual(amended.get(kept.TABLE), [])
+        self.refused(amended, "has no kept e-invoice")
+        # Its record kept, its bytes gone from disk, as a site restored without its files.
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        draft = self.draft(doc)
+        draft.submit()
+        (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
+        os.remove(frappe.get_doc("File", row.file).get_full_path())
+        amended = self.amend(draft)
+        self.assertEqual(amended.get(kept.TABLE), [])
+        self.refused(amended, "has no kept e-invoice")
+        # Or no longer one of the intake's own private files.
+        doc = self.intake_of(number=self.unique("R"), period=True)
+        draft = self.draft(doc)
+        draft.submit()
+        (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
+        frappe.db.set_value("File", row.file, "is_private", 0)
         amended = self.amend(draft)
         self.assertEqual(amended.get(kept.TABLE), [])
         self.refused(amended, "has no kept e-invoice")
