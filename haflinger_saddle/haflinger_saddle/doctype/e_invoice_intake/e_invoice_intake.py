@@ -43,7 +43,10 @@ class EInvoiceIntake(Document):
         if self.read_values:
             notes = intake.read_notes(self.read_values, self.supplier)
             self.set_onload("haflinger_notes", notes.warnings)
+            # For its supplier, while it offers to add to it (REQ-003-PRS-F019).
             accounts = intake.offered(notes.unknown_accounts)
+            if accounts and not intake.offers_for_supplier(self):
+                accounts = []
             self.set_onload("haflinger_unknown_accounts", accounts)
             # The bank of each, by the BIC the e-invoice states, for the bank account
             # (REQ-003-PRS-F019).
