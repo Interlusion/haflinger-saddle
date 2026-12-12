@@ -1775,6 +1775,8 @@ def test_a_tax_id_beside_the_tax_number_that_isnt_a_vat_identifier_is_refused() 
     with pytest.raises(MappingError) as refused:
         to_invoice(records(company=company, invoice={"company_tax_id": "DE123.456.789"}))
     assert (refused.value.term, refused.value.field) == ("BT-31", "Company Tax ID")
+    # A field of the company, which whoever submits may only read.
+    assert "an Accounts Manager" in refused.value.reason
     # The tax number in both fields, or none in Tax ID, is no conflict.
     for tax_id in ("12/345/67890", None):
         seller = to_invoice(records(company=company, invoice={"company_tax_id": tax_id})).seller

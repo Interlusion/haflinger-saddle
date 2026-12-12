@@ -561,7 +561,9 @@ class TestSubmit(SubmitTestCase):
         invoice = self.sales_invoice(
             items=[{"item_code": self.services, "qty": 1, "rate": 50, "uom": "Box"}]
         )
-        self.assert_refused(invoice, "Box", "Applies To", "Common Code")
+        self.assert_refused(
+            invoice, "Box", "Applies To", "Common Code", "System Manager", "Item Manager"
+        )
 
     def test_a_user_who_may_not_submit_gets_no_e_invoice(self):
         user = "example-no-submit@example.com"
