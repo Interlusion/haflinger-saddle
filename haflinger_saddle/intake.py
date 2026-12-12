@@ -2964,6 +2964,13 @@ def keep_for_amendment(invoice: Document, method: str | None = None) -> None:
             }
             if not frappe.db.exists("File", attached):
                 return
+            # Read as `_keep_e_invoices` reads it: its bytes may be gone from disk or unreadable,
+            # or the file no longer one of the intake's own private files.
+            try:
+                _own_file(doc, row.file).get_content(encodings=())
+            except OSError, frappe.ValidationError:
+                frappe.clear_last_message()
+                return
     _keep_e_invoices(doc, invoice)
 
 
@@ -2985,15 +2992,19 @@ def learn_part_numbers(invoice: Document, method: str | None = None) -> None:
         part_nos.add(part_no)
         # Another item that counts with it for the supplier keeps it alone, so that it still
         # recognizes one (REQ-003-PRS-F017).
-        holders = frappe.get_all(
+        # Received or escaped, whichever the line holds, as `_item` matches it, and exactly: the
+        # database compares without regard to case (REQ-003-PRS-NF004).
+        held = {part_no, part_no.replace("&lt;", "<"), purchase_invoice.no_tags(part_no)}
+        rows = frappe.get_all(
             "Item Supplier",
             filters={
                 "parenttype": "Item",
                 "supplier": invoice.supplier,
-                "supplier_part_no": part_no,
+                "supplier_part_no": ["in", sorted(held)],
             },
-            pluck="parent",
+            fields=["parent", "supplier_part_no"],
         )
+        holders = [row.parent for row in rows if row.supplier_part_no in held]
         if set(_counting(holders)) - {line.item_code}:
             continue
         item = frappe.get_doc("Item", line.item_code)
