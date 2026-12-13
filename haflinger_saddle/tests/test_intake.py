@@ -867,6 +867,15 @@ class TestIntakeLifecycle(IntakeTestCase):
         scheduled = frappe.get_hooks("scheduler_events")
         self.assertIn("haflinger_saddle.intake.find_stopped", scheduled.get("all", []))
 
+    def test_a_reading_counts_as_stopped_once_its_job_is_surely_ended(self):
+        with patch.object(frappe, "enqueue") as enqueue:
+            intake._queue("INTAKE-EXAMPLE")
+        # RQ's timeout for the job, and the minute and a half its worker takes at most to end a
+        # job past it.
+        self.assertGreater(intake.STOPPED_AFTER, enqueue.call_args.kwargs["timeout"] + 90)
+        # Found within 15 minutes of the start, with Frappe's scheduler looking every 4.
+        self.assertLessEqual(intake.STOPPED_AFTER + 4 * 60, 15 * 60)
+
 
 EVIL = "../../evil<script>.html"
 HTML = b"<script>alert('Example')</script>"

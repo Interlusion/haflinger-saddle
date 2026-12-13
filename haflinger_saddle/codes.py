@@ -344,11 +344,16 @@ def country_code(
     return code.upper()
 
 
-def country_name(code: str) -> str | None:
-    """The one Country whose code, in capital letters, is the code; None where none or several
-    are."""
+def _countries(code: str) -> list[str]:
+    """The Countries whose code, in capital letters, is the code, by name."""
     candidates = frappe.get_all("Country", filters={"code": code}, fields=["name", "code"])
-    names = [c.name for c in candidates if (c.code or "").upper() == code]
+    return sorted(c.name for c in candidates if (c.code or "").upper() == code)
+
+
+def country_name(code: str) -> str | None:
+    """The one Country whose code, in capital letters, is the code, as `country_for` takes it;
+    None where none or several are."""
+    names = _countries(code)
     return names[0] if len(names) == 1 else None
 
 
@@ -356,8 +361,7 @@ def country_for(
     code: str, *, term: str | None = None, field: str | None = None, row: int | None = None
 ) -> str:
     """The Country whose code, in capital letters, is the code."""
-    candidates = frappe.get_all("Country", filters={"code": code}, fields=["name", "code"])
-    names = sorted(c.name for c in candidates if (c.code or "").upper() == code)
+    names = _countries(code)
     if not names:
         raise MappingError(
             N_('No Country has the code "{0}"'), code, term=term, field=field, row=row
