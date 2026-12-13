@@ -27,6 +27,7 @@ from unittest.mock import patch
 from xml.sax.saxutils import escape
 
 import frappe
+import redis.exceptions
 from erpnext.accounts.doctype.purchase_invoice.purchase_invoice import PurchaseInvoice
 from erpnext.stock.get_item_details import get_item_tax_map
 from frappe.client import set_value
@@ -1446,6 +1447,22 @@ class TestEmail(IntakeTestCase):
         # Without the queue, the form still opens, and leaves the check to the step.
         with patch.object(intake, "is_job_enqueued", side_effect=ConnectionError("Example")):
             self.assertEqual(self.offered(doc), {"close", "read_again"})
+
+    def test_several_intakes_are_closed_where_the_queue_does_not_answer(self):
+        # The e-mail's intake, which asks the queue whether its e-mail is being taken, is named;
+        # the others are closed (REQ-003-PRS-F002).
+        with (
+            patch.object(intake, "_add_file", side_effect=RuntimeError("Example")),
+            patch("frappe.log_error"),
+        ):
+            (emailed,), _ = self.emailed(("rechnung.xml", ubl_invoice()))
+        uploaded = self.read(self.received(("rechnung.xml", ubl_invoice(number="R-2"))))
+        with patch.object(
+            intake, "is_job_enqueued", side_effect=redis.exceptions.ConnectionError("Example")
+        ):
+            refused = intake.close_several([emailed.name, uploaded.name], "Werbung")
+        self.assertEqual([name for name, _why in refused], [emailed.name])
+        self.assertEqual(frappe.db.get_value(DOCTYPE, uploaded.name, "status"), "Closed")
 
     def test_the_intake_frappe_made_for_an_email_is_not_closed_before_it_is_taken(self):
         # Closed, the taking would give the e-mail an intake of its own, and read it.
