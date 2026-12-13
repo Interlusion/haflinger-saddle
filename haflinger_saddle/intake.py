@@ -111,6 +111,8 @@ NOT_STARTED = N_("reading not started")
 TIME_UP = N_("the reading's time was up before the draft was made")
 DRAFT_STOPPED = N_("the draft couldn't be made; an administrator finds why in the Error Log")
 DRAFT_DELETED = N_("draft deleted")
+# Why a step waits for the intake's reading (REQ-003-PRS-F002).
+_BEING_READ = N_("The intake is being read; wait until the reading ends.")
 # RQ's timeout for the reading's job: its own time, and a minute beyond, as the job ends itself
 # within its time.
 _JOB_TIMEOUT = JOB_TIME_LIMIT + 60
@@ -405,12 +407,9 @@ def _untouched(intake: str | None) -> Document | None:
 @frappe.whitelist(methods=["POST"])
 def close(intake: str, reason: str | None = None) -> None:
     """The intake Closed by the operator, with the reason, also in its timeline, as when the
-    invoice is rejected, unless it has a draft, other than a cancelled purchase invoice, or is
-    being read (REQ-003-PRS-F002); one holding an e-invoice it read is marked so, for good
-    (REQ-003-PRS-NF001)."""
-    doc = _changeable(intake, closing=True)
-    if doc.status == "Closed":
-        frappe.throw(_("The intake is closed already."))
+    invoice is rejected, unless `_close_refusal` says why not (REQ-003-PRS-F002); one holding an
+    e-invoice it read is marked so, for good (REQ-003-PRS-NF001)."""
+    doc = _changeable(intake, _close_refusal)
     if not (reason or "").strip():
         frappe.throw(
             _("Give the reason for closing the intake, such as why the invoice is rejected.")
@@ -471,6 +470,9 @@ def next_step(doc: Document, *, may_change: bool, may_create_supplier: bool) -> 
             "The intake waits for its reading, which takes a few minutes. Where every new intake "
             "stays Received, no worker for the long queue runs: tell the administrator."
         )
+    # As while its draft is made at once: no step is taken meanwhile (REQ-003-PRS-F002).
+    if being_read(doc.reading_started):
+        return _(_BEING_READ)
     if doc.status == "Draft made":
         return _invoice_step(doc.purchase_invoice, may_change=may_change)
     if not may_change:
@@ -515,10 +517,15 @@ def next_step(doc: Document, *, may_change: bool, may_create_supplier: bool) -> 
             "recognized, ask someone who may change companies, as an Accounts Manager, to enter "
             "the company's VAT ID as its Tax ID."
         )
-    if not doc.supplier and may_create_supplier:
+    if not doc.supplier and may_create_supplier and _create_supplier_refusal(doc) is None:
         return _(
             "Choose the supplier, or click Create supplier where it is a new one; save, then "
             "click Create draft."
+        )
+    if not doc.supplier and may_create_supplier:
+        return _(
+            "Choose the supplier, save, then click Create draft; where it is a new one, create "
+            "it under Supplier, as the e-invoice names no seller (BT-27)."
         )
     if not doc.supplier:
         return _(
@@ -670,18 +677,11 @@ def _invoice_step(name: str, *, may_change: bool) -> str | None:
 @frappe.whitelist(methods=["POST"])
 def read_again(intake: str) -> None:
     """The intake Received again, without what was read and found, and its reading queued, unless
-    it has a draft or is being read (REQ-003-PRS-F002). An intake of an e-mail without files, as
-    one whose take failed or never ran, takes the e-mail's attachments again, unless their taking
-    waits or runs already (REQ-003-PRS-F004)."""
-    doc = _changeable(intake)
-    if doc.purchase_invoice:
-        invoice = last_invoice(doc.purchase_invoice)[0]
-        frappe.throw(
-            _("The intake keeps its purchase invoice {0}; it isn't read again.").format(invoice)
-        )
+    `_read_again_refusal` says why not (REQ-003-PRS-F002). An intake of an e-mail without files,
+    as one whose take failed or never ran, takes the e-mail's attachments again
+    (REQ-003-PRS-F004)."""
+    doc = _changeable(intake, _read_again_refusal)
     email = None if doc.files else _email_of(doc)
-    if email and is_job_enqueued(_take_job(email)):
-        frappe.throw(_("The e-mail is being taken; wait until it is, then read the intake again."))
     held = _clear(doc)
     doc.status, doc.reason, doc.reading_started = "Received", None, None
     for row in doc.files:
@@ -706,21 +706,92 @@ def _email_of(doc: Document) -> str | None:
     )
 
 
-def _changeable(intake: str, *, closing: bool = False) -> Document:
-    """The intake, where the user may change it, it has no draft, or, `closing` it, a cancelled
-    purchase invoice, and it isn't being read."""
+def _changeable(intake: str, refusal: Callable[[Document], str | None]) -> Document:
+    """The intake, where the user may change it and `refusal` finds nothing against the step."""
     doc = frappe.get_doc(DOCTYPE, intake)
     doc.check_permission("write")
-    cancelled = closing and last_invoice(doc.purchase_invoice or "")[1] == 2
-    if doc.status == "Draft made" and not cancelled:
-        frappe.throw(_("The intake has a draft; it is closed with its purchase invoice."))
-    _refuse_while_read(doc)
+    if why := refusal(doc):
+        frappe.throw(why)
     return doc
 
 
-def _refuse_while_read(doc: Document) -> None:
+def offers(doc: Document, *, may_change: bool, may_create_supplier: bool) -> dict[str, bool]:
+    """The steps the intake's form offers its user, each where the step's own refusal finds
+    nothing against it, so that the form offers no step the server refuses (REQ-003-PRS-F001).
+    Whether its e-mail is being taken is asked of the queue once; where the queue doesn't
+    answer, the form offers the steps and leaves the check to the step."""
+    taken = False
+    if may_change:
+        try:
+            taken = _being_taken(doc)
+        except Exception:  # noqa: BLE001 - the form opens without the queue; the step checks
+            taken = False
+    return {
+        "close": may_change and _close_refusal(doc, taken=taken) is None,
+        "read_again": may_change and _read_again_refusal(doc, taken=taken) is None,
+        "create_draft": may_change and _create_draft_refusal(doc) is None,
+        "create_supplier": may_change
+        and may_create_supplier
+        and _create_supplier_refusal(doc) is None,
+    }
+
+
+def _close_refusal(doc: Document, *, taken: bool | None = None) -> str | None:
+    """Why the intake can't be closed: it is closed, has a draft, other than a cancelled purchase
+    invoice, is being read, or its e-mail is being taken, which would give the e-mail an intake
+    of its own again (REQ-003-PRS-F002)."""
+    if doc.status == "Closed":
+        return _("The intake is closed already.")
+    if doc.status == "Draft made" and last_invoice(doc.purchase_invoice or "")[1] != 2:
+        return _("The intake has a draft; it is closed with its purchase invoice.")
     if being_read(doc.reading_started):
-        frappe.throw(_("The intake is being read; wait until the reading ends."))
+        return _(_BEING_READ)
+    if _being_taken(doc) if taken is None else taken:
+        return _("The e-mail is being taken; wait until it is, then close the intake.")
+    return None
+
+
+def _read_again_refusal(doc: Document, *, taken: bool | None = None) -> str | None:
+    """Why the intake isn't read again: it has a draft, is being read, keeps its purchase
+    invoice, or its e-mail's attachments are being taken (REQ-003-PRS-F002)."""
+    if doc.status == "Draft made":
+        return _("The intake has a draft; it is closed with its purchase invoice.")
+    if being_read(doc.reading_started):
+        return _(_BEING_READ)
+    if doc.purchase_invoice:
+        invoice = last_invoice(doc.purchase_invoice)[0]
+        return _("The intake keeps its purchase invoice {0}; it isn't read again.").format(invoice)
+    if _being_taken(doc) if taken is None else taken:
+        return _("The e-mail is being taken; wait until it is, then read the intake again.")
+    return None
+
+
+def _create_draft_refusal(doc: Document) -> str | None:
+    """Why the operator can't make the intake's draft: it is being read, or doesn't wait with its
+    company, supplier and what was read (REQ-003-PRS-F002, REQ-003-PRS-F015)."""
+    if being_read(doc.reading_started):
+        return _(_BEING_READ)
+    if doc.status != "Waiting" or not doc.company or not doc.supplier or not doc.read_values:
+        return _("A draft is made only of an intake waiting with its company and supplier.")
+    return None
+
+
+def _create_supplier_refusal(doc: Document) -> str | None:
+    """Why the operator can't create the supplier from the intake: it doesn't wait for one, or its
+    e-invoice names no seller (BT-27) (REQ-003-PRS-F012); nor while it is being read
+    (REQ-003-PRS-F002)."""
+    if being_read(doc.reading_started):
+        return _(_BEING_READ)
+    if doc.status != "Waiting" or doc.supplier or not _seller(doc).get("name"):
+        return _("The intake isn't waiting for a supplier the e-invoice names.")
+    return None
+
+
+def _being_taken(doc: Document) -> bool:
+    """Whether the intake is an e-mail's without files whose taking of the attachments waits or
+    runs (REQ-003-PRS-F004)."""
+    email = None if doc.files else _email_of(doc)
+    return bool(email and is_job_enqueued(_take_job(email)))
 
 
 def being_read(started: datetime | None) -> bool:
@@ -1190,11 +1261,8 @@ def create_supplier(intake: str) -> str:
     on: its name (BT-27), as tax ID its VAT identifier (BT-31), else its tax number (BT-32), its
     address (BG-5) where it has the parts ERPNext requires, and no bank account; what the address
     lacks is said on the intake (REQ-003-PRS-F012)."""
-    doc = frappe.get_doc(DOCTYPE, intake)
-    doc.check_permission("write")
+    doc = _changeable(intake, _create_supplier_refusal)
     seller = _seller(doc)
-    if doc.status != "Waiting" or doc.supplier or not seller.get("name"):
-        frappe.throw(_("The intake isn't waiting for a supplier the e-invoice names."))
     # Text from the e-invoice without tags (REQ-003-PRS-NF004).
     fields = {
         name: purchase_invoice.as_data(value) if isinstance(value, str) else value
@@ -1686,11 +1754,7 @@ def create_draft(intake: str) -> None:
     for a known invoice number, PDF and XML that differ, or another type code, which gives an
     invoice once the intake's reason names it; before, the intake waits naming it
     (REQ-003-PRS-F014, REQ-003-PRS-F015)."""
-    doc = frappe.get_doc(DOCTYPE, intake)
-    doc.check_permission("write")
-    _refuse_while_read(doc)
-    if doc.status != "Waiting" or not doc.company or not doc.supplier or not doc.read_values:
-        frappe.throw(_("A draft is made only of an intake waiting with its company and supplier."))
+    doc = _changeable(intake, _create_draft_refusal)
     make_draft(doc, by_operator=True)
     _save(doc)
 
@@ -2683,17 +2747,7 @@ def payment_notes(model: Any, supplier: str | None) -> tuple[list[str], list[str
     notes: list[str] = []
     unknown: list[str] = []
     if supplier:
-        rows = frappe.get_all(
-            "Bank Account",
-            filters={"party_type": "Supplier", "party": supplier, "disabled": 0},
-            fields=["iban", "bank_account_no"],
-        )
-        known = {
-            account
-            for row in rows
-            for value in (row.iban, row.bank_account_no)
-            if (account := compact(value))
-        }
+        known = recognition.held_accounts(supplier).get(supplier, set())
         for account, payee in purchase_invoice.unknown_accounts(model, known):
             unknown.append(account)
             if payee:

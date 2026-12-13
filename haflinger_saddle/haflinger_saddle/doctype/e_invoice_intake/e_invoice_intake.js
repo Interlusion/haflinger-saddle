@@ -29,18 +29,12 @@ frappe.ui.form.on("E-Invoice Intake", {
         frm.haflinger_next = next_step
             ? frm.dashboard.set_headline_alert(frappe.utils.escape_html(next_step), "blue")
             : null;
-        const being_read = frm.doc.__onload?.being_read;
-        // One in Draft made is closed only with its purchase invoice cancelled.
-        const cancelled = frm.doc.__onload?.cancelled_invoice;
-        if (frm.is_new() || !frm.has_perm("write") || being_read) {
+        if (frm.is_new() || !frm.has_perm("write") || frm.doc.__onload?.being_read) {
             return;
         }
-        if (frm.doc.status === "Draft made" && !cancelled) {
-            // Where a supplier found by name usually ends up (REQ-003-PRS-F011).
-            offer_tax_id(frm);
-            return;
-        }
-        if (frm.doc.status !== "Closed") {
+        // Each step where the server takes it, as it said when the form loaded.
+        const offers = frm.doc.__onload?.offers || {};
+        if (offers.close) {
             // With the reason, as why the invoice is rejected (REQ-003-PRS-F002).
             frm.add_custom_button(__("Close"), () => {
                 // Asked before the reason is typed, which a save first would lose.
@@ -55,31 +49,28 @@ frappe.ui.form.on("E-Invoice Intake", {
                 );
             });
         }
-        // Nor is one that keeps its purchase invoice read again.
-        if (frm.doc.status === "Draft made" || frm.doc.purchase_invoice) {
-            return;
-        }
         // A closed intake read again may get its draft at once (REQ-003-PRS-F002).
-        frm.add_custom_button(__("Read again"), () => {
-            if (frm.doc.status !== "Closed") {
-                call(frm, "read_again");
-                return;
-            }
-            frappe.confirm(
-                __(
-                    "Read the closed intake again? Where its e-invoice is read, its draft may be made at once.",
-                ),
-                () => call(frm, "read_again"),
-            );
-        });
+        if (offers.read_again) {
+            frm.add_custom_button(__("Read again"), () => {
+                if (frm.doc.status !== "Closed") {
+                    call(frm, "read_again");
+                    return;
+                }
+                frappe.confirm(
+                    __(
+                        "Read the closed intake again? Where its e-invoice is read, its draft may be made at once.",
+                    ),
+                    () => call(frm, "read_again"),
+                );
+            });
+        }
         // The draft made by the operator, with what was chosen or picked (REQ-003-PRS-F015).
-        if (frm.doc.status === "Waiting" && frm.doc.company && frm.doc.supplier) {
+        if (offers.create_draft) {
             frm.add_custom_button(__("Create draft"), () => call(frm, "create_draft"));
         }
         // The supplier created from the e-invoice, or the tax ID it lacks recorded
-        // (REQ-003-PRS-F011, REQ-003-PRS-F012).
-        const supplier_wanted = !frm.doc.supplier && frm.doc.__onload?.may_create_supplier;
-        if (frm.doc.status === "Waiting" && supplier_wanted && !frm.is_dirty()) {
+        // (REQ-003-PRS-F011, REQ-003-PRS-F012); not with a supplier chosen but not saved.
+        if (offers.create_supplier && !frm.is_dirty()) {
             frm.add_custom_button(__("Create supplier"), () => call(frm, "create_supplier"));
         }
         offer_tax_id(frm);

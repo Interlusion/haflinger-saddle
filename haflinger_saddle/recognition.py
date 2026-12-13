@@ -146,10 +146,23 @@ def _accounts(values: Mapping[str, Any], seller: Mapping[str, Any]) -> set[str]:
 
 
 def _account_owners(accounts: set[str]) -> set[str]:
-    """The suppliers holding one of the IBANs in a bank account that isn't disabled."""
+    """The suppliers holding one of the accounts."""
+    return {party for party, held in held_accounts().items() if held & accounts}
+
+
+def held_accounts(supplier: str | None = None) -> dict[str, set[str]]:
+    """The accounts each supplier, or the one given, holds in its bank accounts that aren't
+    disabled, as IBAN or account number, compacted: what recognizes a supplier by account and
+    what the IBAN warning counts as known (REQ-003-PRS-F011, REQ-003-PRS-F019)."""
+    filters = {"party_type": "Supplier", "disabled": 0}
+    if supplier:
+        filters["party"] = supplier
     rows = frappe.get_all(
-        "Bank Account",
-        filters={"party_type": "Supplier", "disabled": 0, "iban": ["is", "set"]},
-        fields=["party", "iban"],
+        "Bank Account", filters=filters, fields=["party", "iban", "bank_account_no"]
     )
-    return {row.party for row in rows if compact(row.iban) in accounts}
+    held: dict[str, set[str]] = {}
+    for row in rows:
+        for value in (row.iban, row.bank_account_no):
+            if account := compact(value):
+                held.setdefault(row.party, set()).add(account)
+    return held

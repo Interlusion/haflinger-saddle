@@ -17,26 +17,25 @@ class EInvoiceIntake(Document):
         # Its purchase invoice draft, as a link (REQ-003-PRS-F001).
         self.set_onload("draft_html", intake.draft_html(self))
         # The tax ID to offer for a supplier without one, to a user who may change suppliers
-        # (REQ-003-PRS-F011), and whether the user may create a supplier (REQ-003-PRS-F012).
+        # (REQ-003-PRS-F011).
         if self.supplier and frappe.has_permission("Supplier", "write", doc=self.supplier):
             self.set_onload("tax_id_offer", intake.tax_id_offer(self))
-        may_create = frappe.has_permission("Supplier", "create")
-        self.set_onload("may_create_supplier", may_create)
-        # What the operator does next, of what the user may do (REQ-003-PRS-F001).
+        # The steps the form offers, each where the user may take it and the server takes it:
+        # Close, Read again, Create draft, Create supplier (REQ-003-PRS-F002, REQ-003-PRS-F012,
+        # REQ-003-PRS-F015).
         may_change = self.has_permission("write")
+        may_create = frappe.has_permission("Supplier", "create")
+        offers = intake.offers(
+            self, may_change=bool(may_change), may_create_supplier=bool(may_create)
+        )
+        self.set_onload("offers", offers)
+        # What the operator does next, of what the user may do (REQ-003-PRS-F001).
         next_step = intake.next_step(
             self, may_change=bool(may_change), may_create_supplier=bool(may_create)
         )
         self.set_onload("next_step", next_step)
-        # Whether it is being read, for the form to offer Close and Read again otherwise
-        # (REQ-003-PRS-F002).
+        # Whether it is being read, for the form to offer nothing meanwhile (REQ-003-PRS-F002).
         self.set_onload("being_read", intake.being_read(self.reading_started))
-        # Whether its purchase invoice is cancelled, for the form to offer Close
-        # (REQ-003-PRS-F002).
-        cancelled = bool(self.purchase_invoice) and (
-            intake.last_invoice(self.purchase_invoice)[1] == 2
-        )
-        self.set_onload("cancelled_invoice", cancelled)
         # The warnings of an account the supplier doesn't hold, and of what is paid already, the
         # accounts to offer adding, and the Skonto (REQ-003-PRS-F019, REQ-003-PRS-F024,
         # REQ-003-PRS-F025).

@@ -275,6 +275,10 @@ msgstr "Wählen Sie den Lieferanten, oder klicken Sie auf Lieferant anlegen, wen
 msgid "Choose the supplier, save, then click Create draft; where it is a new one, ask someone who may create suppliers, as a Purchase Master Manager."
 msgstr "Wählen Sie den Lieferanten, speichern Sie, dann klicken Sie auf Entwurf erstellen; ist er neu, bitten Sie jemanden, der Lieferanten anlegen darf, etwa mit der Rolle „Leiter Einkaufsstammdaten“."
 
+#: haflinger_saddle/intake.py
+msgid "Choose the supplier, save, then click Create draft; where it is a new one, create it under Supplier, as the e-invoice names no seller (BT-27)."
+msgstr "Wählen Sie den Lieferanten, speichern Sie, dann klicken Sie auf Entwurf erstellen; ist er neu, legen Sie ihn unter Lieferant an, da die E-Rechnung keinen Verkäufer nennt (BT-27)."
+
 #: haflinger_saddle/zugferd.py
 msgid "Chromium: installed, or not needed by the default print format"
 msgstr "Chromium: installiert, oder für das Standard-Druckformat nicht nötig"
@@ -1790,6 +1794,10 @@ msgstr "Das ZUGFeRD-PDF der E-Rechnung kann nicht erstellt werden, daher wird di
 #, python-brace-format
 msgid "The e-invoice's warnings couldn't be worked out: {0}"
 msgstr "Die Warnungen der E-Rechnung konnten nicht ermittelt werden: {0}"
+
+#: haflinger_saddle/intake.py
+msgid "The e-mail is being taken; wait until it is, then close the intake."
+msgstr "Die E-Mail wird gerade übernommen; warten Sie, bis das geschehen ist, dann schließen Sie den Eingang."
 
 #: haflinger_saddle/intake.py
 msgid "The e-mail is being taken; wait until it is, then read the intake again."
