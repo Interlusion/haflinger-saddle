@@ -681,7 +681,7 @@ def read_again(intake: str) -> None:
     as one whose take failed or never ran, takes the e-mail's attachments again
     (REQ-003-PRS-F004)."""
     doc = _changeable(intake, _read_again_refusal)
-    email = None if doc.files else _email_of(doc)
+    email = _email_to_take(doc)
     held = _clear(doc)
     doc.status, doc.reason, doc.reading_started = "Received", None, None
     for row in doc.files:
@@ -788,10 +788,16 @@ def _create_supplier_refusal(doc: Document) -> str | None:
 
 
 def _being_taken(doc: Document) -> bool:
-    """Whether the intake is an e-mail's without files whose taking of the attachments waits or
-    runs (REQ-003-PRS-F004)."""
-    email = None if doc.files else _email_of(doc)
+    """Whether the taking of the e-mail the intake takes when read again waits or runs
+    (REQ-003-PRS-F004)."""
+    email = _email_to_take(doc)
     return bool(email and is_job_enqueued(_take_job(email)))
+
+
+def _email_to_take(doc: Document) -> str | None:
+    """The e-mail whose attachments an intake without files takes when it is read again, as one
+    whose take failed or never ran; the refusals wait for that taking (REQ-003-PRS-F004)."""
+    return None if doc.files else _email_of(doc)
 
 
 def being_read(started: datetime | None) -> bool:
@@ -876,7 +882,7 @@ def _queue_again(intake: str) -> None:
         return
     doc = frappe.get_doc(DOCTYPE, intake)
     # An e-mail's intake whose attachments weren't taken; one that took them is read.
-    email = None if doc.files or doc.communication else _email_of(doc)
+    email = None if doc.communication else _email_to_take(doc)
     # A job that waits in a busy queue, or runs, isn't lost.
     if is_job_enqueued(_read_job(intake)) or (email and is_job_enqueued(_take_job(email))):
         return
