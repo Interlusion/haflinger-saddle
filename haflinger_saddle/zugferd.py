@@ -132,13 +132,19 @@ def _without_chromium(print_format: str) -> bool:
 
 
 def _print(doc: Document, print_format: str) -> bytes:
-    """ERPNext's print of the invoice, as the desk makes it."""
+    """ERPNext's print of the invoice, as the desk makes it, with the default print format also
+    where its roles leave out the user who submits, as Frappe would quietly print Standard for
+    that user: every customer gets the same print, the one the Chromium check and the language
+    are decided by (REQ-002-PRS-F004)."""
     language = doc.get("language") or (
         print_format != "Standard"
         and frappe.db.get_value("Print Format", print_format, "default_print_language")
     )
     shown = len(frappe.local.message_log)
+    ignored = frappe.flags.ignore_print_format_roles
     try:
+        # Frappe's own way past the roles, as for its preview of a print format.
+        frappe.flags.ignore_print_format_roles = True
         with print_language(language or None):
             return frappe.get_print(
                 doc.doctype,
@@ -155,6 +161,8 @@ def _print(doc: Document, print_format: str) -> bytes:
             raise
         del frappe.local.message_log[shown:]  # shown here, with the step
         raise NoZugferdPdfError(_("printing the invoice"), _cause(error)) from None
+    finally:
+        frappe.flags.ignore_print_format_roles = ignored
 
 
 def _cause(error: Exception) -> str:

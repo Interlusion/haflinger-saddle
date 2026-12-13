@@ -16,6 +16,9 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 - An e-mail's intake can't be closed while the taking of the e-mail's attachments waits or runs, as for reading it again: closed, the taking gave the e-mail an intake of its own, read it and could make its draft, so the rejection didn't hold (REQ-003-PRS-F002).
 - A supplier whose bank account holds the e-invoice's account as Bank Account No, not as IBAN, is recognized by it, as the IBAN warning already counted it (REQ-003-PRS-F011).
 - The intake's form offers Close, Read again, Create draft and Create supplier only where the server then takes the step; Create supplier, and the next step naming it, are no longer offered for an e-invoice without the seller's name, which the server refused (REQ-003-PRS-F012).
+- The ZUGFeRD PDF is printed with the default print format also where that format is restricted to roles the submitting user lacks: Frappe printed Standard for that user instead, so the customer's PDF depended on who submitted, and the check for Chromium judged a format that wasn't printed (REQ-002-PRS-F004).
+- A finding of a missing payment means (BG-16, as XRechnung's BR-DE-1) names where the invoice's mode of payment comes from: its payment schedule, or on a POS invoice its payments, and the app's default mode of payment, which alone a return or an opening invoice takes, as ERPNext clears their schedule; one of a missing exemption reason (BT-120, BT-121) names, for each VAT group without one, the template its category comes from, the Sales Taxes and Charges Template or the line's Item Tax Template, and the invoice's own Tax Exemption Reason where the group would take it (REQ-001-PRS-F004).
+- A received e-invoice's refusal names the Purchase Invoice's fields as the form labels them, Accepted Qty and Is Return (Debit Note), not Quantity and Is Return (REQ-001-PRS-F004).
 
 ## 0.6.0 (2026-12-12)
 

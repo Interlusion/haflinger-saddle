@@ -182,6 +182,23 @@ TERM_LABELS: dict[str, str | _OfLine | tuple[str | _OfLine, ...]] = {
 }
 
 
+def _field(term: str) -> str:
+    """The label of the draft's field that holds the term, without its table: what a refusal on
+    the term names, as a finding on it does (REQ-001-PRS-F004)."""
+    held = TERM_LABELS[term]
+    # An _OfLine is a tuple too.
+    first = held if isinstance(held, str | _OfLine) else held[0]
+    return first.label if isinstance(first, _OfLine) else first
+
+
+# The fields of the draft that refusals of other terms name too.
+_QUANTITY = _field("BT-129")
+_IS_RETURN = _field("BT-3")
+_RATE = _field("BT-146")
+_ITEM_NAME = _field("BT-153")
+_DISCOUNT = _field("BT-107")
+
+
 # The fields of a draft of an e-invoice without lines that hold a term beside those above: each
 # line's rate holds its VAT group's taxable amount (REQ-003-PRS-F015).
 _WITHOUT_LINES: dict[str, str | _OfLine | tuple[str | _OfLine, ...]] = {"BT-116": _OfLine("Rate")}
@@ -232,7 +249,9 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
     stated; one without a type code is an invoice otherwise; another type code is refused, unless
     `any_type`, for the operator who makes the draft all the same, which gives an invoice."""
     if not invoice.currency_code:
-        raise MappingError(N_("The e-invoice states no currency"), term="BT-5", field="Currency")
+        raise MappingError(
+            N_("The e-invoice states no currency"), term="BT-5", field=_field("BT-5")
+        )
     totals = invoice.totals
     net_total = totals.total_without_vat if totals is not None else None
     if not invoice.lines and net_total is None:
@@ -258,7 +277,7 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
             ),
             _DATA,
             term="BT-1",
-            field="Supplier Invoice No",
+            field=_field("BT-1"),
         )
     negative = net_total is not None and net_total < 0
     code = invoice.type_code
@@ -269,7 +288,7 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
                 code,
                 net_total,
                 term="BT-109",
-                field="Is Return",
+                field=_IS_RETURN,
             )
         is_return, sign = True, Decimal(-1)
     elif code in (_INVOICE, _CORRECTED, None) and negative:
@@ -288,7 +307,7 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
                 no_tags(str(code)),
                 no_tags(", ".join(corrected)),
                 term="BT-3",
-                field="Is Return",
+                field=_IS_RETURN,
             )
         raise MappingError(
             N_(
@@ -297,7 +316,7 @@ def to_draft(invoice: Invoice, precisions: Precisions, *, any_type: bool = False
             ),
             no_tags(str(code)),
             term="BT-3",
-            field="Is Return",
+            field=_IS_RETURN,
         )
     reports: list[MappingError] = []
     notes: list[Said] = []
@@ -377,7 +396,7 @@ def _summary(
     # As stated: the item name and description are written as their fields keep text.
     shown = invoice.number or "-"
     qty = _stored(
-        Decimal(-1 if is_return else 1), precisions.quantity, term="BG-25", field="Quantity"
+        Decimal(-1 if is_return else 1), precisions.quantity, term="BG-25", field=_QUANTITY
     )
     groups = invoice.vat_breakdown
     for group in groups:
@@ -387,7 +406,7 @@ def _summary(
                 group.category_code or "-",
                 "-" if group.rate is None else _percent(group.rate),
                 term="BT-116",
-                field="Rate",
+                field=_RATE,
             )
     if groups:
         lines: list[DraftLine] = []
@@ -432,7 +451,7 @@ def _summary_line(
 ) -> DraftLine:
     """A line of an e-invoice's totals: its amount, signed as ERPNext stores it, over the
     quantity."""
-    rate = _stored(amount * sign / qty, precisions.rate, term=term, field="Rate")
+    rate = _stored(amount * sign / qty, precisions.rate, term=term, field=_RATE)
     return DraftLine(
         item_name=_cut(str(named)),
         description=as_html(str(named)),
@@ -624,15 +643,17 @@ def _line(
 ) -> DraftLine:
     if not line.item_name:
         raise MappingError(
-            N_("The line has no item name"), term="BT-153", field="Item Name", row=row
+            N_("The line has no item name"), term="BT-153", field=_ITEM_NAME, row=row
         )
     if line.quantity is None:
-        raise MappingError(N_("The line has no quantity"), term="BT-129", field="Quantity", row=row)
+        raise MappingError(N_("The line has no quantity"), term="BT-129", field=_QUANTITY, row=row)
     if line.quantity == 0:
-        raise MappingError(N_("The line's quantity is 0"), term="BT-129", field="Quantity", row=row)
+        raise MappingError(N_("The line's quantity is 0"), term="BT-129", field=_QUANTITY, row=row)
     if not line.unit_code:
-        raise MappingError(N_("The line has no unit code"), term="BT-130", field="UOM", row=row)
-    qty = _stored(line.quantity, precisions.quantity, term="BT-129", field="Quantity", row=row)
+        raise MappingError(
+            N_("The line has no unit code"), term="BT-130", field=_field("BT-130"), row=row
+        )
+    qty = _stored(line.quantity, precisions.quantity, term="BT-129", field=_QUANTITY, row=row)
     reported = len(reports)
     rate = _rate(line, qty, row, precisions, reports, sign=sign)
     net_amount = line.net_amount
@@ -693,7 +714,7 @@ def _rate(
     base = Decimal(1) if line.base_quantity is None else line.base_quantity
     if base <= 0:
         raise MappingError(
-            N_("The line's base quantity is {0}"), base, term="BT-149", field="Rate", row=row
+            N_("The line's base quantity is {0}"), base, term="BT-149", field=_RATE, row=row
         )
     if line.net_price is not None:
         price = line.net_price / base
@@ -701,7 +722,7 @@ def _rate(
             price * qty * sign, net_amount * sign, amount_precision, precisions.rounding
         ):
             try:
-                return _stored(price, precision, term="BT-146", field="Rate", row=row)
+                return _stored(price, precision, term="BT-146", field=_RATE, row=row)
             except MappingError:
                 if net_amount is None:
                     raise
@@ -709,7 +730,7 @@ def _rate(
         raise MappingError(
             N_("The line has no net amount to take its rate from"),
             term="BT-131",
-            field="Rate",
+            field=_RATE,
             row=row,
         )
     price = net_amount / qty
@@ -717,9 +738,9 @@ def _rate(
         rate = price.quantize(Decimal(1).scaleb(-precision), rounding=ROUND_HALF_UP)
     except InvalidOperation:
         raise MappingError(
-            N_("The rate {0} is too large"), price, term="BT-131", field="Rate", row=row
+            N_("The rate {0} is too large"), price, term="BT-131", field=_RATE, row=row
         ) from None
-    rate = _stored(rate, precision, term="BT-131", field="Rate", row=row)
+    rate = _stored(rate, precision, term="BT-131", field=_RATE, row=row)
     if rate != price:
         reports.append(
             MappingError(
@@ -728,7 +749,7 @@ def _rate(
                 net_amount,
                 qty,
                 term="BT-131",
-                field="Rate",
+                field=_RATE,
                 row=row,
             )
         )
@@ -742,13 +763,13 @@ def _charge(charge: AllowanceCharge, row: int, precisions: Precisions, sign: Dec
         raise MappingError(
             N_("The charge has neither reason nor reason code"),
             term="BT-104",
-            field="Item Name",
+            field=_ITEM_NAME,
             row=row,
         )
     if charge.amount is None:
-        raise MappingError(N_("The charge has no amount"), term="BT-99", field="Rate", row=row)
-    qty = _stored(Decimal(1), precisions.quantity, term="BT-99", field="Quantity", row=row)
-    rate = _stored(charge.amount, precisions.rate, term="BT-99", field="Rate", row=row)
+        raise MappingError(N_("The charge has no amount"), term="BT-99", field=_RATE, row=row)
+    qty = _stored(Decimal(1), precisions.quantity, term="BT-99", field=_QUANTITY, row=row)
+    rate = _stored(charge.amount, precisions.rate, term="BT-99", field=_RATE, row=row)
     return DraftLine(
         item_name=_cut(name),
         description=as_html(name),
@@ -771,10 +792,10 @@ def _logistics_charge(
     name = charge.description or str(named)
     if charge.amount is None:
         raise MappingError(
-            N_("The logistics charge has no amount"), term="BT-X-272", field="Rate", row=row
+            N_("The logistics charge has no amount"), term="BT-X-272", field=_RATE, row=row
         )
-    qty = _stored(Decimal(1), precisions.quantity, term="BG-X-42", field="Quantity", row=row)
-    rate = _stored(charge.amount, precisions.rate, term="BT-X-272", field="Rate", row=row)
+    qty = _stored(Decimal(1), precisions.quantity, term="BG-X-42", field=_QUANTITY, row=row)
+    rate = _stored(charge.amount, precisions.rate, term="BT-X-272", field=_RATE, row=row)
     return DraftLine(
         item_name=_cut(name),
         description=as_html(name),
@@ -799,14 +820,14 @@ def _discount(invoice: Invoice, precisions: Precisions, sign: Decimal) -> Decima
             raise MappingError(
                 N_("A document allowance has no amount"),
                 term="BT-92",
-                field="Additional Discount Amount",
+                field=_DISCOUNT,
             )
         total = sum(
             (allowance.amount or Decimal(0) for allowance in invoice.allowances), Decimal(0)
         )
     else:
         return None
-    stored = to_stored(total, precisions.amount, term="BT-107", field="Additional Discount Amount")
+    stored = to_stored(total, precisions.amount, term="BT-107", field=_DISCOUNT)
     return None if stored is None else _signed(stored, sign)
 
 
