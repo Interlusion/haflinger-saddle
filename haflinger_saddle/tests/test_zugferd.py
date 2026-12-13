@@ -206,6 +206,52 @@ class TestZugferdPdf(ZugferdTestCase):
         default = frappe.get_meta("Sales Invoice").default_print_format or "Standard"
         self.assertEqual(printing.call_args.kwargs.get("print_format"), default)
 
+    def test_the_default_print_format_whoever_submits(self):
+        # Also one restricted to a role the user lacks: the customer gets the same PDF.
+        name = f"Example Rechnung {frappe.generate_hash(length=6)}"
+        frappe.get_doc(
+            {
+                "doctype": "Print Format",
+                "name": name,
+                "doc_type": "Sales Invoice",
+                "module": "Haflinger Saddle",
+                "custom_format": 1,
+                "print_format_type": "Jinja",
+                "html": "<p>Example Rechnungsformat {{ doc.name }}</p>",
+                "roles": [{"role": "Accounts Manager"}],
+            }
+        ).insert()
+        frappe.make_property_setter(
+            {
+                "doctype": "Sales Invoice",
+                "doctype_or_field": "DocType",
+                "property": "default_print_format",
+                "value": name,
+            }
+        )
+        self.addCleanup(frappe.clear_cache, doctype="Sales Invoice")
+        user = "example-buchhaltung@example.com"
+        if not frappe.db.exists("User", user):
+            frappe.get_doc(
+                {
+                    "doctype": "User",
+                    "email": user,
+                    "first_name": "Example",
+                    "send_welcome_email": 0,
+                    "roles": [{"role": "Accounts User"}],
+                }
+            ).insert(ignore_permissions=True)
+        invoice = self.sales_invoice()
+        self.addCleanup(frappe.set_user, "Administrator")
+        frappe.set_user(user)
+        invoice.submit()
+        frappe.set_user("Administrator")
+        _, pdf = self.kept_file(invoice)
+        # The PDF's text, as Ghostscript keeps it, without the spaces.
+        self.assertIn(f"ExampleRechnungsformat{invoice.name}", "".join("".join(text(pdf)).split()))
+        # The user's own prints are left to the format's roles.
+        self.assertFalse(frappe.flags.ignore_print_format_roles)
+
     def test_xrechnung_stays_xml(self):
         self.profile("XRechnung", "04011000-12345-67")
         invoice = self.sales_invoice()

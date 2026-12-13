@@ -108,6 +108,7 @@ _LABELS = {
     "to_date": N_("To Date"),
     "net_total": N_("Net Total"),
     "total_taxes_and_charges": N_("Total Taxes and Charges"),
+    "taxes_and_charges": N_("Sales Taxes and Charges Template"),
     "grand_total": N_("Grand Total"),
     "rounding_adjustment": N_("Rounding Adjustment"),
     "is_pos": N_("Include Payment (POS)"),
@@ -131,6 +132,7 @@ _ITEM_LABELS = {
     "description": N_("Description"),
     "item_code": N_("Item"),
     "item_tax_rate": N_("Item Tax Rate"),
+    "item_tax_template": N_("Item Tax Template"),
 }
 _TAX_LABELS = {
     "account_head": N_("Account Head"),
@@ -1274,6 +1276,18 @@ def _takes_own_reason(group: list[_Line]) -> bool:
     )
 
 
+def _states_no_reason(group: list[_Line], *, own_reason: bool) -> bool:
+    """Whether a VAT group whose category states an exemption reason gets none, neither linked to
+    its template nor the invoice's own text (`_vat_breakdown`)."""
+    first = group[0]["codes"]
+    return (
+        first["vat_category"] in _EXEMPTION_CATEGORIES
+        and first["exemption_reason_code"] is None
+        and first["exemption_reason"] is None
+        and not (own_reason and _takes_own_reason(group))
+    )
+
+
 def _allowances(lines: list[_Line]) -> tuple[AllowanceCharge, ...]:
     """BG-20: per VAT category and rate whose lines the additional discount reduced, what it
     took off them."""
@@ -1537,16 +1551,35 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
     # BG-17 for XRechnung's rule, which names the group.
     if records["bank_account"] is None:
         labels["BT-84"] = labels["BG-17"] = _NO_BANK_ACCOUNT
+    # Where the label is one of several fields, any of which gives the term.
+    either: dict[str, list[str | tuple[str, str]]] = {}
+    # Without a mode of payment, where `mode_of_payment` looks for one; BG-16 for XRechnung's
+    # rule, which names the group (BR-DE-1).
+    if records["means_code"] is None:
+        either["BG-16"] = either["BT-81"] = _mode_sources(invoice)
     company = records["company"]
     if _text(company, TAX_NUMBER, label=_TAX_NUMBER) is not None:
         labels["BT-32"] = _TAX_NUMBER
     if _text(company, "register_number", label=_REGISTER_NUMBER) is not None:
         labels["BT-30"] = _REGISTER_NUMBER
     # Where a group states the invoice's own exemption text, as `_vat_breakdown` decides it.
-    if _own_exemption_reason(invoice) is not None and any(
-        _takes_own_reason(group) for group in _groups(_mapped_lines(records)).values()
-    ):
+    # The lines are mapped again only for an invoice with a line whose category states an
+    # exemption reason.
+    exempt = any(codes["vat_category"] in _EXEMPTION_CATEGORIES for codes in records["line_codes"])
+    groups = list(_groups(_mapped_lines(records)).values()) if exempt else []
+    own_reason = _own_exemption_reason(invoice) is not None
+    if own_reason and any(_takes_own_reason(group) for group in groups):
         labels["BT-120"] = _OWN_REASON_LABEL
+    # Each group that states no exemption reason where its category asks for one: where its
+    # reason would come from, as `_vat_breakdown` decides it.
+    places = [
+        place
+        for group in groups
+        if _states_no_reason(group, own_reason=own_reason)
+        for place in _reason_places(group, invoice)
+    ]
+    if places:
+        either["BT-120"] = either["BT-121"] = list(dict.fromkeys(places))
     labels.update({term: (label, _ITEM) for term, label in _LINE_TERMS.items()})
     # BG-6, as `_seller_contact` reads it.
     if _text(invoice, "company_contact_person") is not None:
@@ -1579,13 +1612,50 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
         labels[buyer] = (label, _LABELS["customer_address"])
         if delivery is not None:
             labels[deliver_to] = (label, _LABELS[delivery])
-    # A field of a table or an address, by the field and where it is.
-    return {
-        term: translate(N_("{0} ({1})")).format(translate(label[0]), translate(label[1]))
-        if isinstance(label, tuple)
-        else translate(label)
-        for term, label in labels.items()
-    }
+    translated = {term: _translated(label, translate) for term, label in labels.items()}
+    for term, fields in either.items():
+        named = [_translated(label, translate) for label in fields]
+        translated[term] = named[0]
+        for other in named[1:]:
+            translated[term] = translate(N_("{0} or {1}")).format(translated[term], other)
+    return translated
+
+
+def _translated(label: str | tuple[str, str], translate: Callable[[str], str]) -> str:
+    """A field's label; one of a table or an address, by the field and where it is."""
+    if isinstance(label, tuple):
+        return translate(N_("{0} ({1})")).format(translate(label[0]), translate(label[1]))
+    return translate(label)
+
+
+def _mode_sources(invoice: Mapping[str, object]) -> list[str | tuple[str, str]]:
+    """Where `mode_of_payment` finds the invoice's mode of payment: its payments where it is a POS
+    invoice, else its payment schedule, which ERPNext clears on a return and an opening invoice
+    too (`validate_invoice_documents_schedule`); then the app's setting."""
+    sources: list[str | tuple[str, str]] = []
+    if invoice.get("is_pos"):
+        sources.append(_PAYMENT_LABELS["mode_of_payment"])
+    elif not invoice.get("is_return") and invoice.get("is_opening") != "Yes":
+        sources.append(_SCHEDULE_LABELS["mode_of_payment"])
+    sources.append(DEFAULT_MODE_OF_PAYMENT)
+    return sources
+
+
+def _reason_places(
+    group: list[_Line], invoice: Mapping[str, object]
+) -> list[str | tuple[str, str]]:
+    """Where a VAT group's exemption reason would come from: the template each of its lines takes
+    its category from, to which the reason is linked, and the invoice's own text where the group
+    would take it (`_takes_own_reason`)."""
+    from_item = {line["codes"]["from_item_template"] for line in group}
+    places: list[str | tuple[str, str]] = []
+    if False in from_item:
+        places.append(_LABELS["taxes_and_charges"])
+    if True in from_item:
+        places.append((_ITEM_LABELS["item_tax_template"], _ITEM))
+    if _OWN_REASON in invoice and _takes_own_reason(group):
+        places.append(_OWN_REASON_LABEL)
+    return places
 
 
 def check_seller_named(records: Records, invoice: Invoice) -> None:

@@ -129,11 +129,11 @@ The personas are REQ-001's.
 
 #### REQ-002-PRS-F004: The ZUGFeRD PDF
 
-**Description**: For the profile EN 16931, the e-invoice SHALL be a PDF/A-3 file that holds the written CII byte for byte as its embedded invoice, and whose pages are the sales invoice as submitted, as ERPNext prints it with its default print format, letter head and print language. Printing the invoice SHALL leave it unchanged.
+**Description**: For the profile EN 16931, the e-invoice SHALL be a PDF/A-3 file that holds the written CII byte for byte as its embedded invoice, and whose pages are the sales invoice as submitted, as ERPNext prints it with its default print format, letter head and print language, whoever submits it, also where that format is restricted to roles the user lacks, so that every customer gets the same print. Printing the invoice SHALL leave it unchanged.
 
 **Related URS**: REQ-002-URS-F001 | **Rationale**: [ADR-001](../arc42/adr/ADR-001-a-frappe-app.md) names how: Ghostscript converts ERPNext's PDF, and `haflinger.pdf.embed` embeds the XML. XRechnung goes out as XML, because `embed` takes only CII in the profile EN 16931.
 
-**Definition of Done**: the ZUGFeRD PDF of a sales invoice, of one page and of several pages with a logo in its letter head, passes veraPDF as PDF/A-3 (`scripts/check-pdfa.sh`, on PDFs the test site makes); `haflinger.pdf.extract_xml` gives back the written CII byte for byte; its text is the text of ERPNext's print of the invoice, except for the characters Chromium maps twice (Assumptions); it is printed in the invoice's language and shows what a step after the check changed; an invoice that groups the lines of an item keeps its lines and can be cancelled (`test_zugferd_pdf`, `TestZugferdPdf`, in a bench with Ghostscript).
+**Definition of Done**: the ZUGFeRD PDF of a sales invoice, of one page and of several pages with a logo in its letter head, passes veraPDF as PDF/A-3 (`scripts/check-pdfa.sh`, on PDFs the test site makes); `haflinger.pdf.extract_xml` gives back the written CII byte for byte; its text is the text of ERPNext's print of the invoice, except for the characters Chromium maps twice (Assumptions); it is printed in the invoice's language and shows what a step after the check changed; a default print format restricted to a role the submitting user lacks is the one printed (`test_the_default_print_format_whoever_submits`); an invoice that groups the lines of an item keeps its lines and can be cancelled (`test_zugferd_pdf`, `TestZugferdPdf`, in a bench with Ghostscript).
 
 #### REQ-002-PRS-F005: Without the ZUGFeRD PDF, the XML
 
