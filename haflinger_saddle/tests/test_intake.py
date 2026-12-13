@@ -124,6 +124,13 @@ class IntakeTestCase(SubmitTestCase):
         doc.run_method("onload")
         return doc.get_onload().get("next_step") or ""
 
+    def offered(self, doc) -> set[str]:
+        """What the intake's form offers its user, as it loads: close, read_again, create_draft,
+        create_supplier."""
+        doc = frappe.get_doc(DOCTYPE, doc.name)
+        doc.run_method("onload")
+        return {name for name, offered in (doc.get_onload().get("offers") or {}).items() if offered}
+
     def in_language(self, lang: str) -> None:
         in_language(self, lang)
 
@@ -746,6 +753,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         doc = frappe.get_doc(DOCTYPE, doc.name)
         doc.run_method("onload")
         self.assertTrue(doc.get_onload().get("being_read"))
+        self.assertEqual(self.offered(doc), set())
 
     def test_an_intake_whose_reading_stopped_can_be_closed_without_the_scheduler(self):
         doc = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=16)
@@ -1415,19 +1423,38 @@ class TestEmail(IntakeTestCase):
         )
         self.assertTrue(any("c.txt" in (comment or "") for comment in comments))
 
-    def test_an_email_being_taken_is_not_read_again(self):
+    def test_an_email_being_taken_is_neither_closed_nor_read_again(self):
         with (
             patch.object(intake, "_add_file", side_effect=RuntimeError("Example")),
             patch("frappe.log_error"),
         ):
             (doc,), _ = self.emailed(("rechnung.xml", ubl_invoice()))
+        with patch.object(intake, "is_job_enqueued", return_value=True):
+            for action, args in ((intake.read_again, ()), (intake.close, ("Example reason",))):
+                with (
+                    self.subTest(action.__name__),
+                    patch("frappe.enqueue") as enqueue,
+                    self.assertRaisesRegex(frappe.ValidationError, "being taken"),
+                ):
+                    action(doc.name, *args)
+                enqueue.assert_not_called()
+            self.assertEqual(self.offered(doc), set())
+        self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Failed")
+        self.assertEqual(self.offered(doc), {"close", "read_again"})
+        # Without the queue, the form still opens, and leaves the check to the step.
+        with patch.object(intake, "is_job_enqueued", side_effect=ConnectionError("Example")):
+            self.assertEqual(self.offered(doc), {"close", "read_again"})
+
+    def test_the_intake_frappe_made_for_an_email_is_not_closed_before_it_is_taken(self):
+        # Closed, the taking would give the e-mail an intake of its own, and read it.
+        communication, _ = self.message(("rechnung.xml", ubl_invoice()))
+        name = communication.reference_name
         with (
             patch.object(intake, "is_job_enqueued", return_value=True),
-            patch("frappe.enqueue") as enqueue,
             self.assertRaisesRegex(frappe.ValidationError, "being taken"),
         ):
-            intake.read_again(doc.name)
-        enqueue.assert_not_called()
+            intake.close(name, "Example reason")
+        self.assertEqual(frappe.db.get_value(DOCTYPE, name, "status"), "Received")
 
     def test_an_email_the_app_can_not_take_fails_its_intake(self):
         with (
@@ -1594,7 +1621,9 @@ class RecognitionTestCase(IntakeTestCase):
         )
         return doc.insert(set_name=self.unique(name)).name
 
-    def supplier_account(self, supplier: str, iban: str, disabled: int = 0) -> None:
+    def supplier_account(
+        self, supplier: str, iban: str | None, disabled: int = 0, **fields
+    ) -> None:
         if not frappe.db.exists("Bank", "Example Bank"):
             frappe.get_doc({"doctype": "Bank", "bank_name": "Example Bank"}).insert()
         frappe.get_doc(
@@ -1606,6 +1635,7 @@ class RecognitionTestCase(IntakeTestCase):
                 "party": supplier,
                 "iban": iban,
                 "disabled": disabled,
+                **fields,
             }
         ).insert()
 
@@ -1743,6 +1773,13 @@ class TestSupplier(RecognitionTestCase):
         doc = self.intake_of(seller=seller, seller_vat=None, iban=OTHER_IBAN)
         self.assertEqual(doc.supplier, name)
 
+    def test_an_account_number_recognizes_its_supplier(self):
+        # As the IBAN warning counts it (REQ-003-PRS-F019).
+        name = self.supplier(self.unique("Example Werkstatt"))
+        self.supplier_account(name, None, bank_account_no=OTHER_IBAN.lower())
+        doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None, iban=OTHER_IBAN)
+        self.assertEqual(doc.supplier, name)
+
     def test_a_disabled_account_or_another_payee_recognizes_none(self):
         name = self.supplier(self.unique("Example Werkstatt"))
         self.supplier_account(name, OTHER_IBAN, disabled=1)
@@ -1838,6 +1875,17 @@ class TestSupplierFromIntake(RecognitionTestCase):
             fields=["address_line1", "city", "pincode", "country"],
         )
         self.assertEqual(tuple(address.values()), ("Lieferweg 1", "Berlin", "10115", "Germany"))
+
+    def test_no_supplier_is_offered_without_the_sellers_name(self):
+        doc = self.intake_of(seller="", seller_vat=THIRD_VAT, number=self.unique("R"))
+        self.assertEqual((doc.status, doc.supplier), ("Waiting", None))
+        self.assertNotIn("create_supplier", self.offered(doc))
+        # Where to create it, for a user who may, rather than whom to ask.
+        step = self.next_step(doc)
+        self.assertNotIn("Create supplier", step)
+        self.assertIn("under Supplier", step)
+        with self.assertRaises(frappe.ValidationError):
+            intake.create_supplier(doc.name)
 
     def test_a_supplier_without_a_city_is_created_without_an_address(self):
         doc = self.intake_of(
@@ -2073,11 +2121,12 @@ class TestIntakePermissions(RecognitionTestCase):
             onload = doc.get_onload()
             return (
                 bool(onload.get("tax_id_offer")),
-                bool(onload.get("may_create_supplier")),
+                "create_supplier" in self.offered(doc),
                 bool(onload.get("haflinger_unknown_accounts")),
             )
 
-        self.assertEqual(offers(known), (True, True, True))
+        # Creating a supplier only where it has none.
+        self.assertEqual(offers(known), (True, False, True))
         self.assertTrue(offers(unknown)[1])
         self.assertIn("Create supplier", self.next_step(unknown))
         # An Accounts User may add bank accounts, but neither create nor change suppliers.
@@ -2520,6 +2569,9 @@ class TestDraft(DraftTestCase):
                 with self.assertRaises(frappe.ValidationError):
                     action(each.name)
                 refused.append(action.__name__)
+            # Nor does the form offer or name a step meanwhile.
+            self.assertEqual(self.offered(each), set())
+            self.assertIn("being read", self.next_step(each))
             make_draft(each, **kwargs)
 
         with patch.object(intake, "make_draft", try_then_make), patch("frappe.enqueue"):
@@ -4393,10 +4445,8 @@ class TestSubmit(DraftTestCase):
         with self.assertRaises(frappe.ValidationError):
             intake.close(doc.name, "Example rejected")
         draft.cancel()
-        # The form offers Close for it.
-        form = frappe.get_doc(DOCTYPE, doc.name)
-        form.run_method("onload")
-        self.assertTrue(form.get_onload().get("cancelled_invoice"))
+        # The form offers Close for it, and not to read it again.
+        self.assertEqual(self.offered(doc), {"close"})
         intake.close(doc.name, "Example rejected")
         doc.reload()
         self.assertEqual((doc.status, doc.purchase_invoice), ("Closed", draft.name))
