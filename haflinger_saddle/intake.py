@@ -72,6 +72,7 @@ from frappe.utils import (
     strip_html_tags,
 )
 from frappe.utils.background_jobs import is_job_enqueued
+from redis.exceptions import RedisError
 from rq.timeouts import BaseTimeoutException
 
 from haflinger_saddle import (
@@ -426,7 +427,8 @@ def close(intake: str, reason: str | None = None) -> None:
 @frappe.whitelist(methods=["POST"])
 def close_several(intakes: list[str] | str, reason: str | None = None) -> list[list[str]]:
     """The intakes closed by the operator from the list, with one reason; each that can't be
-    closed, with why, and the others closed (REQ-003-PRS-F002)."""
+    closed, with why, also where the queue doesn't answer whether its e-mail is being taken, and
+    the others closed (REQ-003-PRS-F002)."""
     names = frappe.parse_json(intakes) if isinstance(intakes, str) else intakes
     if not (reason or "").strip():
         frappe.throw(
@@ -437,7 +439,7 @@ def close_several(intakes: list[str] | str, reason: str | None = None) -> list[l
         frappe.db.savepoint("haflinger_close")
         try:
             close(str(name), reason)
-        except (frappe.ValidationError, frappe.PermissionError) as error:
+        except (frappe.ValidationError, frappe.PermissionError, RedisError) as error:
             frappe.db.rollback(save_point="haflinger_close")
             refused.append([str(name), _refusal_text(error)])
     return refused

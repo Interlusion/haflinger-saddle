@@ -19,6 +19,7 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 - The ZUGFeRD PDF is printed with the default print format also where that format is restricted to roles the submitting user lacks: Frappe printed Standard for that user instead, so the customer's PDF depended on who submitted, and the check for Chromium judged a format that wasn't printed (REQ-002-PRS-F004).
 - A finding of a missing payment means (BG-16, as XRechnung's BR-DE-1) names where the invoice's mode of payment comes from: its payment schedule, or on a POS invoice its payments, and the app's default mode of payment, which alone a return or an opening invoice takes, as ERPNext clears their schedule; one of a missing exemption reason (BT-120, BT-121) names, for each VAT group without one, the template its category comes from, the Sales Taxes and Charges Template or the line's Item Tax Template, and the invoice's own Tax Exemption Reason where the group would take it (REQ-001-PRS-F004).
 - A received e-invoice's refusal names the Purchase Invoice's fields as the form labels them, Accepted Qty and Is Return (Debit Note), not Quantity and Is Return (REQ-001-PRS-F004).
+- Closing several intakes from the list, where the job queue doesn't answer whether an e-mail's intake is being taken, names that intake with why and closes the others, instead of failing with none closed (REQ-003-PRS-F002).
 
 ## 0.6.0 (2026-12-12)
 
