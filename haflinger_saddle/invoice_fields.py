@@ -184,27 +184,23 @@ def _derived_delivery_date(doc: Document) -> date | None:
     named = frappe.db.get_value("Sales Invoice", against, DELIVERY_DATE) if against else None
     if named:
         return getdate(named)
-    notes = {item.delivery_note for item in doc.get("items") if item.get("delivery_note")}
-    dates = (
-        frappe.get_all(
-            "Delivery Note",
-            filters={"name": ["in", sorted(notes)], "docstatus": 1},
-            pluck="posting_date",
-        )
-        if notes
-        else []
-    )
-    latest = max(dates, default=None) or doc.get("posting_date")
+    latest = max(_delivery_note_dates(doc), default=None) or doc.get("posting_date")
     return getdate(latest) if latest else None
 
 
 def delivery_period(doc: Document) -> tuple[date, date] | None:
     """The earliest and latest posting date of the submitted delivery notes the lines come from,
     where they differ (REQ-002-PRS-F008)."""
+    dates = _delivery_note_dates(doc)
+    return (min(dates), max(dates)) if len(dates) > 1 else None
+
+
+def _delivery_note_dates(doc: Document) -> set[date]:
+    """The posting dates of the submitted delivery notes the invoice's lines come from."""
     notes = {item.delivery_note for item in doc.get("items") if item.get("delivery_note")}
-    if len(notes) < 2:
-        return None
-    dates = {
+    if not notes:
+        return set()
+    return {
         getdate(posting_date)
         for posting_date in frappe.get_all(
             "Delivery Note",
@@ -212,7 +208,6 @@ def delivery_period(doc: Document) -> tuple[date, date] | None:
             pluck="posting_date",
         )
     }
-    return (min(dates), max(dates)) if len(dates) > 1 else None
 
 
 def _same_date(a: object, b: object) -> bool:

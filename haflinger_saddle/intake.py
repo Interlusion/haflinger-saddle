@@ -111,16 +111,22 @@ NOT_STARTED = N_("reading not started")
 TIME_UP = N_("the reading's time was up before the draft was made")
 DRAFT_STOPPED = N_("the draft couldn't be made; an administrator finds why in the Error Log")
 DRAFT_DELETED = N_("draft deleted")
-# How long after its mark a reading counts as stopped (REQ-003-PRS-F002): 10 minutes, beyond the
-# job's time, the minute RQ gives it beyond that, and the minute and a half after which RQ's
-# worker ends a job past its time at the latest; with Frappe's scheduler looking every 4 minutes,
-# an intake whose reading stopped is found within 15 minutes of the start.
-_QUEUE_SPARE = 60
+# RQ's timeout for the reading's job: its own time, and a minute beyond, as the job ends itself
+# within its time.
+_JOB_TIMEOUT = JOB_TIME_LIMIT + 60
+# The minute and a half after which RQ's worker ends a job past its timeout at the latest.
+_WORKER_GRACE = 90
 # The time for the job that takes an e-mail's attachments onto its intake, in seconds.
 _TAKE_TIME_LIMIT = 300
 # The attachments of one e-mail taken (REQ-003-PRS-F004).
 _ATTACHMENTS = 50
-STOPPED_AFTER = 600
+# How long after its mark a reading counts as stopped (REQ-003-PRS-F002): beyond the job's RQ
+# timeout, its worker's grace and as long again to spare. With Frappe's scheduler looking every
+# 4 minutes, an intake whose reading stopped is found within 15 minutes of the start.
+STOPPED_AFTER = _JOB_TIMEOUT + 2 * _WORKER_GRACE
+# How long an intake stays Received without its reading starting before it is queued again, and
+# as long again before it fails (REQ-003-PRS-F002).
+_NOT_STARTED_AFTER = 10 * 60
 # The longest seller name, invoice number and file name the intake's own fields show, and the
 # longest other text from a received file or about it, as a reason or a finding's text; what was
 # read keeps them whole. Escaped, such a text stays within its column's 64 KB.
@@ -733,7 +739,7 @@ def _queue(intake: str) -> None:
     frappe.enqueue(
         read,
         queue="long",
-        timeout=JOB_TIME_LIMIT + _QUEUE_SPARE,
+        timeout=_JOB_TIMEOUT,
         enqueue_after_commit=True,
         job_id=_read_job(intake),
         deduplicate=True,
@@ -747,14 +753,17 @@ def _read_job(intake: str) -> str:
 
 def find_stopped() -> None:
     """Frappe's scheduler: each intake whose reading was marked more than `STOPPED_AFTER` ago and
-    neither ended nor failed gets Failed, "reading stopped"; each that stayed Received as long
-    without its reading starting, and whose job neither waits nor runs, has it queued again,
-    once, and then gets Failed, "reading not started" (REQ-003-PRS-F002). Each intake is checked
-    on its own: an error is logged and costs no other's check."""
-    since = now_datetime() - timedelta(seconds=STOPPED_AFTER)
+    neither ended nor failed gets Failed, "reading stopped"; each that stayed Received
+    `_NOT_STARTED_AFTER` without its reading starting, and whose job neither waits nor runs, has
+    it queued again, once, and then gets Failed, "reading not started" (REQ-003-PRS-F002). Each
+    intake is checked on its own: an error is logged and costs no other's check."""
+    now = now_datetime()
     for name in frappe.get_all(
         DOCTYPE,
-        filters={"status": "Received", "reading_started": ["<", since]},
+        filters={
+            "status": "Received",
+            "reading_started": ["<", now - timedelta(seconds=STOPPED_AFTER)],
+        },
         pluck="name",
     ):
         _check(name, _fail_if_stopped)
@@ -763,7 +772,7 @@ def find_stopped() -> None:
         filters={
             "status": "Received",
             "reading_started": ["is", "not set"],
-            "modified": ["<", since],
+            "modified": ["<", now - timedelta(seconds=_NOT_STARTED_AFTER)],
         },
         pluck="name",
     ):
