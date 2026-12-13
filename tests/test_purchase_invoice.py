@@ -344,6 +344,23 @@ def test_a_line_of_quantity_zero_waits_naming_it() -> None:
         assert (refused.value.term, refused.value.row) == ("BT-129", 1)
 
 
+def test_a_refusal_names_the_draft_field_its_findings_name() -> None:
+    # The field a refusal names is the one a finding on its term names (REQ-001-PRS-F004), as
+    # the Purchase Invoice's form labels it, without its table.
+    credit_note = invoice(type_code="381", totals=Totals(total_without_vat=Decimal("-300.00")))
+    for refused_invoice in (
+        invoice(lines=(line(quantity=Decimal(0)),)),
+        invoice(type_code="389"),
+        credit_note,
+    ):
+        with pytest.raises(MappingError) as refused:
+            to_draft(refused_invoice, PRECISIONS)
+        term = "BT-3" if refused.value.term == "BT-109" else refused.value.term
+        assert term is not None
+        (label,) = term_labels([term])
+        assert refused.value.field == label.removesuffix(" (Purchase Invoice Item)")
+
+
 def test_a_line_of_text_is_left_out() -> None:
     text = line(
         id="2",

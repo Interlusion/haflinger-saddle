@@ -1348,6 +1348,61 @@ def test_a_credit_transfer_without_a_bank_account_names_where_erpnext_takes_it()
     assert "BG-17" not in term_labels(records())
 
 
+def test_an_invoice_without_a_mode_of_payment_names_where_it_comes_from() -> None:
+    # XRechnung requires payment instructions (BR-DE-1), which the mode of payment gives.
+    labels = term_labels(records(means_code=None))
+    default = "Default mode of payment (Haflinger Saddle Settings)"
+    where = f"Mode of Payment (Payment Schedule) or {default}"
+    assert (labels["BG-16"], labels["BT-81"]) == (where, where)
+    assert "BG-16" not in term_labels(records())
+    # ERPNext clears the payment schedule of a return, a POS and an opening invoice; a POS
+    # invoice's mode comes from its payments.
+    for invoice, where in (
+        ({"is_return": 1, "return_against": "ACC-SINV-2026-00000"}, default),
+        ({"is_opening": "Yes"}, default),
+        ({"is_pos": 1}, f"Mode of Payment (Sales Invoice Payment) or {default}"),
+    ):
+        assert term_labels(records(means_code=None, invoice=invoice))["BG-16"] == where
+
+
+def test_a_group_without_an_exemption_reason_names_the_template_it_takes_its_category_from() -> (
+    None
+):
+    # The official rules ask an exempt group for its exemption reason (BR-E-10); the template
+    # that gives the category is where the reason is linked.
+    values = {
+        "items": [line(1)],
+        "taxes": [tax(VAT_19, 0.0, 0.0)],
+        "net_total": 100.0,
+        "total_taxes_and_charges": 0.0,
+        "base_total_taxes_and_charges": 0.0,
+        "grand_total": 100.0,
+    }
+    for item_template, where in (
+        (False, "Sales Taxes and Charges Template"),
+        (True, "Item Tax Template (Sales Invoice Item)"),
+    ):
+        exempt = records(invoice=values, line_codes=[codes("E", item_template=item_template)])
+        (group,) = to_invoice(exempt).vat_breakdown
+        assert (group.exemption_reason, group.exemption_reason_code) == (None, None)
+        labels = term_labels(exempt)
+        assert (labels["BT-120"], labels["BT-121"]) == (where, where)
+    # With a reason, the group's terms name no template.
+    exempt = records(invoice=values, line_codes=[codes("E", code="VATEX-EU-132", text="Exempt")])
+    assert "BT-121" not in term_labels(exempt)
+    # Where the invoice has its own exemption text, left empty, the group would take it.
+    own = records(invoice=values | {"tax_exemption_reason": None}, line_codes=[codes("E")])
+    assert term_labels(own)["BT-120"] == "Sales Taxes and Charges Template or Tax Exemption Reason"
+    # Each group without a reason, by where its own would come from.
+    two = records(
+        invoice=values | {"items": [line(1), line(2)], "net_total": 200.0, "grand_total": 200.0},
+        line_codes=[codes("E", item_template=True), codes("AE")],
+    )
+    assert term_labels(two)["BT-120"] == (
+        "Item Tax Template (Sales Invoice Item) or Sales Taxes and Charges Template"
+    )
+
+
 def test_a_bic_without_an_iban_states_no_account() -> None:
     # The official rules then report the account missing (BR-61).
     assert to_invoice(
@@ -1860,7 +1915,10 @@ def test_a_group_partly_from_an_item_template_names_no_own_reason() -> None:
     (group,) = to_invoice(mixed).vat_breakdown
     # The group doesn't take the invoice's text, so a finding on BT-120 names no field of it.
     assert group.exemption_reason is None
-    assert "BT-120" not in term_labels(mixed)
+    # Where its reason would come from: both templates, not the invoice's text.
+    assert term_labels(mixed)["BT-120"] == (
+        "Sales Taxes and Charges Template or Item Tax Template (Sales Invoice Item)"
+    )
     # Beside a group from an item tax template, the exempt group from the invoice's template does.
     two = records(
         invoice={

@@ -658,7 +658,7 @@ class TestIntakeLifecycle(IntakeTestCase):
                 "Fehlerprotokoll": "Error Log",
                 "das kann der Entwurf nicht übernehmen: Der Typcode 389 ist keine Rechnung, von "
                 "der die App sofort einen Entwurf erstellt; Entwurf erstellen macht eine Rechnung "
-                "daraus (BT-3, Ist Rückgabe)": "type code",
+                "daraus (BT-3, Ist Rechnungskorrektur (Retoure))": "type code",
             },
             "de": {
                 "a unit to pick for H87: Nos, Unit": "Maßeinheit für jeden Code",
@@ -671,7 +671,9 @@ class TestIntakeLifecycle(IntakeTestCase):
                     "Fehlerprotokoll"
                 ),
                 "the draft can't take: The type code 389 is no invoice the app makes a draft of at "
-                "once; Create draft makes an invoice of it (BT-3, Is Return)": "Typcode",
+                "once; Create draft makes an invoice of it (BT-3, Is Return (Debit Note))": (
+                    "Typcode"
+                ),
             },
         }
         for lang, reasons in cases.items():
