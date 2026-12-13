@@ -102,6 +102,14 @@ class TestCurrencyAndCountry(CodesTestCase):
             codes.country_for("DE")
         self.assertIn("DE", reported.exception.reason)
 
+    def test_a_country_code_names_the_country_the_supplier_gets(self):
+        # The intake shows the country `country_for` gives the new supplier, or none.
+        self.assertEqual(codes.country_name("DE"), codes.country_for("DE"))
+        self.assertIsNone(codes.country_name("QQ"))
+        self.assertIsNone(codes.country_name("de"))
+        frappe.db.set_value("Country", "Austria", "code", "de")
+        self.assertIsNone(codes.country_name("DE"))
+
 
 class TestLinkedCodes(CodesTestCase):
     def test_a_unit_of_measure_gives_its_linked_code_and_back(self):

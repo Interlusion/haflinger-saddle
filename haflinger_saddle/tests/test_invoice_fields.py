@@ -320,6 +320,21 @@ class TestDeliveryDate(FieldsTestCase):
         invoice = sales_invoice(customer("Example Firma"), items=items[:1])
         self.assertIsNone(invoice_fields.delivery_period(invoice))
 
+    def test_the_date_and_the_period_take_the_same_delivery_notes(self):
+        # The latest is cancelled: both leave it out.
+        notes = [self.delivery_note(day) for day in ("2026-11-03", "2026-11-05", "2026-11-04")]
+        notes[1].cancel()
+        invoice = frappe.get_doc(
+            {
+                "doctype": "Sales Invoice",
+                "posting_date": "2026-11-10",
+                "items": [{"delivery_note": note.name} for note in notes],
+            }
+        )
+        period = invoice_fields.delivery_period(invoice)
+        self.assertEqual(period, (getdate("2026-11-03"), getdate("2026-11-04")))
+        self.assertEqual(invoice_fields._derived_delivery_date(invoice), period[1])
+
     def test_without_delivery_notes_the_posting_date_also_at_submit(self):
         invoice = sales_invoice(
             customer("Example Firma"),
