@@ -60,7 +60,7 @@ from haflinger_saddle.tests.test_codes import (
     make_list,
     without_code_lists,
 )
-from haflinger_saddle.tests.test_gather import COMPANY, item
+from haflinger_saddle.tests.test_gather import COMPANY, item, set_for_the_test
 from haflinger_saddle.tests.test_submit import LEITWEG_ID, SubmitTestCase
 from haflinger_saddle.tests.test_translations import in_language
 
@@ -2918,6 +2918,27 @@ class TestDraft(DraftTestCase):
         account = frappe.get_cached_value("Company", COMPANY, "default_expense_account")
         for named in ("line 1", account):
             self.assertIn(named, doc.draft_warnings)
+
+    def test_the_sites_rounding_decides_the_draft_rate(self):
+        # 0.5 at 85.25 is 42.625, which Banker's Rounding rounds to 42.62: the rate from 42.63.
+        set_for_the_test(self, "System Settings", "rounding_method", "Banker's Rounding")
+        invoice = {"quantity": "0.5", "unit_code": "HUR", "price": "85.25", "line_amount": "42.63"}
+        draft = self.draft(self.intake_of(number=self.unique("R"), **invoice))
+        self.assertEqual((draft.items[0].rate, draft.items[0].amount), (85.26, 42.63))
+
+    def test_a_line_erpnext_computes_otherwise_is_noted(self):
+        # 0.7 at 10.45 is 7.315, which ERPNext's floats round to 7.31 with Commercial Rounding.
+        set_for_the_test(self, "System Settings", "rounding_method", "Commercial Rounding")
+        invoice = {"quantity": "0.7", "unit_code": "HUR", "price": "10.45", "line_amount": "7.32"}
+        doc = self.intake_of(number=self.unique("R"), **invoice)
+        row = self.draft(doc).items[0]
+        self.assertEqual((row.rate, row.amount), (10.45, 7.31))
+        for named in ("line 1", "7.31", "7.32", "BT-131"):
+            self.assertIn(named, doc.draft_warnings)
+        # A line ERPNext computes as the e-invoice states it gives no such note.
+        doc = self.intake_of(number=self.unique("R"))
+        self.assertEqual(self.draft(doc).items[0].amount, 300)
+        self.assertNotIn("BT-131", doc.draft_warnings or "")
 
     def test_a_line_of_text_is_left_out_with_a_note(self):
         text = b"""

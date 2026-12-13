@@ -31,7 +31,7 @@ from haflinger import (
     read_skonto,
 )
 
-from haflinger_saddle.mapping.decimals import to_stored
+from haflinger_saddle.mapping.decimals import rounded, to_stored
 from haflinger_saddle.mapping.errors import MappingError, Said
 from haflinger_saddle.mapping.identifiers import compact
 from haflinger_saddle.texts import N_
@@ -64,11 +64,15 @@ _TAG = re.compile(r"<(?=[A-Za-z/!?])")
 
 
 class Precisions(NamedTuple):
-    """The decimal places of the purchase invoice's rate, quantity and amount fields."""
+    """The decimal places of the purchase invoice's rate and quantity fields, of its amounts and
+    of its lines' amounts, and the site's rounding method, by which ERPNext rounds an amount it
+    computes."""
 
     rate: int
     quantity: int
     amount: int
+    line_amount: int
+    rounding: str
 
 
 @dataclass(frozen=True)
@@ -90,6 +94,9 @@ class DraftLine:
     vat_rate: Decimal | None = None
     delivery_note: str | None = None
     delivery_note_date: date | None = None
+    # The line's net amount (BT-131), signed as ERPNext stores it, where its rate isn't reported:
+    # what ERPNext's amount of the line should be (REQ-003-PRS-F015).
+    net_amount: Decimal | None = None
     # The app's own name for the line, as for a logistics charge without a description, which
     # the intake translates (REQ-001-PRS-NF004); the item name and description hold it in English.
     named: Said | None = None
@@ -626,19 +633,27 @@ def _line(
     if not line.unit_code:
         raise MappingError(N_("The line has no unit code"), term="BT-130", field="UOM", row=row)
     qty = _stored(line.quantity, precisions.quantity, term="BT-129", field="Quantity", row=row)
+    reported = len(reports)
+    rate = _rate(line, qty, row, precisions, reports, sign=sign)
+    net_amount = line.net_amount
     return DraftLine(
         item_name=_cut(line.item_name),
         description=as_html(line.item_description or line.item_name),
         supplier_part_no=_cut(line.seller_item_id) if line.seller_item_id else None,
         qty=_signed(qty, sign),
         unit_code=line.unit_code,
-        rate=_rate(line, qty, row, precisions, reports, negative=qty * sign < 0),
+        rate=rate,
         buyer_item_id=line.buyer_item_id,
         gtin=line.standard_item_id.value if line.standard_item_id else None,
         vat_category=line.vat_category_code,
         vat_rate=line.vat_rate,
         delivery_note=_delivery_note(line),
         delivery_note_date=line.delivery_note.date if line.delivery_note else None,
+        net_amount=(
+            _signed(net_amount, sign)
+            if net_amount is not None and len(reports) == reported
+            else None
+        ),
     )
 
 
@@ -648,11 +663,11 @@ def _delivery_note(line: InvoiceLine) -> str | None:
     return as_data(note.reference) if note is not None and note.reference else None
 
 
-def _gives(amount: Decimal, net_amount: Decimal, precision: int) -> bool:
-    """Whether the amount, rounded half up to ERPNext's amounts' precision, as the supplier
-    rounds a line's net amount, is the net amount."""
+def _gives(amount: Decimal, net_amount: Decimal, precision: int, method: str) -> bool:
+    """Whether the amount, rounded to ERPNext's line amounts' precision by the site's rounding
+    method, as ERPNext then computes the line's amount, is the net amount."""
     try:
-        return amount.quantize(Decimal(1).scaleb(-precision), rounding=ROUND_HALF_UP) == net_amount
+        return rounded(amount, precision, method) == net_amount
     except InvalidOperation:
         return False
 
@@ -664,15 +679,16 @@ def _rate(
     precisions: Precisions,
     reports: list[MappingError],
     *,
-    negative: bool = False,
+    sign: Decimal,
 ) -> Decimal:
-    """The net price per its base quantity, where that times the quantity, rounded half up to
-    the amounts' precision, gives the line's net amount, and the rate field keeps it; else the
-    net amount per the quantity, rounded to the field's precision and reported where it had to
-    be. A rate ERPNext's columns can't hold is refused. Where ERPNext stores the quantity as
-    `negative`, as on a return, the price only where it gives the net amount exactly: ERPNext's
-    default rounding rounds a negative half cent toward 0, where the supplier rounds away."""
-    precision, amount_precision = precisions.rate, precisions.amount
+    """The net price per its base quantity, where that times the quantity as ERPNext stores it,
+    with the document's `sign`, rounded to the line amounts' precision by the site's rounding
+    method, as ERPNext then computes the line's amount, gives the line's net amount so signed,
+    and the rate field keeps it; else the net amount per the quantity, rounded to the field's
+    precision and reported where it had to be. A rate ERPNext's columns can't hold is refused.
+    ERPNext's default rounding rounds a negative half cent toward 0, Banker's Rounding to the
+    even cent (REQ-003-PRS-F015)."""
+    precision, amount_precision = precisions.rate, precisions.line_amount
     net_amount = line.net_amount
     base = Decimal(1) if line.base_quantity is None else line.base_quantity
     if base <= 0:
@@ -681,12 +697,8 @@ def _rate(
         )
     if line.net_price is not None:
         price = line.net_price / base
-        exact = net_amount is not None and price * qty == net_amount
-        rounded = not negative and net_amount is not None
-        if (
-            net_amount is None
-            or exact
-            or (rounded and _gives(price * qty, net_amount, amount_precision))
+        if net_amount is None or _gives(
+            price * qty * sign, net_amount * sign, amount_precision, precisions.rounding
         ):
             try:
                 return _stored(price, precision, term="BT-146", field="Rate", row=row)

@@ -43,7 +43,9 @@ from haflinger_saddle.mapping.purchase_invoice import (
     unknown_accounts,
 )
 
-PRECISIONS = Precisions(rate=2, quantity=3, amount=2)
+PRECISIONS = Precisions(
+    rate=2, quantity=3, amount=2, line_amount=2, rounding="Banker's Rounding (legacy)"
+)
 
 
 def remarks(draft: Draft) -> str:
@@ -148,6 +150,54 @@ def test_a_rate_that_had_to_be_rounded_is_reported() -> None:
     assert str(draft.lines[0].rate) == "3.33"
     (report,) = draft.reports
     assert (report.term, report.field, report.row) == ("BT-131", "Rate", 1)
+
+
+def test_the_sites_rounding_decides_the_rate() -> None:
+    # Banker's Rounding, as Frappe's setup wizard sets it, rounds a half cent to the even cent,
+    # as ERPNext then computes the line's amount: 42.625 gives 42.62, 149.625 gives 149.62.
+    bankers = PRECISIONS._replace(rounding="Banker's Rounding")
+    half = line(quantity=Decimal("0.5"), net_price=Decimal("85.25"), net_amount=Decimal("42.63"))
+    draft = to_draft(invoice(lines=(half,)), bankers)
+    assert (str(draft.lines[0].rate), draft.reports) == ("85.26", ())
+    odd = line(quantity=Decimal("1.75"), net_price=Decimal("85.50"), net_amount=Decimal("149.63"))
+    (report,) = to_draft(invoice(lines=(odd,)), bankers).reports
+    assert (report.term, report.row) == ("BT-131", 1)
+    # A credit note's negative half cent to the even cent too: -21.375 gives -21.38.
+    priced = line(quantity=Decimal("0.25"), net_price=Decimal("85.50"), net_amount=Decimal("21.38"))
+    for returned in (
+        invoice(type_code="381", lines=(priced,)),
+        invoice(
+            lines=(
+                line(
+                    quantity=Decimal("-0.25"),
+                    net_price=Decimal("85.50"),
+                    net_amount=Decimal("-21.38"),
+                ),
+            ),
+            totals=Totals(total_without_vat=Decimal("-21.38")),
+        ),
+    ):
+        draft = to_draft(returned, bankers)
+        assert (str(draft.lines[0].rate), draft.reports) == ("85.50", ())
+        assert draft.lines[0].net_amount == Decimal("-21.38")
+    # Commercial Rounding rounds it away from 0, as the supplier: -21.38.
+    commercial = PRECISIONS._replace(rounding="Commercial Rounding")
+    draft = to_draft(invoice(type_code="381", lines=(priced,)), commercial)
+    assert (str(draft.lines[0].rate), draft.reports) == ("85.50", ())
+
+
+def test_a_lines_net_amount_is_kept_to_check_erpnexts_amount_where_no_rate_is_reported() -> None:
+    priced = line(quantity=Decimal("0.25"), net_price=Decimal("85.50"), net_amount=Decimal("21.38"))
+    off = line(quantity=Decimal("3"), net_price=Decimal("3.33"), net_amount=Decimal("10.00"))
+    draft = to_draft(invoice(lines=(priced, off)), PRECISIONS)
+    assert [drafted.net_amount for drafted in draft.lines] == [Decimal("21.38"), None]
+    # Rounded at the line amounts' precision, not the document's: 2.6125 to 2.613.
+    fine = PRECISIONS._replace(line_amount=3)
+    precise = line(
+        quantity=Decimal("0.25"), net_price=Decimal("10.45"), net_amount=Decimal("2.613")
+    )
+    draft = to_draft(invoice(lines=(precise,)), fine)
+    assert (str(draft.lines[0].rate), draft.reports) == ("10.45", ())
 
 
 def test_a_price_times_a_fraction_keeps_the_price() -> None:

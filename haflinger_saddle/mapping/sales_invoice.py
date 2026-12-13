@@ -17,7 +17,7 @@ import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
-from decimal import ROUND_HALF_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from typing import NamedTuple, TypedDict, cast
 
@@ -42,7 +42,7 @@ from haflinger import (
 
 from haflinger_saddle.mapping.addresses import LABELS as ADDRESS_LABELS
 from haflinger_saddle.mapping.addresses import AddressTerms, address_terms
-from haflinger_saddle.mapping.decimals import from_stored
+from haflinger_saddle.mapping.decimals import from_stored, rounded
 from haflinger_saddle.mapping.errors import MappingError, Text
 from haflinger_saddle.mapping.identifiers import compact, vat_id
 from haflinger_saddle.texts import N_
@@ -1162,21 +1162,6 @@ def _groups(lines: list[_Line]) -> dict[tuple[str | None, Decimal | None], list[
     return groups
 
 
-# Frappe's rounding methods, as `decimal` rounds a positive number; Frappe's default, banker's
-# rounding (legacy), rounds a half up, to the even number only at no places.
-_ROUNDINGS = {"Banker's Rounding": ROUND_HALF_EVEN, "Commercial Rounding": ROUND_HALF_UP}
-
-
-def _rounded(value: Decimal, precision: int, method: str) -> Decimal:
-    """The value rounded at the precision as Frappe's `rounded` rounds it by the method."""
-    rounding = _ROUNDINGS.get(method)
-    if rounding is None:
-        rounding = ROUND_HALF_EVEN if precision == 0 else ROUND_HALF_UP
-        # Up, toward the larger number: for a negative one, toward zero.
-        rounding = ROUND_HALF_DOWN if value < 0 and precision else rounding
-    return value.quantize(Decimal(1).scaleb(-precision), rounding=rounding)
-
-
 def _vat_breakdown(
     records: Records, lines: list[_Line], vat_total: Decimal, is_return: bool
 ) -> tuple[VatBreakdown, ...]:
@@ -1192,18 +1177,18 @@ def _vat_breakdown(
     # The invoice's own text, which its print shows, for a group `_takes_own_reason` names.
     own_reason = _own_exemption_reason(records["invoice"])
 
-    def rounded(amount: Decimal, rate: Decimal | None) -> Decimal:
+    def tax_on(amount: Decimal, rate: Decimal | None) -> Decimal:
         # As ERPNext rounds the tax on the amount it books, which for a return is negative.
         booked = _signed(amount, is_return) * (rate or 0) / 100
-        return _signed(_rounded(booked, precision, records["rounding"]), is_return)
+        return _signed(rounded(booked, precision, records["rounding"]), is_return)
 
     if records["round_row_wise"]:
         tax = {
-            key: sum((rounded(line["net_amount"], key[1]) for line in group), Decimal(0))
+            key: sum((tax_on(line["net_amount"], key[1]) for line in group), Decimal(0))
             for key, group in groups.items()
         }
     else:
-        tax = {key: rounded(amount, key[1]) for key, amount in taxable.items()}
+        tax = {key: tax_on(amount, key[1]) for key, amount in taxable.items()}
     difference = vat_total - sum(tax.values(), Decimal(0))
     if not difference.is_zero():
         # A group at 0 % states no tax: the largest group with a rate takes the difference.
