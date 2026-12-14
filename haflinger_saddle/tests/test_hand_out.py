@@ -137,10 +137,13 @@ class TestEmailDialog(HandOutTestCase):
         self.profile("XRechnung", LEITWEG_ID)
         invoice = self.sales_invoice()
         invoice.submit()
-        name, _ = self.kept_file(invoice)
+        name, content = self.kept_file(invoice)
         given = self.given(invoice)
         self.assertEqual(given["attach_print"], False)
         self.assertEqual(frappe.db.get_value("File", given["file"], "file_name"), name)
+        # Frappe hands the copy of a text file on as text, not as bytes.
+        self.assertEqual(self.sent(invoice, [given["file"]]), [content])
+        self.assertEqual(self.sent_names, [name])
 
     def test_en_16931_without_its_zugferd_pdf_selects_the_xml_and_the_print(self):
         # The customer expects a readable invoice, which then only the print gives.
