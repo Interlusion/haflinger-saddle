@@ -159,6 +159,6 @@ First, set the Append To of each Email Account, or each of its IMAP folders, tha
 
 ## References
 
-- [REQ-002: Outgoing invoices](../specs/req-002-outgoing.md), [REQ-003: Incoming invoices](../specs/req-003-incoming.md)
+- [REQ-002: Outgoing Invoices](../specs/req-002-outgoing.md), [REQ-003: Incoming Invoices](../specs/req-003-incoming.md)
 - [ADR-001: A Frappe app](../arc42/adr/ADR-001-a-frappe-app.md)
 - [ADR-004: Reading in a child process](../arc42/adr/ADR-004-reading-in-a-child-process.md)
