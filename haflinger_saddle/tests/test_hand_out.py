@@ -101,6 +101,7 @@ class TestEmailDialog(HandOutTestCase):
             "Email Queue", filters={"communication": sent["name"]}, pluck="attachments"
         )
         files = [frappe.get_doc("File", a["fid"]) for a in json.loads(queued)]
+        self.sent_files = [file.name for file in files]
         self.sent_names = [file.file_name for file in files]
         return [file.get_content(encodings=()) for file in files]
 
@@ -150,11 +151,54 @@ class TestEmailDialog(HandOutTestCase):
         invoice = self.sales_invoice()
         with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", "haflinger-saddle-no-such-program"):
             invoice.submit()
-        name, _ = self.kept_file(invoice)
+        name, content = self.kept_file(invoice)
         self.assertTrue(name.endswith(".xml"))
         given = self.given(invoice)
         self.assertEqual(given["attach_print"], True)
         self.assertEqual(frappe.db.get_value("File", given["file"], "file_name"), name)
+        self.assertEqual(self.sent(invoice, [given["file"]]), [content])
+        self.assertEqual(self.sent_names, [name])
+
+    def test_an_invoice_e_mailed_twice_keeps_its_e_invoice_to_itself(self):
+        # Frappe points a copy at the file it was made from where another File has its bytes,
+        # as the first e-mail's copy has.
+        self.profile("XRechnung", LEITWEG_ID)
+        invoice = self.sales_invoice()
+        invoice.submit()
+        name, content = self.kept_file(invoice)
+        invoice.reload()
+        (row,) = invoice.get("haflinger_kept_e_invoices")
+        kept_url = frappe.db.get_value("File", row.file, "file_url")
+        copies = []
+        for _ in range(2):
+            self.assertEqual(self.sent(invoice, [row.file]), [content])
+            self.assertEqual(self.sent_names, [name])
+            copies += self.sent_files
+        self.assertEqual(len(set(copies)), 2)
+        for name in copies:
+            copy = frappe.get_doc("File", name)
+            self.assertNotEqual(copy.file_url, kept_url)
+            frappe.delete_doc("File", name)
+            # What Frappe does once the deletion is committed, which a test never is.
+            copy._delete_file_on_disk()
+        self.assertEqual(frappe.get_doc("File", row.file).get_content(encodings=()), content)
+
+    def test_an_error_in_naming_the_copy_leaves_the_e_mail_sent(self):
+        invoice = self.sales_invoice()
+        invoice.submit()
+        name, content = self.kept_file(invoice)
+        given = self.given(invoice)
+
+        def refuse(*args):
+            frappe.throw("Example failure")
+
+        with patch("haflinger_saddle.kept.sha256", side_effect=refuse):
+            self.assertEqual(self.sent(invoice, [given["file"]]), [content])
+        self.assertNotEqual(self.sent_names, [name])
+        # Not shown, as the e-mail went out; logged, naming the copy.
+        self.assertNotIn("Example failure", self.messages())
+        logged = {"error": ("like", "%Example failure%"), "reference_doctype": "File"}
+        self.assertTrue(frappe.db.exists("Error Log", logged))
 
     def test_without_an_e_invoice_the_dialog_is_as_erpnext_has_it(self):
         self.profile("None")
