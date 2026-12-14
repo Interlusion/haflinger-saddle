@@ -1,9 +1,9 @@
-# ADR-005: What was read, rebuilt as Haflinger's model for the draft
+# ADR-005: What was read as the model
 
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-12-06 |
+| **Date** | 2026-12-14 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context

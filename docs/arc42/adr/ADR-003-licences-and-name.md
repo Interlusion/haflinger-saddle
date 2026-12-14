@@ -1,9 +1,9 @@
-# ADR-003: GPL-3.0, what the app uses and ships, and a name without ERPNext or Frappe
+# ADR-003: Licences and name
 
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-12-12 |
+| **Date** | 2026-12-14 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context

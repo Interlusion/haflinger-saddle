@@ -1,9 +1,9 @@
-# ADR-004: Received files read in a child process
+# ADR-004: Reading in a child process
 
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-12-12 |
+| **Date** | 2026-12-14 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context

@@ -1,9 +1,9 @@
-# ADR-002: Toolchain: ERPNext 16, Haflinger pinned exactly, the mapping tested without a bench
+# ADR-002: Toolchain
 
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-12-12 |
+| **Date** | 2026-12-14 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context
