@@ -4,6 +4,8 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ## Unreleased
 
+## 0.6.1 (2026-12-14)
+
 ### Fixed
 
 - A sales invoice paid by SEPA or other credit transfer (`58`, `30`) for which ERPNext proposes no bank account is refused naming where ERPNext takes the account from, the customer's Company Bank Account or the company's account marked Is Default Account and Is Company Account, not the IBAN of an account that isn't there (REQ-002-PRS-F010).
