@@ -1,4 +1,4 @@
-# ITEM-003: Three gaps of the intake found by the third code run
+# ITEM-003: Intake gaps
 
 | Meta | Value |
 | :- | :- |
@@ -10,7 +10,7 @@
 
 ## Summary
 
-Three cases where an intake loses a note or a link. Each needs an unusual sequence of steps, and none hits a bookkeeper in normal use, so they wait until a user has the case, or until the intake is worked on for another reason. While this item is in the backlog, `harness/suppressions.jsonl` names it for the three findings, so the pipeline's runs don't report them again; archived, they come back.
+Three gaps of the intake, found by the third code run: cases where an intake loses a note or a link. Each needs an unusual sequence of steps, and none hits a bookkeeper in normal use, so they wait until a user has the case, or until the intake is worked on for another reason. While this item is in the backlog, `harness/suppressions.jsonl` names it for the three findings, so the pipeline's runs don't report them again; archived, they come back.
 
 ## Read again on an e-mail filed under another document
 

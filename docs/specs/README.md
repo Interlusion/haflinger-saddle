@@ -2,11 +2,11 @@
 
 REQ-001 is the base spec: the personas, stories and terms, and the rules both directions follow, such as how values and codes pass between ERPNext and Haflinger's model and how problems are shown. REQ-002 and REQ-003 hold the two directions an invoice travels, as Haflinger's specs do (HAFL-ADR-004): they change at different rates, are read for different tasks, and incoming invoices, which come from anyone, carry a risk outgoing ones don't. Every spec has an intended use, user stories, its requirement rules, user requirements (URS, what is needed), product requirements (PRS, what is built, each with a Definition of Done), acceptance criteria, assumptions and open questions (kept when empty), and always shows the current state.
 
-| Spec | Area | Status |
-| :- | :- | :- |
-| [REQ-001](req-001-core.md) | Core: personas, stories and terms, values and codes between ERPNext and the model, problems shown, where the German VAT check runs, the e-invoice kept, permissions, installing, the app's texts in German | Draft |
-| [REQ-002](req-002-outgoing.md) | Outgoing invoices: a sales invoice written as XRechnung or ZUGFeRD at submit | Draft |
-| [REQ-003](req-003-incoming.md) | Incoming invoices: an invoice received, turned into a purchase invoice draft a person reviews | Draft |
+| Spec | Title | Area | Status |
+| :- | :- | :- | :- |
+| [REQ-001](req-001-core.md) | Haflinger Saddle Core | Personas, stories and terms, values and codes between ERPNext and the model, problems shown, where the German VAT check runs, the e-invoice kept, permissions, installing, the app's texts in German | Draft |
+| [REQ-002](req-002-outgoing.md) | Outgoing Invoices | A sales invoice written as XRechnung or ZUGFeRD at submit | Draft |
+| [REQ-003](req-003-incoming.md) | Incoming Invoices | An invoice received, turned into a purchase invoice draft a person reviews | Draft |
 
 Requirements on Haflinger itself go into Haflinger's specs, in its repository (HAFL-ADR-001); a spec here cites them by ID.
 
@@ -18,9 +18,9 @@ Requirements on Haflinger itself go into Haflinger's specs, in its repository (H
 
 | Spec | Main subjects |
 | :- | :- |
-| REQ-001 Core | Values passed between ERPNext's documents and the model, their precision included; codes taken from ERPNext's records (currency, country, unit, VAT category and exemption reason, payment means) and the code lists the app brings; VAT identifiers and IBANs, and the parts of an address; how Haflinger's refusals and findings are shown; where Haflinger's German VAT check runs; the e-invoice file kept with its document; permissions; installing and uninstalling; the app's texts in the user's language and the German translation it brings, for both directions |
-| REQ-002 Outgoing invoices | A sales invoice turned into an e-invoice: the profile chosen and its default setting, when it is made and what stops the submit, the cases refused, the delivery date and buyer reference fields, the default mode of payment, values other apps add, the e-invoice attached in ERPNext's e-mail dialog, the mapping of the sales invoice (the company as seller, the customer, lines, taxes, Skonto, rounding, delivery date, payment), the ZUGFeRD PDF, optional system packages such as Ghostscript and how their absence is shown, what is handed out and what is refused |
-| REQ-003 Incoming invoices | An invoice received: the intake by e-mail or upload and its statuses, its size and time limits, the background job, scanning left to the infrastructure, how received files are offered, matching the company as buyer, the supplier and the items, duplicates, the IBAN warning and the warning of an invoice paid already, the purchase invoice draft, its taxes, Skonto and totals check, the findings shown on the intake and their confirmation, its review and submit, and who sees an intake |
+| REQ-001 Haflinger Saddle Core | Values passed between ERPNext's documents and the model, their precision included; codes taken from ERPNext's records (currency, country, unit, VAT category and exemption reason, payment means) and the code lists the app brings; VAT identifiers and IBANs, and the parts of an address; how Haflinger's refusals and findings are shown; where Haflinger's German VAT check runs; the e-invoice file kept with its document; permissions; installing and uninstalling; the app's texts in the user's language and the German translation it brings, for both directions |
+| REQ-002 Outgoing Invoices | A sales invoice turned into an e-invoice: the profile chosen and its default setting, when it is made and what stops the submit, the cases refused, the delivery date and buyer reference fields, the default mode of payment, values other apps add, the e-invoice attached in ERPNext's e-mail dialog, the mapping of the sales invoice (the company as seller, the customer, lines, taxes, Skonto, rounding, delivery date, payment), the ZUGFeRD PDF, optional system packages such as Ghostscript and how their absence is shown, what is handed out and what is refused |
+| REQ-003 Incoming Invoices | An invoice received: the intake by e-mail or upload and its statuses, its size and time limits, the background job, scanning left to the infrastructure, how received files are offered, matching the company as buyer, the supplier and the items, duplicates, the IBAN warning and the warning of an invoice paid already, the purchase invoice draft, its taxes, Skonto and totals check, the findings shown on the intake and their confirmation, its review and submit, and who sees an intake |
 
 ## IDs
 

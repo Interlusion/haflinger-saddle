@@ -1,9 +1,9 @@
-# ADR-001: A Frappe app in the bench, with nothing else to host
+# ADR-001: A Frappe app
 
 | Meta | Value |
 | :- | :- |
 | **Status** | Accepted |
-| **Date** | 2026-12-12 |
+| **Date** | 2026-12-14 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Context
