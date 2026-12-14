@@ -45,10 +45,14 @@ def tracked_text() -> dict[str, str]:
 
 def test_the_adr_index_lists_every_adr_with_its_title_status_and_last_change() -> None:
     listed: dict[str, list[str]] = {}
-    for link, title, status, changed in rows(ADRS / "README.md"):
+    found = rows(ADRS / "README.md")
+    for cells in found:
+        assert len(cells) == 4, cells
+        link, title, status, changed = cells
         match = re.fullmatch(r"\[(ADR-\d{3})\]\((.+\.md)\)", link)
         assert match, link
         listed[match[2]] = [match[1], title, status, changed]
+    assert len(listed) == len(found), "an ADR listed twice"
     assert sorted(listed) == sorted(path.name for path in ADRS.glob("ADR-*.md"))
     for name, (number, title, status, changed) in listed.items():
         heading = (ADRS / name).read_text(encoding="utf-8").splitlines()[0]
@@ -58,10 +62,14 @@ def test_the_adr_index_lists_every_adr_with_its_title_status_and_last_change() -
 
 def test_the_specs_index_lists_every_spec_with_its_title_and_status() -> None:
     listed: dict[str, list[str]] = {}
-    for link, title, _, status in rows(SPECS / "README.md"):
+    found = rows(SPECS / "README.md")
+    for cells in found:
+        assert len(cells) == 4, cells
+        link, title, _, status = cells
         match = re.fullmatch(r"\[(REQ-\d{3})\]\((.+\.md)\)", link)
         assert match, link
         listed[match[2]] = [match[1], title, status]
+    assert len(listed) == len(found), "a spec listed twice"
     specs = [path.name for path in SPECS.glob("req-*.md") if not path.name.endswith(".history.md")]
     assert sorted(listed) == sorted(specs)
     for name, (number, title, status) in listed.items():
