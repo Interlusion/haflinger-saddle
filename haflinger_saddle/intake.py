@@ -44,6 +44,7 @@ while its purchase invoice exists (REQ-003-PRS-F002, REQ-003-PRS-NF001).
 import hashlib
 import json
 import os
+import posixpath
 import re
 import time
 from collections.abc import Callable, Iterable
@@ -51,12 +52,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode
 
 import frappe
 from erpnext.controllers.accounts_controller import _get_taxes_and_charges
 from erpnext.stock.get_item_details import get_item_tax_map
 from frappe import _
+from frappe.core.doctype.file.utils import get_content_hash
 from frappe.gettext.translate import get_locales
 from frappe.locale import get_number_format
 from frappe.model import no_value_fields, table_fields
@@ -1420,6 +1422,84 @@ def _held_by(name: str, *, moving: bool = False) -> str | None:
     return None
 
 
+def holds_file_on_disk(url: str, other_than: str | None = None) -> bool:
+    """Whether the file on disk at `url` is that of an intake's file or a kept e-invoice, other
+    than the File `other_than`. Such a file is the only File of its file on disk, apart from one
+    Frappe just pointed at it, so a few Files of the URL tell, however many share it, as a logo
+    in every e-mail's signature. A file whose hash the upgrade couldn't make its own
+    (`patches.own_file_hashes`) isn't recognized."""
+    files = frappe.db.sql(
+        "select name, content_hash from `tabFile` where file_url = %s and name != %s limit 3",
+        (url, other_than or ""),
+        as_dict=True,
+    )
+    return any(
+        kept.hash_owner(file.content_hash) == file.name and _held_by(file.name, moving=True)
+        for file in files
+    )
+
+
+def _on_disk(url: str | None) -> str:
+    """The URL of the file on disk that `url` names, as Frappe resolves it."""
+    url = unquote(url or "")
+    site = frappe.utils.get_url()
+    if url.startswith(site):
+        url = url[len(site) :]
+    for prefix in ("/private/files/", "/files/"):
+        if url.startswith(prefix):
+            return prefix + posixpath.normpath("/" + url[len(prefix) :].lstrip("/")).lstrip("/")
+    return url
+
+
+def own_file(file: Document, method: str | None = None) -> None:
+    """Frappe's `after_insert` of a File: one that Frappe pointed at the file on disk of an
+    intake's file or a kept e-invoice gets a file of its own, so that deleting it or making it
+    public leaves theirs as it is (REQ-001-PRS-F006, REQ-003-PRS-NF002). Frappe does so with a
+    File made from one's URL where another File has the same bytes, as with the copy of a kept
+    e-invoice e-mailed a second time, where the first e-mail's copy has them. Frappe's comment
+    on the attachment, written before, keeps the URL it was given."""
+    if file.file_url and holds_file_on_disk(file.file_url, file.name):
+        file.file_url = give_own_file(file.name)
+
+
+def give_own_file(name: str) -> str:
+    """Points the File `name` at a file on disk of its bytes that no file the app holds has:
+    another File's of the same bytes, as Frappe shares one among them, or else a new one; with
+    Frappe's hash of its bytes, so that Frappe deletes that file only with the last File of
+    them. Its new URL."""
+    file = frappe.get_doc("File", name)
+    # As its URL says, which an older File's flag may not, and Frappe reads it only so.
+    file.is_private = int(file.file_url.startswith("/private/"))
+    content = file.get_content(encodings=())
+    content_hash = get_content_hash(content)
+    others = frappe.get_all(
+        "File",
+        filters={
+            "content_hash": content_hash,
+            "is_private": file.is_private,
+            "file_url": ["!=", file.file_url],
+        },
+        pluck="name",
+        page_length=10,
+    )
+    for other in (frappe.get_doc("File", other) for other in others):
+        if (
+            other.exists_on_disk()
+            and not holds_file_on_disk(other.file_url)
+            and other.get_content(encodings=()) == content
+        ):
+            url = other.file_url
+            break
+    else:
+        file.flags.new_file = True  # removed again where the transaction is rolled back
+        # Written under a name of its own, as Frappe names a file whose name is taken.
+        file.save_file(content=content, ignore_existing_file_check=True)
+        url = file.file_url
+    values = {"file_url": url, "content_hash": content_hash, "is_private": file.is_private}
+    frappe.db.set_value("File", name, values, update_modified=False)
+    return url
+
+
 def refuse_file_deletion(file: Document, method: str | None = None) -> None:
     """Frappe's `on_trash` of a File: a file the rows of an intake name, and the kept e-invoice
     of a draft invoice, are deleted only with their record, or by the app as it replaces what
@@ -1453,6 +1533,11 @@ def refuse_file_moving(file: Document, method: str | None = None) -> None:
                 frappe.throw(reason)
     if before is None:
         return
+    url = _on_disk(file.file_url)
+    if url != _on_disk(before.file_url) and holds_file_on_disk(url, file.name):
+        # Not left in the File, whose rollback would delete the file at its URL.
+        file.file_url = before.file_url
+        frappe.throw(_("The file on disk of an intake's file or a kept e-invoice is theirs alone."))
     fields = ("attached_to_doctype", "attached_to_name", "file_url", "is_private", "content_hash")
     moved = any(file.get(field) != before.get(field) for field in fields)
     if moved and (reason := _held_by(file.name, moving=True)):

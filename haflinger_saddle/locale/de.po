@@ -1036,6 +1036,10 @@ msgctxt "E-Invoice Intake"
 msgid "Name"
 msgstr "Name"
 
+#: haflinger_saddle/hand_out.py
+msgid "Naming the e-mailed copy of a kept e-invoice stopped"
+msgstr "Die Benennung der versandten Kopie einer aufbewahrten E-Rechnung wurde abgebrochen"
+
 #: haflinger_saddle/read_labels.py
 msgctxt "E-Invoice Intake"
 msgid "Net amount"
@@ -1810,6 +1814,10 @@ msgstr "Die Datei gehört nicht zum Eingang."
 #: haflinger_saddle/intake.py
 msgid "The file of an intake or of a kept e-invoice keeps its name."
 msgstr "Die Datei eines Eingangs oder einer aufbewahrten E-Rechnung behält ihren Namen."
+
+#: haflinger_saddle/intake.py
+msgid "The file on disk of an intake's file or a kept e-invoice is theirs alone."
+msgstr "Die gespeicherte Datei einer Datei eines E-Rechnungseingangs oder einer aufbewahrten E-Rechnung gehört ihr allein."
 
 #: haflinger_saddle/code_lists.py
 #, python-brace-format

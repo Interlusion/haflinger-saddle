@@ -6,7 +6,8 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ### Fixed
 
-- An XRechnung invoice can be e-mailed with its kept XML from ERPNext's e-mail dialog: the e-mail failed with "Strings must be encoded before hashing", as Frappe hands on the copy of a text file as text (REQ-002-PRS-F015).
+- A sales invoice with a kept e-invoice can be e-mailed with a text file attached, as the XML of an XRechnung invoice, or of an EN 16931 invoice whose ZUGFeRD PDF couldn't be made: the e-mail failed with "Strings must be encoded before hashing", as Frappe hands on the copy of a text file as text (REQ-002-PRS-F015).
+- An invoice e-mailed a second time no longer shares its kept e-invoice's file with the e-mail: Frappe pointed the second e-mail's copy at the kept file, so that deleting the e-mails' attachments deleted the kept e-invoice from disk, and making that copy public moved it to the public files. The copy gets a file of its own, and so does each such copy already on the site, at `bench migrate`; pointing a File at a kept e-invoice's or an intake's file is refused (REQ-001-PRS-F006, REQ-003-PRS-NF002).
 
 ## 0.6.1 (2026-12-14)
 
