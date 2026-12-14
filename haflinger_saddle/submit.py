@@ -11,7 +11,9 @@ the German check has a blocking finding, the submit fails with every refusal and
 the invoice is submitted, it is mapped again: where a step after this app's, such as a Server
 Script or another app's handler, changed what the e-invoice states, or none ran before the
 submit, as with `ignore_validate`, the e-invoice is made then, in the profile validation would
-have given it, and a refusal there relies on the caller's rollback. For EN 16931 the ZUGFeRD PDF
+have given it, and a refusal there relies on the caller's rollback; where the caller goes on
+instead, as Auto Repeat, a refusal or any other error in making or keeping it leaves the note that
+the invoice is submitted without an e-invoice (REQ-002-PRS-F003). For EN 16931 the ZUGFeRD PDF
 is made then too, from the invoice as it is submitted, and where it can't be, the XML stays the
 e-invoice; where the setting asks, the submit is refused instead: for a missing program before
 the submit writes anything, for another cause once the XML is kept, so that a caller that goes
@@ -153,9 +155,9 @@ def on_submit(doc: Document, method: str | None = None) -> None:
     try:
         _keep_e_invoice(doc, profile, made, deadline)
     except BaseException as error:
-        # The database's, or the end of the job's time, stop the submit; a caller that goes on,
-        # as Auto Repeat, commits it written without an e-invoice, which the form then says.
-        if isinstance(error, BaseTimeoutException) or ends_the_transaction(error):
+        # Any error stops the submit; a caller that goes on, as Auto Repeat, commits it written
+        # without an e-invoice, which the form then says. A refusal keeps a note of its own.
+        if not isinstance(error, EInvoiceRefusedError):
             _say_gone_on(doc, escape_html(str(error) or type(error).__name__))
         raise
 
@@ -252,7 +254,7 @@ def _attempt(doc: Document, profile: str, deadline: float, *, written: bool = Fa
                 "The invoice is submitted without an e-invoice: it was refused, but what "
                 "submitted the invoice went on. Cancel and amend the invoice to make one."
             ) + _html(refused.sections)
-            frappe.db.after_commit.add(lambda: _remember(doc, gone_on, refused=True))
+            _note_once_committed(doc, gone_on)
         message = (
             _("The e-invoice can't be made, so the invoice isn't submitted.")
             + _html(refused.sections)
@@ -269,13 +271,29 @@ def _attempt(doc: Document, profile: str, deadline: float, *, written: bool = Fa
 
 def _say_gone_on(doc: Document, cause: str) -> None:
     """The note kept once a caller that goes on, as Auto Repeat, commits the invoice written
-    without an e-invoice, as the database or the job's time stopped making it
-    (REQ-002-PRS-F013)."""
+    without an e-invoice, as an error other than a refusal stopped making or keeping it
+    (REQ-002-PRS-F003, REQ-002-PRS-F013)."""
     gone_on = _(
         "The invoice is submitted without an e-invoice: making it stopped ({0}), but what "
         "submitted the invoice went on. Cancel and amend the invoice to make one."
     ).format(cause)
-    frappe.db.after_commit.add(lambda: _remember(doc, gone_on, refused=True))
+    _note_once_committed(doc, gone_on)
+
+
+def _note_once_committed(doc: Document, note: str) -> None:
+    """The note that the invoice is submitted without an e-invoice, kept once a caller that goes
+    on commits, where the invoice is then submitted and has no kept e-invoice: a rollback to a
+    savepoint, as Frappe's automation makes around a step, keeps the callbacks of commit, a
+    deadlock undoes the submit itself, and an error can come after the e-invoice is kept."""
+
+    def keep_note() -> None:
+        kept_rows = {"parenttype": doc.doctype, "parent": doc.name, "parentfield": kept.TABLE}
+        if frappe.db.get_value(doc.doctype, doc.name, "docstatus") == 1 and not frappe.db.exists(
+            kept.ROW, kept_rows
+        ):
+            _remember(doc, note, refused=True)
+
+    frappe.db.after_commit.add(keep_note)
 
 
 def _unchanged(doc: Document, profile: str, made: Made) -> bool:
