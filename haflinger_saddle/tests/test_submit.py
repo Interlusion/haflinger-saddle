@@ -490,6 +490,55 @@ class TestSubmit(SubmitTestCase):
         self.assertIn("submitted without an e-invoice", attempt["message"])
         self.assertIn("BR-DE-9", attempt["message"])
 
+    def test_a_file_not_kept_once_written_says_the_invoice_is_submitted(self):
+        # The site's folder can't be written: neither a refusal nor the database's error.
+        denied = PermissionError(13, "Permission denied")
+        invoice = self.sales_invoice()
+        with (
+            patch("haflinger_saddle.kept.write_own", side_effect=denied),
+            self.assertRaises(PermissionError),
+        ):
+            invoice.submit()
+        # The caller, as Auto Repeat, commits what is there.
+        frappe.db.after_commit.run()
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 1)
+        attempt = submit.last_attempt(invoice.name)
+        self.assertIsNotNone(attempt)
+        self.assertIn("submitted without an e-invoice", attempt["message"])
+        self.assertIn("Permission denied", attempt["message"])
+
+    def test_a_submit_rolled_back_to_a_savepoint_leaves_no_note(self):
+        # As Frappe's automation runs a step: rolled back to its savepoint, then committed.
+        denied = PermissionError(13, "Permission denied")
+        invoice = self.sales_invoice()
+        frappe.db.savepoint("haflinger_step")
+        with (
+            patch("haflinger_saddle.kept.write_own", side_effect=denied),
+            self.assertRaises(PermissionError),
+        ):
+            invoice.submit()
+        frappe.db.rollback(save_point="haflinger_step")
+        frappe.db.after_commit.run()
+        self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 0)
+        self.assertIsNone(submit.last_attempt(invoice.name))
+
+    def test_an_error_after_the_e_invoice_is_kept_leaves_no_note(self):
+        keep = kept.keep
+
+        def keep_then_fail(*args, **kwargs):
+            keep(*args, **kwargs)
+            raise OSError("after keeping")
+
+        invoice = self.sales_invoice()
+        with (
+            patch("haflinger_saddle.kept.keep", side_effect=keep_then_fail),
+            self.assertRaises(OSError),
+        ):
+            invoice.submit()
+        frappe.db.after_commit.run()
+        self.assertTrue(frappe.get_doc("Sales Invoice", invoice.name).get(kept.TABLE))
+        self.assertIsNone(submit.last_attempt(invoice.name))
+
     def test_a_submit_without_validation_replaces_the_last_attempts_messages(self):
         missing = self.without_post_code()
         invoice = self.sales_invoice(customer_address=missing)
