@@ -81,7 +81,8 @@ def name_copy(doc: Document, method: str | None = None) -> None:
     if not rows:
         return
     try:
-        sha256 = kept.sha256(doc.get_content(encodings=()))
+        # Read from disk: the doc being inserted holds a text file's content decoded, as text.
+        sha256 = kept.sha256(frappe.get_doc("File", doc.name).get_content(encodings=()))
     except OSError:
         return
     for row in rows:

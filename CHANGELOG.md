@@ -4,6 +4,10 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ## Unreleased
 
+### Fixed
+
+- An XRechnung invoice can be e-mailed with its kept XML from ERPNext's e-mail dialog: the e-mail failed with "Strings must be encoded before hashing", as Frappe hands on the copy of a text file as text (REQ-002-PRS-F015).
+
 ## 0.6.1 (2026-12-14)
 
 ### Fixed
