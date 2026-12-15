@@ -9,7 +9,7 @@ import dataclasses
 from collections.abc import Mapping
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from haflinger import (
@@ -224,6 +224,8 @@ def records(**changes: Any) -> Records:
         # The Contacts of the invoice's Contact Person and of the customer's primary contact.
         "buyer_contact": None,
         "customer_contact": None,
+        # Selling Settings' Customer Naming By, ERPNext's default.
+        "customer_naming": "Customer Name",
         "returned_invoice": None,
         "line_codes": [codes(), codes(unit="HUR")],
         # SEPA credit transfer, into the company's account.
@@ -614,6 +616,89 @@ def test_the_buyers_electronic_address_is_its_contacts_as_the_contact_holds_it()
     # The copies, where there is no contact.
     assert bt_49() == "einkauf@example.com"
     assert bt_49(invoice={"contact_email": None}) == "info@example.com"
+
+
+def default_lines() -> list[dict[str, Any]]:
+    """The lines of the invoice `records` gives."""
+    return cast("list[dict[str, Any]]", records()["invoice"]["items"])
+
+
+def referenced(**changes: object) -> Records:
+    """The invoice of a project, its lines from one sales order, for a customer whose ID is a
+    number and who knows the company by a supplier number; `changes` as `records` takes them."""
+    invoice: dict[str, Any] = {
+        "company": "Example GmbH",
+        "customer": "CUST-2026-00001",
+        "project": "PROJ-0001",
+        "items": [dict(row, sales_order="SAL-ORD-2026-00001") for row in default_lines()],
+    }
+    invoice.update(cast("dict[str, Any]", changes.pop("invoice", {})))
+    numbers = [
+        {"company": "Other GmbH", "supplier_number": "L-9"},
+        {"company": "Example GmbH", "supplier_number": "L-4711"},
+    ]
+    customer: dict[str, Any] = {"email_id": "info@example.com", "supplier_numbers": numbers}
+    customer.update(cast("dict[str, Any]", changes.pop("customer", {})))
+    changes.setdefault("customer_naming", "Naming Series")
+    return records(invoice=invoice, customer=customer, **changes)
+
+
+def test_the_references_erpnext_holds() -> None:
+    invoice = to_invoice(referenced())
+    # BT-11 is the buyer's project; ERPNext's project is the seller's.
+    assert invoice.project_reference is None
+    assert invoice.sales_order_reference == "SAL-ORD-2026-00001"  # BT-14
+    assert invoice.seller is not None
+    assert invoice.seller.identifiers == (Identifier(value="L-4711"),)  # BT-29
+    assert invoice.buyer is not None
+    assert invoice.buyer.identifiers == (Identifier(value="CUST-2026-00001"),)  # BT-46
+    labels = term_labels(referenced())
+    assert (labels["BT-14"], labels["BT-29"], labels["BT-46"]) == (
+        "Sales Order",
+        "Supplier Numbers (Customer)",
+        "Customer",
+    )
+
+
+def test_references_erpnext_doesnt_hold_for_this_invoice_are_left_out() -> None:
+    lines = default_lines()
+    # Lines from two sales orders; a line without one doesn't count.
+    two = [dict(lines[0], sales_order="SAL-ORD-1"), dict(lines[1], sales_order="SAL-ORD-2")]
+    assert to_invoice(referenced(invoice={"items": two})).sales_order_reference is None
+    one = [dict(lines[0], sales_order="SAL-ORD-1"), dict(lines[1], sales_order=None)]
+    assert to_invoice(referenced(invoice={"items": one})).sales_order_reference == "SAL-ORD-1"
+    # A supplier number for another company only.
+    other = {"supplier_numbers": [{"company": "Other GmbH", "supplier_number": "L-9"}]}
+    seller = to_invoice(referenced(customer=other)).seller
+    assert seller is not None
+    assert seller.identifiers == ()
+    # A row that names no company is the number, where no row names the invoice's.
+    unnamed = {"supplier_numbers": [{"company": None, "supplier_number": "L-1"}]}
+    seller = to_invoice(referenced(customer=unnamed)).seller
+    assert seller is not None
+    assert seller.identifiers == (Identifier(value="L-1"),)
+    # A customer named after itself, and a site that names customers by their name, where an ID
+    # can differ from the name without being a number, as `Example AG - 1`.
+    for changes in (
+        {"invoice": {"customer": "Example AG"}},
+        {"invoice": {"customer": "Example AG - 1"}, "customer_naming": "Customer Name"},
+    ):
+        buyer = to_invoice(referenced(**changes)).buyer
+        assert buyer is not None
+        assert buyer.identifiers == ()
+    # Without any of them.
+    plain = to_invoice(records())
+    assert plain.sales_order_reference is None
+    # A finding on BT-29, as BR-CO-26's, names the customer's field only where it gave BT-29.
+    assert "BT-29" not in term_labels(records())
+
+
+@pytest.mark.parametrize("profile", ["EN 16931", "XRechnung"])
+def test_the_references_are_written_in_both_profiles(profile: str) -> None:
+    written = write_cii(to_invoice(referenced(profile=profile)), timeout=60)
+    for reference in (b"SAL-ORD-2026-00001", b"L-4711", b"CUST-2026-00001"):
+        assert reference in written
+    assert b"PROJ-0001" not in written
 
 
 # Delivery

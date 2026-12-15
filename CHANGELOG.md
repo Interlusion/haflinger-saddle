@@ -4,6 +4,10 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ## Unreleased
 
+### Added
+
+- A sales invoice's e-invoice states the references ERPNext holds, which large customers ask for: the company's supplier number at the customer, from the customer's Supplier Numbers for the invoice's company, or without a company (BT-29); the customer's ID as the customer number, where the site names customers by naming series (Selling Settings, Customer Naming By) (BT-46); and the sales order its lines come from, where they come from one (BT-14) (REQ-002-PRS-F010).
+
 ### Changed
 
 - Haflinger 0.7.1, whose findings of a missing electronic address of the buyer (BT-49, `PEPPOL-EN16931-R010`) or of the seller (BT-34, `PEPPOL-EN16931-R020`) name their terms: an XRechnung invoice's refusal names the field to fill, the Email IDs of the invoice's Contact Person or of the customer's primary contact, the customer's Customer Primary Contact where it has no contact, or Email (Company) (REQ-001-PRS-F004).

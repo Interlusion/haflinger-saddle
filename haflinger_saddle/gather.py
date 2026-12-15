@@ -182,6 +182,8 @@ def sales_invoice_records(
         customer=customer.as_dict(),
         buyer_contact=_contact(invoice.get("contact_person")),
         customer_contact=_contact(customer.get("customer_primary_contact")),
+        customer_naming=frappe.db.get_single_value("Selling Settings", "cust_master_name")
+        or "Customer Name",
         returned_invoice=(
             frappe.db.get_value(_SALES_INVOICE, returned, ["posting_date"], as_dict=True)
             if returned
