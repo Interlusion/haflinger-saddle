@@ -310,6 +310,20 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
         self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 0)
         self.assertEqual(self.kept_files(invoice), [])
 
+    def test_the_drafts_check_names_a_missing_program_the_setting_refuses(self):
+        # REQ-002-PRS-F018: without printing, as the submit refuses before it prints.
+        invoice = self.sales_invoice()
+        missing = patch("haflinger_saddle.zugferd.GHOSTSCRIPT", "haflinger-saddle-no-such-program")
+        with missing:
+            checked = submit.check(invoice.name)
+            self.assertIsNotNone(checked)
+            self.assertEqual(checked["problems"], [])
+            frappe.db.set_single_value("Haflinger Saddle Settings", REFUSE, 1)
+            checked = submit.check(invoice.name)
+        self.assertIsNotNone(checked)
+        (line,) = checked["problems"]
+        self.assertIn("Ghostscript", line["message"])
+
     def test_a_draft_the_setting_refuses_says_so_where_the_caller_goes_on(self):
         frappe.db.set_single_value("Haflinger Saddle Settings", REFUSE, 1)
         invoice = self.sales_invoice()

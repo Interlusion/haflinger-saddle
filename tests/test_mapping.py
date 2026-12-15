@@ -32,15 +32,20 @@ from haflinger_saddle.mapping.sales_invoice import (
     DEFAULT_MODE_OF_PAYMENT,
     DELIVERY_DATE,
     NUMBER_FIELDS,
+    PROFILE,
     TAX_NUMBER,
     AddressRecord,
     BankAccountRecord,
     LineCodes,
     ModeOfPayment,
     Records,
+    Target,
     check_seller_named,
+    invoice_refusal_target,
     mode_of_payment,
+    refusal_target,
     term_labels,
+    term_targets,
     to_invoice,
 )
 
@@ -699,6 +704,86 @@ def test_the_references_are_written_in_both_profiles(profile: str) -> None:
     for reference in (b"SAL-ORD-2026-00001", b"L-4711", b"CUST-2026-00001"):
         assert reference in written
     assert b"PROJ-0001" not in written
+
+
+# The fields the draft's check leads to (REQ-002-PRS-F018)
+
+
+def named_records(**changes: object) -> Records:
+    """`referenced`, with a contact person and the names of the bank account and its bank."""
+    account = {"name": "Example GmbH - Bank", "iban": IBAN, "bank": "Example Bank"}
+    values: dict[str, Any] = {
+        "invoice": {"contact_person": "Einkauf-Example AG"},
+        "buyer_contact": {"name": "Einkauf-Example AG", "email_id": "einkauf@example.com"},
+        "bank_account": BankAccountRecord(account=account, swift_number=BIC),
+    }
+    values.update(changes)
+    invoice = dict(cast("dict[str, Any]", referenced()["invoice"]))
+    invoice.update(values.pop("invoice"))
+    return referenced(invoice=invoice, **values)
+
+
+def test_each_term_read_from_a_field_leads_to_it() -> None:
+    named = named_records()
+    targets = term_targets(named)
+    assert targets["BT-10"] == Target("Sales Invoice", NUMBER, BUYER_REFERENCE)
+    assert targets["BT-24"] == Target("Sales Invoice", NUMBER, PROFILE)
+    assert targets["BT-129"] == Target("Sales Invoice", NUMBER, "items")
+    # A field the invoice copies from another record leads to that record's.
+    assert targets["BT-31"] == Target("Company", "Example GmbH", "tax_id")
+    assert targets["BT-48"] == Target("Customer", "CUST-2026-00001", "tax_id")
+    assert targets["BT-34"] == Target("Company", "Example GmbH", "email")
+    assert targets["BT-29"] == Target("Customer", "CUST-2026-00001", "supplier_numbers")
+    assert targets["BT-49"] == Target("Contact", "Einkauf-Example AG", "email_ids")
+    assert targets["BT-38"] == Target("Address", "Example GmbH-Billing", "pincode")
+    assert targets["BT-53"] == Target("Address", "Example AG-Billing", "pincode")
+    assert targets["BT-84"] == Target("Bank Account", "Example GmbH - Bank", "iban")
+    assert targets["BT-86"] == Target("Bank", "Example Bank", "swift_number")
+    # Each term whose label names one field leads to it.
+    assert set(targets) == set(term_labels(named))
+
+
+def test_the_buyers_e_mail_leads_to_the_contact_it_is_read_from() -> None:
+    primary = referenced(
+        invoice={"contact_email": None},
+        customer={"customer_primary_contact": "Zentrale-Example AG"},
+        customer_contact={"name": "Zentrale-Example AG", "email_id": None},
+    )
+    assert term_targets(primary)["BT-49"] == Target("Contact", "Zentrale-Example AG", "email_ids")
+    # Without a contact: to the customer's field that names its primary contact.
+    nobody = referenced(invoice={"contact_email": None}, customer={"email_id": None})
+    assert term_targets(nobody)["BT-49"] == Target(
+        "Customer", "CUST-2026-00001", "customer_primary_contact"
+    )
+
+
+def test_a_term_of_several_fields_leads_nowhere() -> None:
+    # No mode of payment: the payment schedule or the app's setting (BT-81).
+    unpaid = named_records(means_code=None)
+    assert "BT-81" in term_labels(unpaid)
+    assert "BT-81" not in term_targets(unpaid)
+
+
+def test_a_refusal_leads_to_the_field_it_names() -> None:
+    company = COMPANY | {TAX_NUMBER: "12/345/67890"}
+    mistyped = named_records(company=company, invoice={"company_tax_id": "DE123.456.789"})
+    with pytest.raises(MappingError) as refused:
+        to_invoice(mistyped)
+    assert refusal_target(mistyped, refused.value) == Target("Company", "Example GmbH", "tax_id")
+    # A line's, to the invoice's table and the row.
+    lines = default_lines()
+    rates = named_records(invoice={"items": [lines[0], dict(lines[1], item_tax_rate="{")]})
+    with pytest.raises(MappingError) as refused:
+        to_invoice(rates)
+    assert refusal_target(rates, refused.value) == Target("Sales Invoice", NUMBER, "items", 2)
+    # One refused before the records are read, from the invoice alone.
+    schedule = MappingError("Differs", field="Mode of Payment (Payment Schedule)", row=2)
+    assert invoice_refusal_target(rates["invoice"], schedule) == Target(
+        "Sales Invoice", NUMBER, "payment_schedule", 2
+    )
+    # One that names no field the check knows, or none, leads nowhere.
+    assert refusal_target(rates, MappingError("Unknown", field="Somewhere")) is None
+    assert refusal_target(rates, MappingError("Unknown")) is None
 
 
 # Delivery
