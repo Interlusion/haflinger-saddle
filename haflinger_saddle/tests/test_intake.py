@@ -70,6 +70,30 @@ NO_DRAFT_YET = "no draft made yet"
 MB = 1_048_576
 
 
+def said(line) -> str:
+    """A line of a form's box as the form writes it: its field, where it names one, then its
+    message and hint (REQ-003-PRS-F026); a line of the intake's form is text already."""
+    if isinstance(line, str):
+        return line
+    text = f"{line['field']}: {line['message']}" if line["field"] else line["message"]
+    return f"{text} {line['hint']}" if line.get("hint") else text
+
+
+READER = "einkauf-lesen@example.com"
+
+
+def as_reader(case) -> None:
+    """Acts as a user who may read purchase invoices but not change them, nor read intakes, as
+    a Purchase User, until the test ends."""
+    if not frappe.db.exists("User", READER):
+        user = {"doctype": "User", "email": READER, "first_name": "Example"}
+        frappe.get_doc(
+            {**user, "send_welcome_email": 0, "roles": [{"role": "Purchase User"}]}
+        ).insert(ignore_permissions=True)
+    frappe.set_user(READER)
+    case.addCleanup(frappe.set_user, "Administrator")
+
+
 def padded(content: bytes, size: int) -> bytes:
     """An XML file of `size` bytes: `content` with white space before its root's end."""
     head, _, tail = content.rpartition(b"</")
@@ -2484,7 +2508,24 @@ class DraftTestCase(RecognitionTestCase):
         """What the intake's or draft's form shows of its warnings, as it loads."""
         doc = frappe.get_doc(doc.doctype, doc.name)
         doc.run_method("onload")
-        return " ".join(doc.get_onload().get("haflinger_notes") or [])
+        return " ".join(said(line) for line in doc.get_onload().get("haflinger_notes") or [])
+
+    def onload(self, draft) -> dict:
+        """What the server gives the draft's form as it loads."""
+        draft = frappe.get_doc(PURCHASE_INVOICE, draft.name)
+        draft.run_method("onload")
+        return draft.get_onload()
+
+    def lines(self, draft, key: str) -> list[dict]:
+        """The lines of the draft's box the server gives under `key` as the form loads."""
+        return self.onload(draft).get(key) or []
+
+    def leads_to(self, line: dict, draft, field: str) -> None:
+        """The line begins with the draft's field and leads to it (REQ-003-PRS-F026)."""
+        label = frappe.get_meta(PURCHASE_INVOICE).get_field(field).label
+        self.assertEqual(line["field"], label)
+        target = {"doctype": PURCHASE_INVOICE, "name": draft.name, "field": field}
+        self.assertEqual(line["target"], target)
 
     def seller(self) -> str:
         return frappe.db.get_value("Supplier", {"supplier_name": SELLER})
@@ -3931,9 +3972,7 @@ class TestTotals(DraftTestCase):
 
     def differences(self, draft) -> list[str]:
         """What the draft's form shows of the totals check, as it loads (REQ-003-PRS-F021)."""
-        draft = frappe.get_doc(PURCHASE_INVOICE, draft.name)
-        draft.run_method("onload")
-        return draft.get_onload().get("haflinger_totals") or []
+        return [said(line) for line in self.lines(draft, "haflinger_totals")]
 
     def line(self, draft, term: str) -> str:
         """The one line of the check that names the business term."""
@@ -4019,6 +4058,45 @@ class TestTotals(DraftTestCase):
         self.assertEqual(draft.base_total_taxes_and_charges, 51.3)
         self.assert_shown(draft, "BT-111", 51.3, 50, currency="EUR")
         self.assertNotIn("BT-110", " ".join(self.differences(draft)))
+
+    def test_a_total_that_differs_leads_to_its_field(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        self.taxed_at_seven_percent(draft)
+        lines = {line["field"]: line for line in self.lines(draft, "haflinger_totals")}
+        self.leads_to(lines["Total Taxes and Charges"], draft, "total_taxes_and_charges")
+        self.leads_to(lines["Grand Total"], draft, "grand_total")
+        self.assertIsNone(lines["Grand Total"]["hint"])
+
+    def test_a_reader_who_may_not_change_the_draft_is_told_who_may(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        self.taxed_at_seven_percent(draft)
+        self.assertTrue(self.onload(draft)["haflinger_intake_readable"])
+        as_reader(self)
+        self.assertTrue(frappe.has_permission(PURCHASE_INVOICE, "read", draft.name))
+        self.assertFalse(frappe.has_permission(PURCHASE_INVOICE, "write", draft.name))
+        lines = self.lines(draft, "haflinger_totals")
+        self.assertTrue(lines)
+        for line in lines:
+            self.assertIn("Accounts User", line["hint"])
+            self.assertTrue(line["target"])
+        # The intake's name, without a link the reader can't follow.
+        self.assertFalse(self.onload(draft)["haflinger_intake_readable"])
+
+    def test_a_field_the_site_lacks_gives_a_line_without_a_link(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        self.taxed_at_seven_percent(draft)
+        meta = frappe.get_meta(PURCHASE_INVOICE)
+        with patch.object(meta, "get_field", return_value=None):
+            lines = self.lines(draft, "haflinger_totals")
+        self.assertTrue(lines)
+        self.assertEqual({(line["field"], line["target"]) for line in lines}, {(None, None)})
+
+    def taxed_at_seven_percent(self, draft) -> None:
+        """The draft's line taxed at 7 % by the reviewer, where the e-invoice states 19 %."""
+        row = draft.items[0]
+        row.item_tax_template = VAT_7
+        row.item_tax_rate = get_item_tax_map(doc=draft.as_dict(), tax_template=VAT_7)
+        draft.save()
 
     def test_a_credit_notes_difference_shows_the_e_invoices_value_as_written(self):
         draft = self.draft(self.intake_of(number=self.unique("G"), type_code="381"))
@@ -4271,7 +4349,7 @@ class TestSkonto(DraftTestCase):
         """The draft's warning of a Skonto its payment schedule doesn't hold, or ""."""
         draft = frappe.get_doc(draft.doctype, draft.name)
         draft.run_method("onload")
-        notes = draft.get_onload().get("haflinger_notes") or []
+        notes = [said(line) for line in draft.get_onload().get("haflinger_notes") or []]
         return " ".join(note for note in notes if "BT-20" in note)
 
     def warns(self, draft, percent: str, last_day: str) -> None:
@@ -4304,6 +4382,16 @@ class TestSkonto(DraftTestCase):
         frappe.db.set_value("Supplier", self.seller(), "payment_terms", template.name)
         return template.name
 
+    def test_a_reader_is_told_who_may_enter_the_skonto(self):
+        draft = self.draft(self.intake_of(number=self.unique("R"), terms=TEN_DAYS))
+        as_reader(self)
+        (warning,) = [
+            line for line in self.lines(draft, "haflinger_notes") if "BT-20" in line["message"]
+        ]
+        self.leads_to(warning, draft, "payment_schedule")
+        self.assertNotIn("enter the", warning["message"])
+        self.assertIn("Accounts User", warning["hint"])
+
     def test_skonto(self):
         for terms in (TEN_DAYS, "#SKONTO#TAGE=10#PROZENT=2.00#BASISBETRAG=357.00#"):
             doc = self.intake_of(number=self.unique("R"), terms=terms)
@@ -4315,6 +4403,10 @@ class TestSkonto(DraftTestCase):
             self.assertNotIn("move", self.warning(draft))
             for named in ("Percentage", "discount date"):
                 self.assertIn(named, self.warning(draft))
+            (warning,) = [
+                line for line in self.lines(draft, "haflinger_notes") if "BT-20" in line["message"]
+            ]
+            self.leads_to(warning, draft, "payment_schedule")
             row = draft.payment_schedule[0]
             row.discount_type, row.discount, row.discount_date = "Percentage", 2, "2026-11-12"
             draft.save()
@@ -4473,6 +4565,8 @@ class TestSubmit(DraftTestCase):
             # Where it is ticked: on the draft's tab, which its top names too.
             self.refused(draft, "E-Invoice")
             self.assertIn("E-Invoice", self.notes(draft))
+            (tick,) = [line for line in self.lines(draft, "haflinger_notes") if line["target"]]
+            self.leads_to(tick, draft, "haflinger_findings_checked")
             draft = self.checked(draft)
             self.assertEqual(draft.haflinger_findings_checked_by, "Administrator")
             self.assertTrue(draft.haflinger_findings_checked_on)
@@ -4486,6 +4580,16 @@ class TestSubmit(DraftTestCase):
         self.assertFalse(amended.haflinger_findings_checked_by)
         self.refused(amended, "Findings checked")
         self.checked(amended).submit()
+
+    def test_a_reader_is_told_who_may_tick_findings_checked(self):
+        doc = self.intake_of(number=self.unique("R"), period=True, due_date="kein Datum")
+        draft = self.draft(doc)
+        as_reader(self)
+        (tick,) = [line for line in self.lines(draft, "haflinger_notes") if line["target"]]
+        self.leads_to(tick, draft, "haflinger_findings_checked")
+        # No step the reader can't take: who may, by role.
+        self.assertNotIn("tick it", tick["message"])
+        self.assertIn("Accounts User", tick["hint"])
 
     def test_the_next_step_follows_the_purchase_invoice(self):
         doc = self.intake_of(number=self.unique("R"), period=True)
