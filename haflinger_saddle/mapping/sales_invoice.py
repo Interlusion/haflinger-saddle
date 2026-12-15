@@ -95,6 +95,7 @@ _LABELS = {
     "due_date": N_("Payment Due Date"),
     BUYER_REFERENCE: N_("Buyer reference"),
     "po_no": N_("Customer's Purchase Order"),
+    "customer": N_("Customer"),
     "company_tax_id": N_("Company Tax ID"),
     "company_address": N_("Company Address Name"),
     "company_contact_person": N_("Company Contact Person"),
@@ -123,6 +124,7 @@ _LABELS = {
     "discount_amount": N_("Additional Discount Amount"),
 }
 # The labels of the fields of the invoice's items and taxes.
+_SALES_ORDER = N_("Sales Order")
 _ITEM_LABELS = {
     "idx": N_("No."),
     "qty": N_("Quantity"),
@@ -254,6 +256,7 @@ class Records(TypedDict):
     customer: Mapping[str, object]  # the Customer
     buyer_contact: Mapping[str, object] | None  # the invoice's Contact Person's Contact
     customer_contact: Mapping[str, object] | None  # the customer's Customer Primary Contact's
+    customer_naming: str  # how the site names customers: Selling Settings' Customer Naming By
     returned_invoice: Mapping[str, object] | None  # what a return or debit note is against
     line_codes: Sequence[LineCodes]  # for each of the invoice's items, in their order
     # The payment means code linked to the mode of payment `mode_of_payment` names
@@ -752,9 +755,56 @@ def _seller(records: Records) -> Party:
         electronic_address=_email(  # BT-34
             _text(company, "email", term="BT-34", label=_COMPANY_EMAIL)
         ),
+        identifiers=_supplier_number(records),  # BT-29
         contact=_seller_contact(records),  # BG-6
         **_address(invoice, "company_address", records["company_address"]),  # BG-5
     )
+
+
+_SUPPLIER_NUMBERS = N_("Supplier Numbers (Customer)")
+
+
+def _supplier_number(records: Records) -> tuple[Identifier, ...]:
+    """BT-29: the company's supplier number at the customer, from the customer's Supplier
+    Numbers: the first row of the invoice's company, else the first that names no company, as
+    ERPNext doesn't require one."""
+    company = records["invoice"].get("company")
+    numbers: dict[bool, str] = {}
+    for row, values in enumerate(
+        _rows(records["customer"], "supplier_numbers", _SUPPLIER_NUMBERS), 1
+    ):
+        number = _text(values, "supplier_number", term="BT-29", label=_SUPPLIER_NUMBERS, row=row)
+        named = values.get("company")
+        if number is not None and (named == company or not named):
+            numbers.setdefault(bool(named), number)
+    number = numbers.get(True, numbers.get(False))
+    return () if number is None else (Identifier(value=number),)
+
+
+def _customer_number(records: Records) -> tuple[Identifier, ...]:
+    """BT-46: the customer's ID, where the site names customers by naming series and the ID
+    isn't the customer's name; elsewhere an ID that differs from the name, as `Example AG - 1`
+    for the second of that name, is no number."""
+    invoice = records["invoice"]
+    customer = _text(invoice, "customer", term="BT-46")
+    if (
+        customer is None
+        or records["customer_naming"] != "Naming Series"
+        or customer == _text(invoice, "customer_name")
+    ):
+        return ()
+    return (Identifier(value=customer),)
+
+
+def _sales_order(invoice: Mapping[str, object]) -> str | None:
+    """BT-14: the sales order the invoice's lines come from, where each line that names one
+    names the same."""
+    orders = {
+        order
+        for row, values in enumerate(_rows(invoice, "items", _ITEMS), 1)
+        if (order := _text(values, "sales_order", term="BT-14", label=_SALES_ORDER, row=row))
+    }
+    return orders.pop() if len(orders) == 1 else None
 
 
 _CONTACT_PERSON_EMAILS = N_("Email IDs (Contact Person)")
@@ -813,6 +863,7 @@ def _buyer(records: Records) -> Party:
     buyer_vat = vat_id(_text(invoice, "tax_id", term="BT-48"))
     return Party(
         name=_text(invoice, "customer_name", term="BT-44"),
+        identifiers=_customer_number(records),  # BT-46
         vat_id=None if _not_subject_to_vat(records) else buyer_vat,  # BR-O-02
         electronic_address=_email(email),  # BT-49
         **_address(invoice, "customer_address", records["customer_address"]),  # BG-8
@@ -1506,6 +1557,7 @@ def to_invoice(records: Records) -> Invoice:
         due_date=_date(invoice, "due_date", term="BT-9"),
         buyer_reference=_text(invoice, BUYER_REFERENCE, term="BT-10"),
         purchase_order_reference=_text(invoice, "po_no", term="BT-13"),
+        sales_order_reference=_sales_order(invoice),  # BT-14
         payment_terms=_payment_terms(records, issue_date=issue_date, totals=totals),  # BT-20
         business_process=_XRECHNUNG_PROCESS if profile == "XRechnung" else None,  # BT-23
         specification_id=specification,  # BT-24
@@ -1535,6 +1587,7 @@ _INVOICE_TERMS = {
     "BT-31": "company_tax_id",
     "BT-32": "company_tax_id",
     "BT-44": "customer_name",
+    "BT-46": "customer",
     "BT-48": "tax_id",
     "BT-72": DELIVERY_DATE,
     "BT-73": "from_date",
@@ -1552,6 +1605,7 @@ _RECORD_TERMS = {
     "BT-6": N_("Default Currency (Company)"),
     "BT-24": _PROFILE,
     "BT-27": _COMPANY,
+    "BT-14": _SALES_ORDER,
     "BT-34": _COMPANY_EMAIL,
     "BT-84": N_("IBAN (Bank Account)"),
     "BT-86": N_("SWIFT number (Bank)"),
@@ -1613,6 +1667,9 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
         labels["BT-32"] = _TAX_NUMBER
     if _text(company, "register_number", label=_REGISTER_NUMBER) is not None:
         labels["BT-30"] = _REGISTER_NUMBER
+    # Not for a seller identifier missing, as BR-CO-26's: that is the company's to give.
+    if _supplier_number(records):
+        labels["BT-29"] = _SUPPLIER_NUMBERS
     # Where a group states the invoice's own exemption text, as `_vat_breakdown` decides it.
     # The lines are mapped again only for an invoice with a line whose category states an
     # exemption reason.

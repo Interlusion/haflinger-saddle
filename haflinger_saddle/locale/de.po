@@ -1552,6 +1552,10 @@ msgctxt "E-Invoice Intake"
 msgid "Subject code"
 msgstr "Betreffcode"
 
+#: haflinger_saddle/mapping/sales_invoice.py
+msgid "Supplier Numbers (Customer)"
+msgstr "Lieferantennummern (Kunde)"
+
 #: haflinger_saddle/intake.py
 #, python-brace-format
 msgid "Supplier part number for {0} not recorded"
