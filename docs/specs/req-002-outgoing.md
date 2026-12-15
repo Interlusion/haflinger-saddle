@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-10 |
+| **Date** | 2026-12-15 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -23,6 +23,7 @@ The personas are REQ-001's.
 - REQ-002-P1-2. As the operator, I need a sales invoice whose e-invoice fails kept from being submitted, with the reason shown on its fields, so that no invoice is booked that its customer's system rejects.
 - REQ-002-P1-3. As the operator, I need to state the delivery date where it isn't the invoice date, so that the e-invoice states the time of supply German law requires.
 - REQ-002-P1-4. As the operator, I need invoicing to go on as XML where the ZUGFeRD PDF can't be made, and to see why, so that a missing system package never stops invoicing.
+- REQ-002-P1-5. As the operator, I need a draft sales invoice to tell me, while I write it, whether its e-invoice can be made, and to lead me to each value that is missing, so that the submit goes through the first time.
 - REQ-002-P3-1. As the maintainer, I need values specific to one company, such as the legal details of its business letters, added by that company's own app, so that they stay out of this app.
 
 ## Requirement Rules
@@ -80,6 +81,12 @@ The personas are REQ-001's.
 **Description**: When the operator e-mails a sales invoice from ERPNext, the app SHALL select its kept e-invoice as the attachment by default, instead of a newly printed PDF.
 
 **Related User Stories**: REQ-002-P1-1 | **Rationale**: By default, ERPNext's e-mail dialog attaches a newly printed PDF, which holds no XML, so the customer would get an ordinary PDF instead of the e-invoice. A newly printed PDF beside the XML of an XRechnung isn't kept either, and may differ from it once the records it prints change; an XRechnung customer reads the XML with software, and a ZUGFeRD PDF is itself readable. Where the ZUGFeRD PDF couldn't be made and its XML is kept instead (REQ-002-PRS-F005), the customer expects a readable invoice, which then only the print gives.
+
+#### REQ-002-URS-F008: The e-invoice checked on the draft
+
+**Description**: A draft sales invoice SHALL show, as it is saved, whether its e-invoice can be made, and for each thing that stops it, the field to correct, leading to that field.
+
+**Related User Stories**: REQ-002-P1-5 | **Rationale**: Before, what was missing came only as the submit's refusal, after the operator thought the invoice done, as on the staging trial for an XRechnung invoice whose customer had no e-mail address.
 
 ## URS — Non-Functional
 
@@ -251,11 +258,11 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 #### REQ-002-PRS-F013: Values added by other apps
 
-**Description**: Before the model is written, the app SHALL call each function that other apps list under the hook `haflinger_saddle_before_write`, in the order the apps are installed, with the sales invoice and the model, and write the model the last function returns. What the functions add or change is written, checked and kept like the rest (REQ-002-PRS-F003). A function that raises SHALL fail the submit with its message; a deadlock, a wait for a lock or a lost connection to the database in it, and the end of a background job's time, SHALL stop the submit as they would without the app, as for printing (REQ-002-PRS-F005).
+**Description**: Before the model is written, the app SHALL call each function that other apps list under the hook `haflinger_saddle_before_write`, in the order the apps are installed, with the sales invoice and the model, and write the model the last function returns. What the functions add or change is written, checked and kept like the rest (REQ-002-PRS-F003). The functions SHALL be called for the draft's check too (REQ-002-PRS-F018), with the invoice's flag `haflinger_check` set, and SHALL then change nothing outside the model. A function that raises SHALL fail the submit with its message; a deadlock, a wait for a lock or a lost connection to the database in it, and the end of a background job's time, SHALL stop the submit as they would without the app, as for printing (REQ-002-PRS-F005).
 
 **Related URS**: REQ-002-URS-F006 | **Rationale**: REQ-001-PRS-F001 leaves the values a function sets to its app.
 
-**Definition of Done**: a test app's function adds the register number (BT-30) and finds it in the e-invoice; two functions run in install order, the second seeing the first's result; one that adds an electronic address with an unknown scheme fails the submit with the finding; one that raises fails the submit with its message, one that meets a deadlock, a lost connection or the end of the job's time stops the submit with it, keeping no attempt, while one whose query names an unknown column is refused with its message; and where the submit is written already and the caller goes on, as Auto Repeat, a wait for a lock leaves the note that the invoice is submitted without an e-invoice (`TestHook`, in a bench).
+**Definition of Done**: a test app's function adds the register number (BT-30) and finds it in the e-invoice; two functions run in install order, the second seeing the first's result; one that adds an electronic address with an unknown scheme fails the submit with the finding; one that raises fails the submit with its message, one that meets a deadlock, a lost connection or the end of the job's time stops the submit with it, keeping no attempt, while one whose query names an unknown column is refused with its message; and where the submit is written already and the caller goes on, as Auto Repeat, a wait for a lock leaves the note that the invoice is submitted without an e-invoice; the draft's check calls the functions with the flag set (`TestHook`, in a bench).
 
 #### REQ-002-PRS-F014: The mode of payment
 
@@ -289,6 +296,14 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 
 **Definition of Done**: a company with Tax ID `DE 123 456 789` and Tax number `12/345/67890` gives BT-31 `DE123456789` and BT-32 `12/345/67890`; Register Type `HRB` and Register Number `12345` give BT-30 `HRB 12345`, as does `HRB 12345` as the number, and the number alone `12345`; a Tax ID `DE123.456.789` beside the tax number is refused naming the Tax ID and an Accounts Manager as who corrects it on the company; an invoice of two `O` lines gives BT-32 and BT-30, and no BT-31 or BT-48; one without the tax number is refused naming "Tax number (Company)", one without the register number naming "Register Number (Company)", and one with a seller identifier instead is not; lines of `S`, `K` and `O` are refused naming row 2; an invoice of `O` lines is written in both profiles (`test_mapping`); the company form has the field, and in a bench without ERPNext Germany, an invoice of `O` lines fails at submit naming the register number and stays a draft, and is submitted where another app adds a seller identifier (`TestNotSubjectToVat`, in a bench).
 
+#### REQ-002-PRS-F018: The e-invoice checked on the draft
+
+**Description**: A draft sales invoice that gets an e-invoice (REQ-002-PRS-F002) SHALL show at the top of its form, to every user who may read it, whether its e-invoice can be made from the invoice as it is saved. The app SHALL check it when the form loads and after each save, once the form is shown, with a line saying that it is checking meanwhile, by making the e-invoice as the submit does up to and with the German VAT check (REQ-002-PRS-F003), the functions of other apps included (REQ-002-PRS-F013), without the messages they show, without printing the ZUGFeRD PDF and without keeping anything. Where nothing stops the submit, the box SHALL be green and say that the e-invoice can be made, naming the profile. Where something does, the box SHALL be orange, say how many things stop it, and list each refusal and blocking finding, and for EN 16931, where the settings refuse the submit without the ZUGFeRD PDF, a program the PDF lacks (REQ-002-PRS-F005). Either box SHALL list the findings that don't block apart, without counting them. Each line SHALL begin with the field the message names (REQ-001-PRS-F004) and, where the app knows the record and the field, SHALL lead to it: a field of the invoice by scrolling to it, a row's field to its table, and a field of another record, such as the customer, its contact, the company, an address or a bank account, by opening that record at the field; a field the invoice copies from another record, such as the company's Tax ID or the customer's name, leads to that record's field, and the line SHALL say to save the invoice after correcting it, as the invoice copies it only then. Where the user may not change that record, the line SHALL name who may, by role, and where the user may not read it, SHALL NOT lead to it; a line whose message names no field, or several, any of which would do, shows the message alone. The draft shows the check rather than the messages of a refused submit (REQ-001-PRS-F004), which the submit showed, so that a correction on another record shows at once. An invoice that gets no e-invoice, such as one with the profile None, SHALL show no box. The submit SHALL check as before.
+
+**Related URS**: REQ-002-URS-F008, REQ-001-URS-NF002 | **Rationale**: The check takes the submit's steps, so that its answer is the submit's, except for printing the ZUGFeRD PDF, which takes seconds and whose problems are the site's (the settings show them), and for the time limit. It runs on the saved invoice, not on each change, as the official rules take up to a second. It lists what the checks find rather than a fixed list of things to fill in: what an e-invoice needs is decided by the official rules, which differ by profile and case, and are Haflinger's (HAFL-ADR-001). For the same reason, a finding of the official rules keeps their English text, after the field it names; a plain text for each rule would be Haflinger's to give. The box helps whoever prepares invoices for another to submit, so it is shown to each user who may read the invoice.
+
+**Definition of Done**: a complete XRechnung draft is ready, naming XRechnung, and an EN 16931 draft of a German company lists the German VAT check's other findings; a draft whose customer's contact has no e-mail address lists `PEPPOL-EN16931-R010`, leading to the contact's Email IDs, and one without a buyer reference `BR-DE-15`, leading to the invoice's field; a finding that doesn't block, as `BR-DE-TMP-32` beside `BR-DE-9`, is listed apart and not counted; a refusal of the mapping leads to the record and field it names, a line's to the invoice's table and row, also one refused while the records are read, as for a mode of payment that differs between rows of the payment schedule; one on the Company Tax ID leads to the company's and says to save the invoice after correcting it; an Accounts User, who may not change the company, gets the line on its e-mail naming who may, by role; a draft whose settings refuse the submit without the ZUGFeRD PDF and which lacks Ghostscript lists the program; after a refused submit, the draft shows the check; nothing is kept: no file, no attempt's messages, the invoice unchanged; an invoice with the profile None, a submitted one and a cancelled one get no box; a user who may not read the invoice gets nothing (`TestCheck`, in a bench; the targets in `test_mapping`); the form shows "Checking the e-invoice…" while it checks, then the box, after loading and after each save, and the lines' links scroll to the invoice's field and open another record at its field (inspection).
+
 ## PRS — Non-Functional
 
 #### REQ-002-PRS-NF001: Time limit
@@ -309,6 +324,7 @@ For a return, which ERPNext stores with negative quantities and amounts, the map
 - Every row of the mapping is filled from its stored value or derivation, Skonto is stated in XRechnung's form, an invoice not subject to VAT states the tax and register numbers instead of VAT identifiers, returns become credit notes, debit notes invoices naming the invoice they adjust, the cases the e-invoice can't state are refused by name, and the common kinds of invoice are written without a refusal or blocking finding.
 - The download and ERPNext's e-mail dialog give the kept e-invoice, not a new one.
 - Other apps add values through the hook, checked like the rest.
+- A draft says, as it is saved, whether its e-invoice can be made, and leads to each field that stops it.
 - Making the e-invoice ends within 60 seconds. A submit that reaches the limit before the XML is written and checked fails with a reason naming the time limit; one that reaches it after goes on with the XML.
 
 ## Assumptions

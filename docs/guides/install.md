@@ -61,7 +61,7 @@ eu_einvoice's fields can then be deleted, logged in as Administrator, who create
 
 ## Setting up
 
-What the app reads from ERPNext, and where to set it. A record that lacks what it needs refuses the submit, naming the record and the field (REQ-001-PRS-F004).
+What the app reads from ERPNext, and where to set it. A record that lacks what it needs refuses the submit, naming the record and the field (REQ-001-PRS-F004); a draft says so at the top of its form before, with a link to the field (REQ-002-PRS-F018).
 
 ### Codes
 

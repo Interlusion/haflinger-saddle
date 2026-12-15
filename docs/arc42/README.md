@@ -96,7 +96,7 @@ flowchart TB
 | :- | :- |
 | `mapping` | Maps a sales invoice, as `gather` hands it over, to Haflinger's model, and what was read of an incoming e-invoice to the values of a purchase invoice draft; refuses with the business term, field and row. Imports nothing of Frappe or ERPNext. |
 | `gather`, `codes`, `code_lists` | Read the invoice and the records it names from ERPNext; turn ERPNext's records into codes and back (REQ-001-PRS-F002); fetch the Commission's code lists (REQ-001-PRS-F008). |
-| `submit`, `zugferd`, `hand_out` | Make the e-invoice at submit, as XML or ZUGFeRD PDF, having Haflinger write and check the CII and embed it in the PDF; show its problems, and hand the kept file out by download and e-mail (REQ-002). |
+| `submit`, `zugferd`, `hand_out` | Make the e-invoice at submit, as XML or ZUGFeRD PDF, having Haflinger write and check the CII and embed it in the PDF; check a draft's the same way, without keeping anything; show its problems, and hand the kept file out by download and e-mail (REQ-002). |
 | `kept` | Keeps an e-invoice with its document, with its SHA-256, and guards the file (REQ-001-PRS-F005 to REQ-001-PRS-F007). |
 | `intake`, `recognition`, `read_labels`, `intake_permissions` | The E-Invoice Intake: upload and e-mail, the job that reads it, the company, supplier and items recognized, the labels of the terms it shows, the draft, and who sees what (REQ-003). |
 | `reading`, `reading_child` | Read one received file through Haflinger in a child process with a time limit; neither imports Frappe, and pytest tests both without a bench ([ADR-004](adr/ADR-004-reading-in-a-child-process.md)). |
@@ -107,6 +107,8 @@ flowchart TB
 ## 6. Runtime view
 
 **A sales invoice submitted** (REQ-002-PRS-F003): before the submit writes anything, `submit` gathers the invoice, maps it, lets other apps change the model through `haflinger_saddle_before_write`, and has Haflinger write the CII and check it; a refusal or a blocking finding refuses the submit. Once submitted, the CII is made again only where the invoice changed since, and for EN 16931 `zugferd` prints the invoice and makes the ZUGFeRD PDF where it can, else the XML stays the e-invoice, or a setting refuses the submit, and `kept` attaches the file. All of it within one time limit (REQ-002-PRS-NF001).
+
+**A draft checked** (REQ-002-PRS-F018): the draft's form asks `submit.check` once it has loaded and after each save; the check takes the submit's steps up to and with the German VAT check, without printing and without keeping anything, and answers with each refusal and finding and the record and field it leads to.
 
 **An e-invoice received** (REQ-003): an upload gives an intake, Received, and queues its reading in the `long` queue. An e-mail an e-mail account appends to the intake (Frappe makes that intake) queues a job in the `long` queue that takes its first 50 attachments onto the intake, or onto a new one where Frappe added the e-mail to an earlier intake, and then queues the reading; a taking that fails gives the intake Failed (REQ-003-PRS-F004). The job marks the intake, reads each file in a child process, stores what was read and found, splits off an intake for each further e-invoice, and commits; then it makes the draft of each intake nothing makes wait, each committed on its own. The scheduler finds a reading that stopped, and queues again a reading or a taking that never started (REQ-003-PRS-F002).
 
