@@ -419,6 +419,10 @@ msgctxt "E-Invoice Intake"
 msgid "Currency"
 msgstr "Währung"
 
+#: haflinger_saddle/mapping/sales_invoice.py
+msgid "Customer Primary Contact (Customer)"
+msgstr "Hauptkontakt des Kunden (Kunde)"
+
 #: haflinger_saddle/read_labels.py
 msgctxt "E-Invoice Intake"
 msgid "Date"
@@ -657,6 +661,14 @@ msgstr "E-Mail (Unternehmen)"
 #: haflinger_saddle/mapping/sales_invoice.py
 msgid "Email Address (Contact)"
 msgstr "E-Mail-Adresse (Kontakt)"
+
+#: haflinger_saddle/mapping/sales_invoice.py
+msgid "Email IDs (Contact Person)"
+msgstr "E-Mail-Adressen (Kontaktperson)"
+
+#: haflinger_saddle/mapping/sales_invoice.py
+msgid "Email IDs (Customer Primary Contact)"
+msgstr "E-Mail-Adressen (Hauptkontakt des Kunden)"
 
 #: haflinger_saddle/mapping/sales_invoice.py
 msgid "Email Id (Customer)"

@@ -102,6 +102,7 @@ _LABELS = {
     "tax_id": N_("Tax Id"),
     "customer_address": N_("Customer Address"),
     "contact_email": N_("Contact Email"),
+    "contact_person": N_("Contact Person"),
     "shipping_address_name": N_("Shipping Address Name"),
     DELIVERY_DATE: N_("Delivery date"),
     "from_date": N_("From Date"),
@@ -251,6 +252,8 @@ class Records(TypedDict):
     # scheduled job submits.
     submitted_by: str | None
     customer: Mapping[str, object]  # the Customer
+    buyer_contact: Mapping[str, object] | None  # the invoice's Contact Person's Contact
+    customer_contact: Mapping[str, object] | None  # the customer's Customer Primary Contact's
     returned_invoice: Mapping[str, object] | None  # what a return or debit note is against
     line_codes: Sequence[LineCodes]  # for each of the invoice's items, in their order
     # The payment means code linked to the mode of payment `mode_of_payment` names
@@ -754,11 +757,59 @@ def _seller(records: Records) -> Party:
     )
 
 
+_CONTACT_PERSON_EMAILS = N_("Email IDs (Contact Person)")
+_PRIMARY_CONTACT_EMAILS = N_("Email IDs (Customer Primary Contact)")
+_CUSTOMER_EMAIL = N_("Email Id (Customer)")
+
+
+def _contact_address(contact: Mapping[str, object] | None, label: str) -> str | None:
+    """BT-49 of a contact: its primary address, else the first its Email IDs list, as Frappe
+    gives a contact of several addresses, none of them primary, no Email Address."""
+    if contact is None:
+        return None
+    if (email := _text(contact, "email_id", term="BT-49", label=label)) is not None:
+        return email
+    rows = cast("list[Mapping[str, object]]", contact.get("email_ids") or [])
+    for row, values in enumerate(rows, 1):
+        if (email := _text(values, "email_id", term="BT-49", label=label, row=row)) is not None:
+            return email
+    return None
+
+
+def _buyer_email(records: Records) -> tuple[str | None, str]:
+    """BT-49 and the field it comes from: the e-mail address of the invoice's Contact Person,
+    else that of the customer's primary contact, read from the contact, as ERPNext doesn't update
+    its copies on the invoice and the customer when the contact changes; a copy is read only
+    where there is no contact, so that an address removed from the contact isn't stated. Where
+    none is set, the field that takes one: the contact's Email IDs, or the customer's Customer
+    Primary Contact where the customer has no contact."""
+    invoice, customer = records["invoice"], records["customer"]
+    person, primary = records["buyer_contact"], records["customer_contact"]
+    sources = (
+        (_contact_address(person, _CONTACT_PERSON_EMAILS), _CONTACT_PERSON_EMAILS),
+        (
+            None if person else _text(invoice, "contact_email", term="BT-49"),
+            _LABELS["contact_email"],
+        ),
+        (_contact_address(primary, _PRIMARY_CONTACT_EMAILS), _PRIMARY_CONTACT_EMAILS),
+        (
+            None if primary else _text(customer, "email_id", term="BT-49", label=_CUSTOMER_EMAIL),
+            _CUSTOMER_EMAIL,
+        ),
+    )
+    for email, label in sources:
+        if email is not None:
+            return email, label
+    if person is not None or _text(invoice, "contact_person", term="BT-49") is not None:
+        return None, _CONTACT_PERSON_EMAILS
+    if primary is not None:
+        return None, _PRIMARY_CONTACT_EMAILS
+    return None, N_("Customer Primary Contact (Customer)")
+
+
 def _buyer(records: Records) -> Party:
     invoice = records["invoice"]
-    email = _text(invoice, "contact_email", term="BT-49") or _text(
-        records["customer"], "email_id", term="BT-49", label=N_("Email Id (Customer)")
-    )
+    email = _buyer_email(records)[0]
     buyer_vat = vat_id(_text(invoice, "tax_id", term="BT-48"))
     return Party(
         name=_text(invoice, "customer_name", term="BT-44"),
@@ -1598,12 +1649,7 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
                 "BT-43": _COMPANY_EMAIL,
             }
         )
-    # BT-49, as `_buyer` reads it.
-    labels["BT-49"] = (
-        _LABELS["contact_email"]
-        if _text(invoice, "contact_email") is not None
-        else N_("Email Id (Customer)")
-    )
+    labels["BT-49"] = _buyer_email(records)[1]
     # The deliver-to address, as `_delivery` chooses it.
     delivery = _deliver_to(records)
     for name, (seller, buyer, deliver_to) in _ADDRESS_TERMS.items():

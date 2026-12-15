@@ -6,10 +6,11 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ### Changed
 
-- Haflinger 0.7.1, whose findings of a missing electronic address of the buyer (BT-49, `PEPPOL-EN16931-R010`) or of the seller (BT-34, `PEPPOL-EN16931-R020`) name their terms: an XRechnung invoice's refusal names the field to fill, the Email IDs of the invoice's Contact Person or of the customer's primary contact, or Email (Company) (REQ-001-PRS-F004).
+- Haflinger 0.7.1, whose findings of a missing electronic address of the buyer (BT-49, `PEPPOL-EN16931-R010`) or of the seller (BT-34, `PEPPOL-EN16931-R020`) name their terms: an XRechnung invoice's refusal names the field to fill, the Email IDs of the invoice's Contact Person or of the customer's primary contact, the customer's Customer Primary Contact where it has no contact, or Email (Company) (REQ-001-PRS-F004).
 
 ### Fixed
 
+- A sales invoice's buyer's electronic address (BT-49) is the e-mail address its Contact Person holds at the submit, else that of the customer's primary contact, and where a contact has several, none of them primary, the first it lists: an address added to the contact after the invoice or the customer was saved wasn't seen, as ERPNext doesn't update its copies of it on the invoice and the customer, so that an XRechnung invoice stayed refused after the e-mail address was entered, and one removed from the contact was still stated. ERPNext's copies are read only where there is no contact (REQ-002-PRS-F010).
 - A sales invoice with a kept e-invoice can be e-mailed with a text file attached, as the XML of an XRechnung invoice, or of an EN 16931 invoice whose ZUGFeRD PDF couldn't be made: the e-mail failed with "Strings must be encoded before hashing", as Frappe hands on the copy of a text file as text (REQ-002-PRS-F015).
 - An invoice e-mailed a second time no longer shares its kept e-invoice's file with the e-mail: Frappe pointed the second e-mail's copy at the kept file, so that deleting the e-mails' attachments deleted the kept e-invoice from disk, and making that copy public moved it to the public files. The copy gets a file of its own, and so does each such copy already on the site, at `bench migrate`; pointing a File at a kept e-invoice's or an intake's file is refused (REQ-001-PRS-F006, REQ-003-PRS-NF002).
 
