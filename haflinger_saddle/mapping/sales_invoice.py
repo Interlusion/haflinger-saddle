@@ -47,7 +47,8 @@ from haflinger_saddle.mapping.errors import MappingError, Text
 from haflinger_saddle.mapping.identifiers import compact, vat_id
 from haflinger_saddle.texts import N_
 
-# The app's fields on the sales invoice (REQ-002-PRS-F008, REQ-002-PRS-F009).
+# The app's fields on the sales invoice (REQ-002-PRS-F001, REQ-002-PRS-F008, REQ-002-PRS-F009).
+PROFILE = "haflinger_e_invoice_profile"
 DELIVERY_DATE = "haflinger_delivery_date"
 BUYER_REFERENCE = "haflinger_buyer_reference"
 # The company's tax number, the Steuernummer, a field the app adds (REQ-002-PRS-F017).
@@ -1631,6 +1632,150 @@ _ADDRESS_TERMS = {
 }
 
 
+class Target(NamedTuple):
+    """The field of a record a message leads to (REQ-002-PRS-F018): a field of a table of the
+    invoice with the row, where the message names one."""
+
+    doctype: str
+    name: str
+    field: str
+    row: int | None = None
+
+
+_SALES_INVOICE = "Sales Invoice"
+# The invoice's fields that copy another record's, which ERPNext fetches from it, by the field of
+# the invoice naming the record, its doctype and its field: a message on one leads there.
+_COPIED = {
+    "company_tax_id": ("company", "Company", "tax_id"),
+    "tax_id": ("customer", "Customer", "tax_id"),
+    "customer_name": ("customer", "Customer", "customer_name"),
+}
+# The fields of other records the invoice copies, which it takes again only when it is saved.
+COPIED_FIELDS = frozenset((doctype, field) for _, doctype, field in _COPIED.values())
+# The invoice's tables, whose field a message leads to with its row.
+_TABLES = frozenset(table for table in _TABLE_LABELS if table != "invoice")
+
+
+def _field_targets(
+    invoice: Mapping[str, object],
+    customer: Mapping[str, object],
+    bank: BankAccountRecord | None,
+) -> dict[_Label, Target]:
+    """The field each label of the mapping names, where the invoice names its record."""
+    targets: dict[_Label, Target] = {}
+
+    def add(label: _Label, doctype: str, name: object, field: str) -> None:
+        if isinstance(name, str) and name.strip():
+            targets[label] = Target(doctype, name, field)
+
+    number = invoice.get("name")
+    for field, label in _LABELS.items():
+        if field != "name":
+            add(
+                label,
+                _SALES_INVOICE,
+                number,
+                "return_against" if field == "adjustment_against" else field,
+            )
+    for field, (link, doctype, source) in _COPIED.items():
+        add(_LABELS[field], doctype, invoice.get(link), source)
+    for table in _TABLES:
+        for label in _TABLE_LABELS[table].values():
+            add(label, _SALES_INVOICE, number, table)
+    tables = (
+        (_ITEMS, "items"),
+        (_SALES_ORDER, "items"),
+        (_TAXES, "taxes"),
+        (_PAYMENT_SCHEDULE, "payment_schedule"),
+        (_PAYMENTS, "payments"),
+        (_ADVANCES, "advances"),
+    )
+    for label, table in tables:
+        add(label, _SALES_INVOICE, number, table)
+    for label in (*_LINE_TERMS.values(), _ITEM_LABELS["item_tax_template"]):
+        add((label, _ITEM), _SALES_INVOICE, number, "items")
+    # A line's unit, as the refusal of one without a code names it.
+    add(_LINE_TERMS["BT-130"], _SALES_INVOICE, number, "items")
+    add(_PROFILE, _SALES_INVOICE, number, PROFILE)
+    add(_OWN_REASON_LABEL, _SALES_INVOICE, number, _OWN_REASON)
+    company = invoice.get("company")
+    for label, field in (
+        (_COMPANY, "company_name"),
+        (_COMPANY_EMAIL, "email"),
+        (_COMPANY_PHONE, "phone_no"),
+        (_TAX_NUMBER, TAX_NUMBER),
+        (_REGISTER_NUMBER, "register_number"),
+        (N_("Register Type (Company)"), "register_type"),
+        (N_("Default Currency (Company)"), "default_currency"),
+    ):
+        add(label, "Company", company, field)
+    name = invoice.get("customer")
+    add(_SUPPLIER_NUMBERS, "Customer", name, "supplier_numbers")
+    add(_CUSTOMER_EMAIL, "Customer", name, "email_id")
+    add(N_("Customer Primary Contact (Customer)"), "Customer", name, "customer_primary_contact")
+    person = invoice.get("contact_person")
+    add(_CONTACT_PERSON_EMAILS, "Contact", person, "email_ids")
+    # The invoice's copy of the Contact Person's address, which ERPNext fetches from it.
+    add(_LABELS["contact_email"], "Contact", person, "email_ids")
+    primary = customer.get("customer_primary_contact")
+    add(_PRIMARY_CONTACT_EMAILS, "Contact", primary, "email_ids")
+    seller = invoice.get("company_contact_person")
+    for label, field in (
+        (N_("Full Name (Contact)"), "first_name"),
+        (N_("Phone (Contact)"), "phone_nos"),
+        (N_("Mobile No (Contact)"), "phone_nos"),
+        (_CONTACT_NUMBERS, "phone_nos"),
+        (N_("Email Address (Contact)"), "email_ids"),
+    ):
+        add(label, "Contact", seller, field)
+    settings = "Haflinger Saddle Settings"
+    add(DEFAULT_MODE_OF_PAYMENT, settings, settings, "default_mode_of_payment")
+    if bank is not None:
+        add(N_("IBAN (Bank Account)"), "Bank Account", bank["account"].get("name"), "iban")
+        add(N_("SWIFT number (Bank)"), "Bank", bank["account"].get("bank"), "swift_number")
+    for field, label in ADDRESS_LABELS.items():
+        for where in ("company_address", "customer_address", "shipping_address_name"):
+            add((label, _LABELS[where]), "Address", invoice.get(where), field)
+    return targets
+
+
+def term_targets(records: Records) -> dict[str, Target]:
+    """The field each term is read from, as `term_labels` names it, where the invoice names its
+    record (REQ-002-PRS-F018); a term read from one of several fields leads to none. As
+    `term_labels`, it raises the refusal of an invoice whose lines `to_invoice` refuses."""
+    targets = _field_targets(records["invoice"], records["customer"], records["bank_account"])
+    labels, either = _term_sources(records)
+    return {
+        term: targets[label]
+        for term, label in labels.items()
+        if term not in either and label in targets
+    }
+
+
+def refusal_target(records: Records, error: MappingError) -> Target | None:
+    """The field the mapping's refusal names, with its row where it is one of the invoice's
+    tables; None where the refusal names no field the invoice's records hold
+    (REQ-002-PRS-F018)."""
+    return _target(
+        _field_targets(records["invoice"], records["customer"], records["bank_account"]), error
+    )
+
+
+def invoice_refusal_target(invoice: Mapping[str, object], error: MappingError) -> Target | None:
+    """As `refusal_target`, for a refusal before the records are read, as of a mode of payment
+    or a code they look up: the field of the invoice or of its table it names."""
+    return _target(_field_targets(invoice, {}, None), error)
+
+
+def _target(targets: Mapping[_Label, Target], error: MappingError) -> Target | None:
+    if error.field is None:
+        return None
+    target = targets.get(error.field)
+    if target is not None and target.doctype == _SALES_INVOICE and target.field in _TABLES:
+        return target._replace(row=error.row)
+    return target
+
+
 def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict[str, str]:
     """The label of the field each term is read from, for the invoice `to_invoice` mapped, so
     that a finding Haflinger names the term for can name the field (REQ-001-PRS-F004): an
@@ -1640,6 +1785,22 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
     the language `translate` gives, as Frappe's `_` (REQ-001-PRS-NF004). For an invoice
     `to_invoice` maps: its lines are mapped again for their VAT groups, so one it refuses raises
     the refusal here too."""
+    labels, either = _term_sources(records)
+    translated = {term: _translated(label, translate) for term, label in labels.items()}
+    for term, fields in either.items():
+        named = [_translated(label, translate) for label in fields]
+        translated[term] = named[0]
+        for other in named[1:]:
+            translated[term] = translate(N_("{0} or {1}")).format(translated[term], other)
+    return translated
+
+
+_Label = str | tuple[str, str]
+
+
+def _term_sources(records: Records) -> tuple[dict[str, _Label], dict[str, list[_Label]]]:
+    """The label of the field each term is read from, as `term_labels` gives it, untranslated;
+    and, apart, the terms read from one of several fields, with the label of each."""
     invoice = records["invoice"]
     labels: dict[str, str | tuple[str, str]] = {
         term: _LABELS[name] for term, name in _INVOICE_TERMS.items()
@@ -1715,13 +1876,7 @@ def term_labels(records: Records, translate: Callable[[str], str] = str) -> dict
         labels[buyer] = (label, _LABELS["customer_address"])
         if delivery is not None:
             labels[deliver_to] = (label, _LABELS[delivery])
-    translated = {term: _translated(label, translate) for term, label in labels.items()}
-    for term, fields in either.items():
-        named = [_translated(label, translate) for label in fields]
-        translated[term] = named[0]
-        for other in named[1:]:
-            translated[term] = translate(N_("{0} or {1}")).format(translated[term], other)
-    return translated
+    return labels, either
 
 
 def _translated(label: str | tuple[str, str], translate: Callable[[str], str]) -> str:

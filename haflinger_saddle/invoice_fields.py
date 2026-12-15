@@ -25,14 +25,18 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import getdate
 
-from haflinger_saddle.mapping.sales_invoice import BUYER_REFERENCE, DELIVERY_DATE, TAX_NUMBER
+from haflinger_saddle.mapping.sales_invoice import (
+    BUYER_REFERENCE,
+    DELIVERY_DATE,
+    PROFILE,
+    TAX_NUMBER,
+)
 from haflinger_saddle.texts import N_
 
 SETTINGS = "Haflinger Saddle Settings"
 DEFAULT_PROFILE = "default_e_invoice_profile"
 DEFAULT_MODE_OF_PAYMENT = "default_mode_of_payment"
 REFUSE_WITHOUT_ZUGFERD_PDF = "refuse_without_zugferd_pdf"
-PROFILE = "haflinger_e_invoice_profile"
 # The delivery date the invoice's field last followed, hidden.
 DELIVERY_DATE_FOLLOWED = "haflinger_delivery_date_followed"
 NO_E_INVOICE = "None"
