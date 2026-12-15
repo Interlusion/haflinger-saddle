@@ -11,7 +11,7 @@ import frappe
 from erpnext.controllers.sales_and_purchase_return import make_return_doc
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, get_fullname, getdate
-from haflinger import Invoice, check_german_vat, read_skonto, write_cii
+from haflinger import Identifier, Invoice, check_german_vat, read_skonto, write_cii
 
 from haflinger_saddle import codes
 from haflinger_saddle.gather import sales_invoice_records
@@ -340,6 +340,18 @@ class TestGather(GatherTestCase):
         self.assertIsNotNone(customer_contact)
         self.assertEqual(customer_contact["email_id"], "zentrale@example.com")
         self.assertFalse(records["customer"]["email_id"])
+
+    def test_the_supplier_number_at_the_customer(self):
+        customer = frappe.get_doc("Customer", CUSTOMER)
+        customer.append("supplier_numbers", {"company": COMPANY, "supplier_number": "L-4711"})
+        customer.save()
+        frappe.db.set_single_value("Selling Settings", "cust_master_name", "Naming Series")
+        invoice = self.sales_invoice()
+        self.assertEqual(self.gather(invoice)["customer_naming"], "Naming Series")
+        mapped = self.assert_written(invoice)
+        for invoice in mapped.values():
+            self.assertIsNotNone(invoice.seller)
+            self.assertEqual(invoice.seller.identifiers, (Identifier(value="L-4711"),))  # BT-29
 
     def test_the_contact_person_and_the_returned_invoice(self):
         contact = insert(
