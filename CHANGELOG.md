@@ -4,6 +4,8 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ## Unreleased
 
+## 0.7.0 (2026-12-15)
+
 ### Added
 
 - A sales invoice's e-invoice states the references ERPNext holds, which large customers ask for: the company's supplier number at the customer, from the customer's Supplier Numbers for the invoice's company, or without a company (BT-29); the customer's ID as the customer number, where the site names customers by naming series (Selling Settings, Customer Naming By) (BT-46); and the sales order its lines come from, where they come from one (BT-14) (REQ-002-PRS-F010).
