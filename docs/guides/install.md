@@ -78,7 +78,7 @@ In Haflinger Saddle Settings: the **Default e-invoice profile** for customers wi
 ### The company and its customers
 
 - **The company**: its tax ID, which is its VAT identifier (BT-31); its tax number, the Steuernummer, in the app's field "Tax number" (BT-32); with ERPNext Germany, its register type and number (BT-30); its address on the invoices, with a post code; its e-mail address, the seller's electronic address (BT-34), which XRechnung requires; and the phone and e-mail address of a contact (BT-42, BT-43), the invoice's company contact person's, else the company's own; a contact person without a phone gives their mobile number, else the first number listed, else the company's phone, and one without an e-mail address the company's. A company bank account with an IBAN, as ERPNext's default for the customer or the company, gives the payment instructions (BG-16).
-- **Each customer**: its e-invoice profile, where it isn't the default, and for a business ERPNext has as Individual, such as a sole trader, whatever it is; for a public buyer, its Leitweg-ID as Buyer reference (BT-10); an address with a post code; and on the invoice a contact e-mail address, which XRechnung requires as the buyer's electronic address (BT-49).
+- **Each customer**: its e-invoice profile, where it isn't the default, and for a business ERPNext has as Individual, such as a sole trader, whatever it is; for a public buyer, its Leitweg-ID as Buyer reference (BT-10); an address with a post code; and an e-mail address, which XRechnung requires as the buyer's electronic address (BT-49): that of the invoice's Contact Person, else that of the customer's primary contact (Customer Primary Contact, on the customer), entered in the contact's Email IDs.
 
 ### Roles
 
