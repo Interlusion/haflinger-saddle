@@ -137,6 +137,14 @@ def _bank_account(invoice: Document) -> BankAccountRecord | None:
     return BankAccountRecord(account=account.as_dict(), swift_number=swift_number)
 
 
+def _contact(name: str | None) -> Mapping[str, object] | None:
+    """The Contact `name`, as it holds its e-mail address and phone now; None where there is
+    none."""
+    if not name or not frappe.db.exists("Contact", name):
+        return None
+    return frappe.get_doc("Contact", name).as_dict()
+
+
 def sales_invoice_records(
     invoice: Document, *, profile: str, default_mode_of_payment: str | None
 ) -> Records:
@@ -147,6 +155,7 @@ def sales_invoice_records(
     precisions = _precisions(invoice)
     mode = mode_of_payment(values, precisions, default_mode_of_payment)
     contact = invoice.get("company_contact_person")
+    customer = frappe.get_doc("Customer", invoice.customer)
     # The invoice a return or a debit note returns against or adjusts (BT-25, BT-26).
     returned = (
         invoice.get("return_against")
@@ -164,17 +173,15 @@ def sales_invoice_records(
         company_address=_address(invoice, "company_address", "BT-40"),
         customer_address=_address(invoice, "customer_address", "BT-55"),
         shipping_address=_address(invoice, "shipping_address_name", "BT-80"),
-        company_contact=(
-            frappe.get_doc("Contact", contact).as_dict()
-            if contact and frappe.db.exists("Contact", contact)
-            else None
-        ),
+        company_contact=_contact(contact),
         # The Administrator, as whom a scheduled job such as Auto Repeat's submits, means nothing
         # to the customer: the mapping gives the company's name instead.
         submitted_by=(
             None if frappe.session.user == "Administrator" else get_fullname(frappe.session.user)
         ),
-        customer=frappe.get_doc("Customer", invoice.customer).as_dict(),
+        customer=customer.as_dict(),
+        buyer_contact=_contact(invoice.get("contact_person")),
+        customer_contact=_contact(customer.get("customer_primary_contact")),
         returned_invoice=(
             frappe.db.get_value(_SALES_INVOICE, returned, ["posting_date"], as_dict=True)
             if returned
