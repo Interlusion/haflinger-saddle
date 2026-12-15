@@ -17,3 +17,16 @@ VALUES_TOO_LARGE = N_("what was read is larger than {0} MB")
 NO_TIME_LEFT = N_("no time was left for it")
 TIME_ENDED = N_("the time limit ended it")
 READING = (EMBEDDED, EMBEDDED_PDF, VALUES_TOO_LARGE, NO_TIME_LEFT, TIME_ENDED)
+
+# Who may change a record the boxes of the invoices' forms lead to, by role, where the user may
+# not (REQ-002-PRS-F018, REQ-003-PRS-F026); "System Manager" for any other.
+MAY_NOT_CHANGE = N_("You may not change this {0}; someone with the role {1} may.")
+WHO_MAY = {
+    "Sales Invoice": "Accounts User",
+    "Purchase Invoice": "Accounts User",
+    "Customer": "Sales Master Manager",
+    "Contact": "Sales User",
+    "Address": "Sales User",
+    "Company": "Accounts Manager",
+    "Bank Account": "Accounts Manager",
+}

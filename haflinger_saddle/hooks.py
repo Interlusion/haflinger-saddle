@@ -88,9 +88,10 @@ doc_events = {
     "Communication": {"after_insert": "haflinger_saddle.intake.received_email"},
 }
 
+# Both invoices' forms show the box of box.js (REQ-002-PRS-F018, REQ-003-PRS-F026).
 doctype_js = {
-    "Sales Invoice": "public/js/sales_invoice.js",
-    "Purchase Invoice": "public/js/purchase_invoice.js",
+    "Sales Invoice": ["public/js/box.js", "public/js/sales_invoice.js"],
+    "Purchase Invoice": ["public/js/box.js", "public/js/purchase_invoice.js"],
 }
 # The purchase invoice list leads to the intakes (REQ-003-PRS-F003).
 doctype_list_js = {"Purchase Invoice": "public/js/purchase_invoice_list.js"}

@@ -636,6 +636,11 @@ msgstr "ERPNext lehnt den Entwurf ab: {0}"
 msgid "ERPNext set the due date {0} for the due date {1} (BT-9)"
 msgstr "ERPNext hat das Fälligkeitsdatum {0} statt {1} (BT-9) gesetzt"
 
+#: haflinger_saddle/intake.py
+#, python-brace-format
+msgid "ERPNext {0}, the e-invoice ({1}) {2}"
+msgstr "ERPNext {0}, die E-Rechnung ({1}) {2}"
+
 #. Label of the earlier (Data) field in DocType 'E-Invoice Intake'
 #. Label of the earlier_html (HTML) field in DocType 'E-Invoice Intake'
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake/e_invoice_intake.json
@@ -1173,11 +1178,6 @@ msgstr "In der Zeile, die die Befunde zählt, die eine Liste nicht zeigt: wie vi
 #: haflinger_saddle/haflinger_saddle/doctype/haflinger_saddle_settings/haflinger_saddle_settings.json
 msgid "On: an EN 16931 invoice whose ZUGFeRD PDF can't be made isn't submitted, and the reason is shown. Off: it is submitted with the XML as its e-invoice."
 msgstr "An: Eine EN-16931-Rechnung, deren ZUGFeRD-PDF nicht erstellt werden kann, wird nicht gebucht, und der Grund wird angezeigt. Aus: Sie wird mit der XML als ihrer E-Rechnung gebucht."
-
-#: haflinger_saddle/intake.py
-#, python-brace-format
-msgid "Once the blocking findings are checked, tick {0} on the {1} tab."
-msgstr "Sind die blockierenden Befunde geprüft, setzen Sie das Häkchen bei „{0}“ auf der Registerkarte „{1}“."
 
 #: haflinger_saddle/intake.py
 msgid "Only users who may create purchase invoices can upload e-invoices."
@@ -1759,6 +1759,10 @@ msgstr "Die E-Rechnung hat 1 Befund ({1} blockierend): Eingang {2}"
 msgid "The e-invoice has neither lines nor a total without VAT"
 msgstr "Die E-Rechnung hat weder Positionen noch eine Nettosumme"
 
+#: haflinger_saddle/public/js/purchase_invoice.js
+msgid "The e-invoice has no findings, and its totals agree with the draft's."
+msgstr "Die E-Rechnung hat keine Befunde, und ihre Summen stimmen mit denen des Entwurfs überein."
+
 #: haflinger_saddle/mapping/purchase_invoice.py
 msgid "The e-invoice has only lines of quantity 0 and amount 0"
 msgstr "Die E-Rechnung hat nur Positionen mit Menge 0 und Betrag 0"
@@ -2280,7 +2284,7 @@ msgstr "Warum kein Lieferant erkannt wurde"
 msgid "Why they are missing"
 msgstr "Warum sie fehlen"
 
-#: haflinger_saddle/submit.py
+#: haflinger_saddle/texts.py
 #, python-brace-format
 msgid "You may not change this {0}; someone with the role {1} may."
 msgstr "Sie dürfen diesen Datensatz ({0}) nicht ändern; das darf, wer die Rolle {1} hat."
@@ -2473,6 +2477,10 @@ msgstr "nicht gelesen: zu groß"
 msgid "not read: {0}"
 msgstr "nicht gelesen: {0}"
 
+#: haflinger_saddle/intake.py
+msgid "not ticked yet: the blocking findings are to be checked before the submit"
+msgstr "noch nicht gesetzt: Die blockierenden Befunde sind vor dem Buchen zu prüfen"
+
 #: haflinger_saddle/codes.py
 msgid "payment means"
 msgstr "Zahlungsarten"
@@ -2591,6 +2599,11 @@ msgid "they add up to {0}, the draft to {1}"
 msgstr "sie ergeben {0}, der Entwurf {1}"
 
 #: haflinger_saddle/intake.py
+#, python-brace-format
+msgid "tick it on the {0} tab once the blocking findings are checked"
+msgstr "Setzen Sie das Häkchen auf der Registerkarte „{0}“, sobald die blockierenden Befunde geprüft sind"
+
+#: haflinger_saddle/intake.py
 msgctxt "E-Invoice Intake"
 msgid "time limit"
 msgstr "Zeitlimit"
@@ -2646,13 +2659,18 @@ msgstr "{0} % Skonto auf {2} innerhalb von {1} Tagen, bis {3} (BT-20)"
 
 #: haflinger_saddle/intake.py
 #, python-brace-format
-msgid "{0} % Skonto until {1} (BT-20): in the payment schedule, enter the discount type Percentage, the discount {0} and the discount date {1}"
-msgstr "{0} % Skonto bis {1} (BT-20): Tragen Sie im Zahlungsplan bei „Rabattart“ „Prozentsatz“, bei „Rabatt“ {0} und bei „Rabattdatum“ {1} ein"
+msgid "{0} % Skonto until {1} (BT-20): enter on a row the discount type Percentage, the discount {0} and the discount date {1}"
+msgstr "{0} % Skonto bis {1} (BT-20): Tragen Sie in einer Zeile bei „Rabattart“ „Prozentsatz“, bei „Rabatt“ {0} und bei „Rabattdatum“ {1} ein"
 
 #: haflinger_saddle/intake.py
 #, python-brace-format
-msgid "{0} % Skonto until {1} (BT-20): move a schedule row's due date there, then enter the discount type Percentage, the discount {0} and the discount date {1}"
-msgstr "{0} % Skonto bis {1} (BT-20): Verschieben Sie das Fälligkeitsdatum einer Zeile des Zahlungsplans dorthin, dann tragen Sie bei „Rabattart“ „Prozentsatz“, bei „Rabatt“ {0} und bei „Rabattdatum“ {1} ein"
+msgid "{0} % Skonto until {1} (BT-20): move a row's due date there, then enter the discount type Percentage, the discount {0} and the discount date {1}"
+msgstr "{0} % Skonto bis {1} (BT-20): Verschieben Sie das Fälligkeitsdatum einer Zeile dorthin, dann tragen Sie bei „Rabattart“ „Prozentsatz“, bei „Rabatt“ {0} und bei „Rabattdatum“ {1} ein"
+
+#: haflinger_saddle/intake.py
+#, python-brace-format
+msgid "{0} % Skonto until {1} (BT-20): not entered in the payment schedule yet"
+msgstr "{0} % Skonto bis {1} (BT-20): noch nicht im Zahlungsplan eingetragen"
 
 #: haflinger_saddle/intake.py
 #, python-brace-format
@@ -2904,11 +2922,6 @@ msgstr "{0}, mit derselben E-Rechnungsdatei, ist geschlossen oder nicht mehr da:
 #, python-brace-format
 msgid "{0}, with the permissions of {1}"
 msgstr "{0}, mit den Berechtigungen von {1}"
-
-#: haflinger_saddle/intake.py
-#, python-brace-format
-msgid "{0}: ERPNext {1}, the e-invoice ({2}) {3}"
-msgstr "{0}: ERPNext {1}, die E-Rechnung ({2}) {3}"
 
 #: haflinger_saddle/intake.py
 #, python-brace-format

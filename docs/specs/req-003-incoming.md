@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-11 |
+| **Date** | 2026-12-15 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -374,6 +374,14 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 - Each of these shows its discounts and no warning: a base amount less than the amount due; an amount paid in advance; a credit note; a draft marked as paid; `TAGE=999999999`, shown without a last day.
 - One without such a line shows no Skonto and no warning, even where the supplier's payment terms give a discount (`test_skonto`, in a bench).
 
+#### REQ-003-PRS-F026: The purchase invoice's box
+
+**Description**: A purchase invoice made from an intake, or amended from one, SHALL show what the app says of it in one box at the top of its form, in the look of the sales invoice's (REQ-002-PRS-F018): the e-invoice's findings and the note to tick "Findings checked" (REQ-003-PRS-F006, REQ-003-PRS-F022), the draft's notes and the intake's warnings (REQ-003-PRS-F015), the warnings of REQ-003-PRS-F019 and REQ-003-PRS-F024, the Skonto and its warning (REQ-003-PRS-F025), the totals that differ (REQ-003-PRS-F021), and the intake, as a link where the user may read it. A line about a field of the purchase invoice SHALL begin with that field, as a link that leads to it, on its tab, or to its section where the form hides it, as ERPNext does a total it doesn't use: each total that differs; "Findings checked"; and the payment schedule, in the warning of a Skonto it doesn't hold. Where the user may not change the purchase invoice, such a line SHALL say what is missing rather than the step, and name who may take it, by role; a field the site lacks gives the line without a link. The box SHALL be orange where it shows a finding, a note or a warning, and blue where it shows only the Skonto. A draft with none of these SHALL say in one green line, as it is saved, that the e-invoice has no findings and that its totals agree with the draft's, with the intake; a submitted or cancelled one with none shows no box.
+
+**Related URS**: REQ-003-URS-F004, REQ-003-URS-F007, REQ-003-URS-F008 | **Rationale**: The e-invoice is the supplier's, and the reviewer checks the draft rather than fills it in, so the box needs no check of its own, as the sales invoice's runs. A line that leads to its field saves looking for it among the form's tabs; the green line tells a draft that was checked from a form where the check didn't show.
+
+**Definition of Done**: a draft whose tax template the reviewer changes to another rate shows Total Taxes and Charges and Grand Total, each leading to its field of the draft; a draft from an e-invoice with a blocking finding names "Findings checked", leading to it; the Skonto's warning leads to the payment schedule; for a Purchase User, who may read the draft but neither change it nor read the intake, each such line names the role Accounts User, the tick and the Skonto's warning say what is missing without the step, and the intake has no link; a field the site lacks gives the line without a link; a matching draft from an e-invoice without findings shows no line (`test_a_total_that_differs_leads_to_its_field`, `test_findings_checked`, `test_skonto`, `test_a_reader_who_may_not_change_the_draft_is_told_who_may`, `test_a_reader_is_told_who_may_tick_findings_checked`, `test_a_reader_is_told_who_may_enter_the_skonto`, `test_a_field_the_site_lacks_gives_a_line_without_a_link`, `test_totals`, in a bench); the box's colours, the green line, and a hidden total leading to its section (inspection).
+
 ## PRS — Non-Functional
 
 #### REQ-003-PRS-NF001: Who sees intakes
@@ -417,6 +425,7 @@ An e-invoice with the type code (BT-3) `380` SHALL give an invoice. A credit not
 - Duplicates make no draft; a known invoice number waits with a warning; a credit note becomes a return naming the invoice it corrects.
 - The draft's taxes come from the templates linked to the e-invoice's VAT categories, or are left empty with the reason.
 - Bank details the supplier hasn't got, an invoice paid or collected already, and totals that differ from the e-invoice's show as warnings on the draft.
+- The purchase invoice's box leads from each line about one of its fields to that field, and a draft with nothing to note says so in a green line.
 - A Skonto the e-invoice states in XRechnung's form shows on the intake and the purchase invoice; where ERPNext's payment schedule can hold it, the draft warns until it does.
 - The findings show in three lists; a purchase invoice from an e-invoice with a blocking finding is submitted only after "Findings checked" and with its e-invoice attached, and the app never submits one itself.
 - Only users who may create purchase invoices for the company see its intakes.

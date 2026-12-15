@@ -3,9 +3,11 @@
 // (REQ-003-PRS-F006, REQ-003-PRS-F019, REQ-003-PRS-F024); the e-invoice's Skonto, and the warning
 // while the payment schedule doesn't hold it (REQ-003-PRS-F025); and, until it is submitted, each
 // of its totals that differs from the e-invoice's, with both values (REQ-003-PRS-F021). The
-// server worked them out as it loaded.
+// server worked them out as it loaded; they show in the box of box.js, a line about a field of
+// the invoice leading to it, and a draft with none of them says so (REQ-003-PRS-F026).
 frappe.ui.form.on("Purchase Invoice", {
     refresh(frm) {
+        haflinger_saddle.box.remove(frm);
         const onload = frm.doc.__onload || {};
         const intake = onload.haflinger_intake;
         if (!intake) {
@@ -16,27 +18,45 @@ frappe.ui.form.on("Purchase Invoice", {
             onload.haflinger_unknown_accounts || [],
             onload.haflinger_banks || {},
         );
-        const lines = (onload.haflinger_notes || []).map((note) => frappe.utils.escape_html(note));
-        let warned = lines.length > 0;
-        // Before the totals that differ, so that it doesn't read as one of them.
-        lines.push(
-            ...(onload.haflinger_skonto || []).map((line) => frappe.utils.escape_html(line)),
-        );
-        const differences = frm.doc.docstatus === 0 ? onload.haflinger_totals || [] : [];
-        if (differences.length) {
-            warned = true;
-            lines.push(__("The totals differ from the e-invoice's:"));
-            lines.push(...differences.map((line) => frappe.utils.escape_html(line)));
-        }
-        if (!lines.length) {
-            return;
-        }
-        const href = `/app/e-invoice-intake/${encodeURIComponent(intake)}`;
-        const link = `<a href="${href}">${frappe.utils.escape_html(intake)}</a>`;
-        lines.push(__("E-invoice intake: {0}", [link]));
-        frm.set_intro(lines.join("<br>"), warned ? "orange" : "blue");
+        show_intake_box(frm, intake, onload);
     },
 });
+
+// The notes, then the Skonto, before the totals that differ, so that it doesn't read as one of
+// them, and the intake; on a draft with none of them, that the e-invoice agrees.
+function show_intake_box(frm, intake, onload) {
+    const box = haflinger_saddle.box;
+    const escape = frappe.utils.escape_html;
+    const draft = frm.doc.docstatus === 0;
+    const notes = onload.haflinger_notes || [];
+    const skonto = (onload.haflinger_skonto || []).map((message) => ({ message }));
+    const totals = draft ? onload.haflinger_totals || [] : [];
+    if (!draft && !notes.length && !skonto.length) {
+        return;
+    }
+    let html = "";
+    if (notes.length || skonto.length) {
+        html += box.list([...notes, ...skonto]);
+    }
+    if (totals.length) {
+        html += `<div class="mt-2">${escape(__("The totals differ from the e-invoice's:"))}</div>`;
+        html += box.list(totals, notes.length + skonto.length);
+    }
+    // Only as saved: a change since may make the totals differ.
+    const agrees = !html && !frm.is_dirty();
+    if (agrees) {
+        const agree = __("The e-invoice has no findings, and its totals agree with the draft's.");
+        html = `<strong>${escape(agree)}</strong>`;
+    }
+    // A link only for who may open the intake.
+    const href = `/app/e-invoice-intake/${encodeURIComponent(intake)}`;
+    const link = onload.haflinger_intake_readable
+        ? `<a href="${href}">${escape(intake)}</a>`
+        : escape(intake);
+    html += `<div class="mt-2">${__("E-invoice intake: {0}", [link])}</div>`;
+    const color = notes.length || totals.length ? "orange" : agrees ? "green" : "blue";
+    box.show(frm, html, color, [...notes, ...skonto, ...totals]);
+}
 
 // Each account the e-invoice asks to be paid to that the supplier doesn't hold, offered to be
 // added as the saved supplier's bank account, with the bank of its BIC, where the user may make

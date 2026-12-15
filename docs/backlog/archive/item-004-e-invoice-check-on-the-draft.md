@@ -2,7 +2,7 @@
 
 | Meta | Value |
 | :- | :- |
-| **Status** | CANDIDATE |
+| **Status** | DONE |
 | **Type** | feature |
 | **Origin** | The maintainer, 2026-12-15, after the staging trial's refusal of an XRechnung invoice without the buyer's e-mail address, and a competing product's checklist in the draft |
 | **Created** | 2026-12-15 |
@@ -42,3 +42,7 @@ A draft purchase invoice made from an intake already shows a box at its top: the
 
 - Whether a user without the right to submit sees the box too (it helps who prepares invoices for another to submit).
 - Whether the list view shows a draft's state as an indicator, later.
+
+## Resolution
+
+Done on 2026-12-15: the sales invoice's box as REQ-002-PRS-F018, shown to anyone who may read the draft, each line beginning with its field as a link; the purchase invoice's box in its look as REQ-003-PRS-F026. A draft's state as an indicator in the list view wasn't asked for, and stays out until a user misses it.

@@ -13,7 +13,7 @@ frappe.ui.form.on("Sales Invoice", {
         // Only the answer to the latest refresh is shown, in place of the block shown before.
         const asked = (frm.haflinger_asked || 0) + 1;
         frm.haflinger_asked = asked;
-        remove_last_attempt(frm);
+        haflinger_saddle.box.remove(frm);
         if (frm.is_new()) {
             return;
         }
@@ -25,13 +25,17 @@ frappe.ui.form.on("Sales Invoice", {
             .call("haflinger_saddle.submit.last_attempt", { name: frm.doc.name })
             .then(({ message }) => {
                 if (message && frm.haflinger_asked === asked) {
-                    show_box(frm, message.message, message.refused ? "red" : "orange");
+                    haflinger_saddle.box.show(
+                        frm,
+                        message.message,
+                        message.refused ? "red" : "orange",
+                    );
                 }
             });
     },
     before_submit(frm) {
         // A new attempt replaces the messages of the last.
-        remove_last_attempt(frm);
+        haflinger_saddle.box.remove(frm);
     },
     onload(frm) {
         if (frm.is_new() && frm.doc.amended_from) {
@@ -55,31 +59,14 @@ frappe.ui.form.on("Sales Invoice", {
     },
 });
 
-function remove_last_attempt(frm) {
-    if (frm.haflinger_last_attempt) {
-        frm.haflinger_last_attempt.remove();
-        frm.haflinger_last_attempt = null;
-    }
-}
-
-// The box at the top, in place of the one shown before; a line's link leads to its field.
-function show_box(frm, html, color, lines = []) {
-    remove_last_attempt(frm);
-    const box = frm.dashboard.set_headline_alert(html, color);
-    frm.haflinger_last_attempt = box;
-    box.on("click", "a[data-haflinger-line]", (event) => {
-        event.preventDefault();
-        go_to(frm, lines[Number(event.currentTarget.dataset.haflingerLine)].target);
-    });
-}
-
 // Whether the draft's e-invoice can be made as it is saved (`haflinger_saddle.submit.check`),
 // asked once the form is shown, after loading and after each save; "None" makes none.
 function check_e_invoice(frm, asked) {
     if (frm.doc.haflinger_e_invoice_profile === "None") {
         return;
     }
-    show_box(frm, frappe.utils.escape_html(__("Checking the e-invoice…")), "blue");
+    const box = haflinger_saddle.box;
+    box.show(frm, frappe.utils.escape_html(__("Checking the e-invoice…")), "blue");
     frappe.call({
         method: "haflinger_saddle.submit.check",
         type: "GET",
@@ -89,7 +76,7 @@ function check_e_invoice(frm, asked) {
                 return;
             }
             if (!message) {
-                remove_last_attempt(frm);
+                box.remove(frm);
                 return;
             }
             const { problems, notes } = message;
@@ -101,69 +88,33 @@ function check_e_invoice(frm, asked) {
                         : __("The e-invoice can't be made yet: {0} things stop it.", [
                               problems.length,
                           ]);
-                show_box(frm, box_html(heading, problems, notes), "orange", lines);
+                box.show(frm, box_html(heading, problems, notes), "orange", lines);
             } else {
                 const heading = __("The e-invoice can be made: {0}", [message.profile]);
-                show_box(frm, box_html(heading, [], notes), "green", lines);
+                box.show(frm, box_html(heading, [], notes), "green", lines);
             }
         },
         // A check that failed says nothing, rather than that it is checking.
         error() {
             if (frm.haflinger_asked === asked) {
-                remove_last_attempt(frm);
+                box.remove(frm);
             }
         },
     });
 }
 
-// The heading, the lines that stop the submit, and the other findings, each line beginning
-// with its field, as a link where it leads to one, then the message and its hint.
+// The heading, the lines that stop the submit, and the other findings.
 function box_html(heading, problems, notes) {
     const escape = frappe.utils.escape_html;
-    const list = (lines, offset) => {
-        const items = lines.map((line, index) => {
-            let field = line.field ? escape(line.field) : "";
-            if (field && line.target) {
-                field = `<a href="#" data-haflinger-line="${offset + index}">${field}</a>`;
-            }
-            const hint = line.hint
-                ? `<br><span class="text-muted">${escape(line.hint)}</span>`
-                : "";
-            return `<li>${field ? `${field}: ` : ""}${escape(line.message)}${hint}</li>`;
-        });
-        return `<ul class="mb-0">${items.join("")}</ul>`;
-    };
     let html = `<strong>${escape(heading)}</strong>`;
     if (problems.length) {
-        html += list(problems, 0);
+        html += haflinger_saddle.box.list(problems);
     }
     if (notes.length) {
         html += `<div class="mt-2">${escape(__("Other findings, which don't stop the submit:"))}</div>`;
-        html += list(notes, problems.length);
+        html += haflinger_saddle.box.list(notes, problems.length);
     }
     return html;
-}
-
-// The invoice's field, scrolled to, with a row of a table opened; another record opened, then
-// scrolled to its field.
-function go_to(frm, target) {
-    if (target.doctype === frm.doctype && target.name === frm.docname) {
-        frm.scroll_to_field(target.field);
-        const grid = frm.fields_dict[target.field]?.grid;
-        if (grid && target.row) {
-            grid.grid_rows[target.row - 1]?.toggle_view(true);
-        }
-        return;
-    }
-    frappe.set_route("Form", target.doctype, target.name).then(() => {
-        // Once the record's form has loaded.
-        frappe.after_ajax(() => {
-            const form = window.cur_frm;
-            if (form && form.doctype === target.doctype && form.docname === target.name) {
-                form.scroll_to_field(target.field);
-            }
-        });
-    });
 }
 
 function offer_download(frm) {
