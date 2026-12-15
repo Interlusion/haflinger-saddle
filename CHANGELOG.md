@@ -4,6 +4,10 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ## Unreleased
 
+### Changed
+
+- Haflinger 0.7.1, whose findings of a missing electronic address of the buyer (BT-49, `PEPPOL-EN16931-R010`) or of the seller (BT-34, `PEPPOL-EN16931-R020`) name their terms: an XRechnung invoice's refusal names the field to fill, the Email IDs of the invoice's Contact Person or of the customer's primary contact, or Email (Company) (REQ-001-PRS-F004).
+
 ### Fixed
 
 - A sales invoice with a kept e-invoice can be e-mailed with a text file attached, as the XML of an XRechnung invoice, or of an EN 16931 invoice whose ZUGFeRD PDF couldn't be made: the e-mail failed with "Strings must be encoded before hashing", as Frappe hands on the copy of a text file as text (REQ-002-PRS-F015).
