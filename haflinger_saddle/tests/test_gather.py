@@ -317,6 +317,30 @@ class TestGather(GatherTestCase):
         self.assertEqual(precisions["invoice"]["conversion_rate"], 9)
         self.assertEqual(precisions["items"]["qty"], 3)
 
+    def test_the_customers_primary_contact_as_it_holds_its_e_mail_address(self):
+        contact = insert(
+            {
+                "doctype": "Contact",
+                "first_name": "Example",
+                "links": [{"link_doctype": "Customer", "link_name": CUSTOMER}],
+            }
+        )
+        customer = frappe.get_doc("Customer", CUSTOMER)
+        customer.customer_primary_contact = contact.name
+        customer.save()
+        invoice = self.sales_invoice(contact_email=None)
+        # Added after the customer was saved, which ERPNext's copy on the customer doesn't see.
+        contact.reload()
+        contact.add_email("zentrale@example.com", is_primary=True)
+        contact.save()
+        invoice.contact_person = None
+        records = self.gather(invoice)
+        self.assertIsNone(records["buyer_contact"])
+        customer_contact = records["customer_contact"]
+        self.assertIsNotNone(customer_contact)
+        self.assertEqual(customer_contact["email_id"], "zentrale@example.com")
+        self.assertFalse(records["customer"]["email_id"])
+
     def test_the_contact_person_and_the_returned_invoice(self):
         contact = insert(
             {

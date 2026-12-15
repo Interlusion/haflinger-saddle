@@ -268,6 +268,35 @@ class TestMessages(SubmitTestCase):
         self.profile("XRechnung")
         self.assert_refused(self.sales_invoice(), "BR-DE-15 (fatal), Buyer reference:")
 
+    def test_xrechnungs_finding_of_a_missing_buyer_e_mail_names_the_contact(self):
+        # PEPPOL-EN16931-R010, whose text names no term: Haflinger names BT-49 (HAFL-ITEM-020).
+        self.profile("XRechnung", buyer_reference="Example reference")
+        contact = frappe.get_doc(
+            {
+                "doctype": "Contact",
+                "first_name": "Example",
+                "links": [{"link_doctype": "Customer", "link_name": CUSTOMER}],
+            }
+        ).insert()
+        customer = frappe.get_doc("Customer", CUSTOMER)
+        customer.customer_primary_contact = contact.name
+        customer.save()
+        invoice = self.sales_invoice(contact_email=None)
+        self.assert_refused(invoice, "PEPPOL-EN16931-R010 (fatal), Email IDs (Contact Person):")
+        # The e-mail added where the refusal says: the same draft is submitted.
+        contact.reload()
+        contact.add_email("einkauf@example.com", is_primary=True)
+        contact.save()
+        invoice.reload()
+        invoice.submit()
+        self.assertTrue(self.kept_e_invoice(invoice))
+
+    def test_xrechnungs_finding_of_a_missing_seller_e_mail_names_the_companys_field(self):
+        # PEPPOL-EN16931-R020, for which Haflinger names BT-34 (HAFL-ITEM-020).
+        self.profile("XRechnung", buyer_reference="Example reference")
+        frappe.db.set_value("Company", COMPANY, "email", None)
+        self.assert_refused(self.sales_invoice(), "PEPPOL-EN16931-R020 (fatal), Email (Company):")
+
     def test_a_finding_without_a_term_the_mapping_filled_shows_haflingers_text_alone(self):
         finding = Finding(rule="BR-CO-15", flag="error", location="/", text="Totals differ")
         self.assertEqual(submit.finding_message(finding, {}), "BR-CO-15 (error): Totals differ")
