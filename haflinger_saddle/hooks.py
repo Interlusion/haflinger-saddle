@@ -34,9 +34,10 @@ before_uninstall = "haflinger_saddle.install.before_uninstall"
 # one, and stays in the company of one made from an intake (REQ-003-PRS-F023). An intake's
 # files, and a draft's kept e-invoice, are deleted only with their record; they, and the kept
 # e-invoice of a submitted or cancelled invoice, stay attached, private, with their bytes and
-# hash, which no other File takes (REQ-003-PRS-NF002, REQ-001-PRS-F006). Neither those files,
-# an invoice that keeps an e-invoice, an intake, its draft nor a purchase invoice it names is
-# renamed, also by force (REQ-001-PRS-F006, REQ-003-PRS-NF002).
+# hash, which no other File takes, nor their file on disk (REQ-003-PRS-NF002,
+# REQ-001-PRS-F006). Neither those files, an invoice that keeps an e-invoice, an intake, its
+# draft nor a purchase invoice it names is renamed, also by force (REQ-001-PRS-F006,
+# REQ-003-PRS-NF002).
 doc_events = {
     "Sales Invoice": {
         "before_insert": "haflinger_saddle.kept.start_empty",
@@ -75,7 +76,11 @@ doc_events = {
         "onload": "haflinger_saddle.intake.draft_onload",
     },
     "File": {
-        "after_insert": "haflinger_saddle.hand_out.name_copy",
+        # A File of its own first, which the name is then given to.
+        "after_insert": [
+            "haflinger_saddle.intake.own_file",
+            "haflinger_saddle.hand_out.name_copy",
+        ],
         "before_validate": "haflinger_saddle.intake.refuse_file_moving",
         "on_trash": "haflinger_saddle.intake.refuse_file_deletion",
         "before_rename": "haflinger_saddle.intake.refuse_file_rename",

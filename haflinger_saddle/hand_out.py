@@ -6,8 +6,10 @@ submitted invoice with a kept e-invoice, it asks what ERPNext's e-mail dialog se
 e-invoice, checked through `kept.hand_out` and left out where it is gone, and the newly printed
 PDF, which isn't kept, only beside the XML of an EN 16931 invoice whose ZUGFeRD PDF couldn't be
 made, as its customer expects a readable invoice. The form script makes the dialog select it.
-Frappe e-mails a copy of the file it writes for the e-mail, under a name of its own; the copy is
-given the kept e-invoice's name again.
+Frappe e-mails a File it makes from the kept e-invoice's URL, with a file of its own under a
+name with a suffix (`intake.own_file` sees to that where Frappe would point it at the kept
+file); that File is given the kept e-invoice's name again. An error in that leaves the e-mail
+sent under Frappe's name, and the error in the Error Log.
 """
 
 import frappe
@@ -16,6 +18,7 @@ from frappe.model.document import Document
 from frappe.utils import escape_html
 
 from haflinger_saddle import invoice_fields, kept
+from haflinger_saddle.database import ends_the_transaction
 
 
 def _kept(doc: Document):
@@ -65,7 +68,25 @@ def email_selection(name: str) -> dict[str, object] | None:
 
 def name_copy(doc: Document, method: str | None = None) -> None:
     """A file e-mailed from a sales invoice that has the bytes of its kept e-invoice takes the
-    kept e-invoice's name, which Frappe gave a suffix as it wrote the copy."""
+    kept e-invoice's name, which Frappe gave a suffix as it wrote the copy. Only a name: an error
+    in it is logged, and the e-mail goes out, except where the database's error ends the
+    transaction."""
+    shown = len(frappe.local.message_log)
+    try:
+        _name_copy(doc)
+    except Exception as error:
+        if ends_the_transaction(error):
+            raise
+        # Not shown, as the e-mail goes out.
+        del frappe.local.message_log[shown:]
+        frappe.log_error(
+            title=_("Naming the e-mailed copy of a kept e-invoice stopped"),
+            reference_doctype="File",
+            reference_name=doc.name,
+        )
+
+
+def _name_copy(doc: Document) -> None:
     if doc.attached_to_doctype != "Communication" or not doc.attached_to_name:
         return
     reference = frappe.db.get_value(
@@ -81,7 +102,8 @@ def name_copy(doc: Document, method: str | None = None) -> None:
     if not rows:
         return
     try:
-        sha256 = kept.sha256(doc.get_content(encodings=()))
+        # Read from disk: the doc being inserted holds a text file's content decoded, as text.
+        sha256 = kept.sha256(frappe.get_doc("File", doc.name).get_content(encodings=()))
     except OSError:
         return
     for row in rows:

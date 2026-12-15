@@ -2714,6 +2714,64 @@ class TestDraft(DraftTestCase):
             intake.refuse_file_moving(file)
         self.assertEqual(sql.call_count, 0)
 
+    def test_a_file_is_checked_without_the_files_of_its_url(self):
+        # A logo in every e-mail's signature: thousands of Files on one file on disk.
+        file = frappe.get_doc(
+            {"doctype": "File", "file_url": "/private/files/logo.png", "content_hash": "0" * 32}
+        )
+        file.name = "Example"
+        with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+            intake.own_file(file)
+        # One query of Files, for a few of the URL, as a file the app holds is the only one of
+        # its file on disk; Frappe looks up the table's columns once.
+        (query,) = [str(call.args[0]) for call in sql.call_args_list if "tabFile" in call.args[0]]
+        self.assertIn("limit 3", query.lower())
+
+    def test_no_other_file_takes_a_held_files_file_on_disk(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        doc = frappe.get_doc(DOCTYPE, {"purchase_invoice": draft.name})
+        (row,) = draft.get(kept.TABLE)
+        for held in (doc.files[0].file, row.file):
+            other = frappe.get_doc(
+                {
+                    "doctype": "File",
+                    "file_name": "notiz.txt",
+                    "content": b"Example",
+                    "is_private": 1,
+                }
+            ).insert()
+            url = frappe.db.get_value("File", held, "file_url")
+            # Also as Frappe would write it otherwise.
+            for taken in (url, url.replace("/files/", "/files/./")):
+                with self.subTest(taken=taken):
+                    other = frappe.get_doc("File", other.name)
+                    other.file_url = taken
+                    with self.assertRaisesRegex(frappe.ValidationError, "file on disk"):
+                        other.save()
+                    # Not the held file's, which a rollback of the File would delete.
+                    self.assertNotEqual(other.file_url, url)
+
+    def test_the_upgrade_gives_a_file_sharing_a_held_one_its_own(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        (row,) = draft.get(kept.TABLE)
+        kept_file = frappe.get_doc("File", row.file)
+        content = kept_file.get_content(encodings=())
+        # As an earlier version left the second e-mail's copy: on the kept e-invoice's file.
+        copy = frappe.get_doc(
+            {"doctype": "File", "file_name": "copy.xml", "content": content, "is_private": 1}
+        ).insert()
+        # Marked public, as Frappe's older Files may be on a private file on disk.
+        frappe.db.set_value("File", copy.name, {"file_url": kept_file.file_url, "is_private": 0})
+        # As `bench migrate` runs the patch.
+        frappe.get_attr("haflinger_saddle.patches.unshared_files.execute")()
+        copy = frappe.get_doc("File", copy.name)
+        self.assertNotEqual(copy.file_url, kept_file.file_url)
+        self.assertTrue(copy.file_url.startswith("/private/files/"), copy.file_url)
+        self.assertEqual(copy.get_content(encodings=()), content)
+        frappe.delete_doc("File", copy.name)
+        copy._delete_file_on_disk()
+        self.assertEqual(frappe.get_doc("File", row.file).get_content(encodings=()), content)
+
     def test_a_drafts_kept_file_goes_from_disk_with_the_draft(self):
         # The intake keeps the same bytes; Frappe keeps a file on disk that another record's
         # hash names.
