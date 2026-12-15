@@ -17,6 +17,8 @@ export default [
 				__: "readonly",
 				$: "readonly",
 				erpnext: "readonly",
+				// The app's namespace, which box.js fills for the forms' scripts.
+				haflinger_saddle: "readonly",
 			},
 		},
 	},

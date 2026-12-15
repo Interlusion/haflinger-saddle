@@ -2605,20 +2605,31 @@ def draft_onload(invoice: Document, method: str | None = None) -> None:
     and of what is paid already (REQ-003-PRS-F006, REQ-003-PRS-F019, REQ-003-PRS-F024); the
     Skonto, and the warning while the schedule doesn't hold it (REQ-003-PRS-F025); and, until
     it is submitted, each of its totals that differs from the e-invoice's, with both
-    values (REQ-003-PRS-F021). A check that can't be made says so, and never keeps the form
-    from opening or saving."""
+    values (REQ-003-PRS-F021). The notes and the totals are lines of the form's box, a line
+    about a field of the invoice leading to it (REQ-003-PRS-F026). A check that can't be made
+    says so, and never keeps the form from opening or saving."""
     found = _intake_of(invoice)
     if found is None:
         return
     name, read_values = found
     invoice.set_onload("haflinger_intake", name)
+    # A link only for who may open the intake (REQ-003-PRS-NF001).
+    readable = frappe.has_permission(DOCTYPE, "read", name)
+    invoice.set_onload("haflinger_intake_readable", readable)
     notes = read_notes(read_values, invoice.supplier, invoice)
     made = _made_notes(name, invoice.name) if invoice.docstatus == 0 else []
-    tick = []
+    lines = [_box_line(invoice, note) for note in _findings_note(name)]
     if invoice.docstatus == 0 and not invoice.get(CHECKED) and _counted(name)[1]:
-        note = _("Once the blocking findings are checked, tick {0} on the {1} tab.")
-        tick = [note.format(_("Findings checked"), _("E-Invoice"))]
-    invoice.set_onload("haflinger_notes", _findings_note(name) + tick + made + notes.warnings)
+        if _may_change(invoice):
+            note = _("tick it on the {0} tab once the blocking findings are checked")
+            note = note.format(_("E-Invoice"))
+        else:
+            # The step is for who may take it, whom the line names.
+            note = _("not ticked yet: the blocking findings are to be checked before the submit")
+        lines.append(_box_line(invoice, note, CHECKED))
+    lines += [_box_line(invoice, note) for note in made + notes.warnings]
+    lines += [_box_line(invoice, note, "payment_schedule") for note in notes.schedule]
+    invoice.set_onload("haflinger_notes", lines)
     # Not to add from a cancelled one, nor while its intake is closed, as for a rejected
     # invoice, also from an amendment made since (REQ-003-PRS-F019).
     rejected = invoice.docstatus == 2 or frappe.db.get_value(DOCTYPE, name, "status") == "Closed"
@@ -2633,8 +2644,36 @@ def draft_onload(invoice: Document, method: str | None = None) -> None:
     try:
         differences = _total_differences(invoice, read_values)
     except Exception as error:  # noqa: BLE001 - the form opens and saves whatever the check meets
-        differences = [_("The totals couldn't be checked: {0}").format(_reason(error))]
-    invoice.set_onload("haflinger_totals", differences)
+        note = _("The totals couldn't be checked: {0}").format(_reason(error))
+        invoice.set_onload("haflinger_totals", [_box_line(invoice, note)])
+        return
+    lines = [_box_line(invoice, text, field) for field, text in differences]
+    invoice.set_onload("haflinger_totals", lines)
+
+
+def _may_change(invoice: Document) -> bool:
+    return frappe.has_permission(PURCHASE_INVOICE, "write", invoice)
+
+
+def _box_line(invoice: Document, message: str, field: str | None = None) -> dict[str, Any]:
+    """A line of the purchase invoice's box: one about the invoice's `field` begins with its
+    label and leads to it, and names who may change the invoice where the user may not
+    (REQ-003-PRS-F026). As text, which the form escapes."""
+    df = frappe.get_meta(PURCHASE_INVOICE).get_field(field) if field else None
+    if df is None:
+        # Also a field the site lacks, as one removed, rather than a form that doesn't open.
+        return {"field": None, "message": message, "target": None, "hint": None}
+    hint = None
+    if not _may_change(invoice):
+        hint = _(texts.MAY_NOT_CHANGE).format(
+            _(PURCHASE_INVOICE), _(texts.WHO_MAY[PURCHASE_INVOICE])
+        )
+    return {
+        "field": _(df.label),
+        "message": message,
+        "target": {"doctype": PURCHASE_INVOICE, "name": invoice.name, "field": field},
+        "hint": hint,
+    }
 
 
 def _made_notes(intake: str, invoice: str) -> list[str]:
@@ -2672,12 +2711,14 @@ def _reason(error: Exception) -> str:
 @dataclass
 class ReadNotes:
     """What a form shows of what the e-invoice states: warnings, the accounts to offer adding
-    to the supplier, and its Skonto."""
+    to the supplier, its Skonto, and a draft's warning of a Skonto its payment schedule doesn't
+    hold."""
 
     warnings: list[str]
     unknown_accounts: list[str]
     skonto: list[str]
     banks: dict[str, str | None]
+    schedule: list[str]
 
 
 def read_notes(read_values: str, supplier: str | None, draft: Document | None = None) -> ReadNotes:
@@ -2703,7 +2744,7 @@ def read_notes(read_values: str, supplier: str | None, draft: Document | None = 
         warnings, unknown = payment_notes(model, supplier)
     except Exception as error:  # noqa: BLE001 - the form opens and saves whatever the check meets
         note = _("The e-invoice's warnings couldn't be worked out: {0}")
-        return ReadNotes([note.format(_reason(error))], [], [], {})
+        return ReadNotes([note.format(_reason(error))], [], [], {}, [])
     # Apart, so that the banks, and the Skonto, leave the payment warnings as they are.
     try:
         bics = purchase_invoice.account_bics(model)
@@ -2712,12 +2753,11 @@ def read_notes(read_values: str, supplier: str | None, draft: Document | None = 
         banks = {}
     try:
         skonto = _skonto_lines(model)
-        if draft is not None:
-            warnings += _skonto_warning(model, draft)
+        schedule = _skonto_warning(model, draft) if draft is not None else []
     except Exception as error:  # noqa: BLE001 - the form opens and saves whatever the check meets
         note = _("The e-invoice's Skonto couldn't be worked out: {0}")
-        return ReadNotes([*warnings, note.format(_reason(error))], unknown, [], banks)
-    return ReadNotes(warnings, unknown, skonto, banks)
+        return ReadNotes([*warnings, note.format(_reason(error))], unknown, [], banks, [])
+    return ReadNotes(warnings, unknown, skonto, banks, schedule)
 
 
 def _bank_of(bic: str | None) -> str | None:
@@ -2775,14 +2815,18 @@ def _skonto_warning(model: Any, draft: Document) -> list[str]:
     if not rows or any(_holds(row, skonto.percent, skonto.last_day) for row in rows):
         return []
     percent, last_day = _as_written(skonto.percent), formatdate(skonto.last_day)
+    if not _may_change(draft):
+        # The step is for who may take it, whom the draft's box names (REQ-003-PRS-F026).
+        note = _("{0} % Skonto until {1} (BT-20): not entered in the payment schedule yet")
+        return [note.format(percent, last_day)]
     if any(row.due_date and getdate(row.due_date) >= skonto.last_day for row in rows):
         note = _(
-            "{0} % Skonto until {1} (BT-20): in the payment schedule, enter the discount type "
-            "Percentage, the discount {0} and the discount date {1}"
+            "{0} % Skonto until {1} (BT-20): enter on a row the discount type Percentage, the "
+            "discount {0} and the discount date {1}"
         )
     else:
         note = _(
-            "{0} % Skonto until {1} (BT-20): move a schedule row's due date there, then enter the "
+            "{0} % Skonto until {1} (BT-20): move a row's due date there, then enter the "
             "discount type Percentage, the discount {0} and the discount date {1}"
         )
     return [note.format(percent, last_day)]
@@ -2896,9 +2940,9 @@ _VAT_TERMS = ("BT-110", "BT-111", "BT-112")
 
 def _total_differences(
     invoice: Document, read_values: str, *, terms: tuple[str, ...] | None = None
-) -> list[str]:
-    """Each total of the draft that differs from the e-invoice's, with both values, of the
-    `terms` where given (REQ-003-PRS-F021)."""
+) -> list[tuple[str, str]]:
+    """Each total of the draft that differs from the e-invoice's, as its field and the text of
+    both values, of the `terms` where given (REQ-003-PRS-F021)."""
     read = json.loads(read_values)
     # Only what the check needs, rather than the whole e-invoice, on each load and save.
     needed = {key: read[key] for key in ("type_code", "tax_currency_code", "totals") if key in read}
@@ -2918,15 +2962,12 @@ def _total_differences(
         )
         if computed != total.stated:
             currency = company_currency if total.field.startswith("base_") else invoice.currency
-            text = _("{0}: ERPNext {1}, the e-invoice ({2}) {3}")
-            differences.append(
-                text.format(
-                    _(df.label),
-                    fmt_money(computed, currency=currency),
-                    total.term,
-                    fmt_money(total.as_written, currency=currency),
-                )
+            text = _("ERPNext {0}, the e-invoice ({1}) {2}").format(
+                fmt_money(computed, currency=currency),
+                total.term,
+                fmt_money(total.as_written, currency=currency),
             )
+            differences.append((total.field, text))
     return differences
 
 

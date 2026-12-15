@@ -14,6 +14,7 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 - Haflinger 0.7.1, whose findings of a missing electronic address of the buyer (BT-49, `PEPPOL-EN16931-R010`) or of the seller (BT-34, `PEPPOL-EN16931-R020`) name their terms: an XRechnung invoice's refusal names the field to fill, the Email IDs of the invoice's Contact Person or of the customer's primary contact, the customer's Customer Primary Contact where it has no contact, or Email (Company) (REQ-001-PRS-F004).
 - The functions other apps list under `haflinger_saddle_before_write` run for the draft's check too, each time a user who may read a draft sales invoice opens or saves it, with the invoice's flag `haflinger_check` set: there they must change nothing outside the model, as the check keeps nothing, and the messages they show aren't shown (REQ-002-PRS-F013).
 - A refusal for the official rules lists their findings without Haflinger's summary in English above them, which named the same rules (REQ-001-PRS-F004).
+- A purchase invoice made from an intake shows its findings, notes, warnings, Skonto and differing totals in a box of the sales invoice's look: a total that differs, "Findings checked" and, in a Skonto's warning, the payment schedule begin with the field, as a link to it, naming who may change the invoice where the user may not; a draft with nothing to note says in a green line that the e-invoice has no findings and its totals agree (REQ-003-PRS-F026).
 
 ### Fixed
 

@@ -54,7 +54,7 @@ from haflinger import (
 )
 from rq.timeouts import BaseTimeoutException
 
-from haflinger_saddle import gather, invoice_fields, kept
+from haflinger_saddle import gather, invoice_fields, kept, texts
 from haflinger_saddle.database import ends_the_transaction
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.sales_invoice import (
@@ -381,16 +381,6 @@ def last_attempt(name: str) -> dict[str, object] | None:
 
 # Who may change a record a line of the draft's check leads to, named to a user who may not, by
 # a role that may in ERPNext as installed (REQ-002-PRS-F018); others by the System Manager.
-_WHO_MAY = {
-    "Sales Invoice": "Accounts User",
-    "Customer": "Sales Master Manager",
-    "Contact": "Sales User",
-    "Address": "Sales User",
-    "Company": "Accounts Manager",
-    "Bank Account": "Accounts Manager",
-}
-
-
 @frappe.whitelist(methods=["GET"])
 def check(name: str) -> dict[str, object] | None:
     """Whether the draft sales invoice's e-invoice can be made as it is saved, for its form's box
@@ -491,8 +481,8 @@ def _line(field: str | None, message: str, target: Target | None) -> dict[str, o
         target = None
     if target is not None:
         if not frappe.has_permission(target.doctype, "write", target.name):
-            hint = _("You may not change this {0}; someone with the role {1} may.").format(
-                _(target.doctype), _(_WHO_MAY.get(target.doctype, "System Manager"))
+            hint = _(texts.MAY_NOT_CHANGE).format(
+                _(target.doctype), _(texts.WHO_MAY.get(target.doctype, "System Manager"))
             )
             if not frappe.has_permission(target.doctype, "read", target.name):
                 target = None
