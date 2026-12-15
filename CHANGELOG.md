@@ -7,10 +7,13 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 ### Added
 
 - A sales invoice's e-invoice states the references ERPNext holds, which large customers ask for: the company's supplier number at the customer, from the customer's Supplier Numbers for the invoice's company, or without a company (BT-29); the customer's ID as the customer number, where the site names customers by naming series (Selling Settings, Customer Naming By) (BT-46); and the sales order its lines come from, where they come from one (BT-14) (REQ-002-PRS-F010).
+- A draft sales invoice says at the top of its form whether its e-invoice can be made, checked as it is opened and after each save: green with the profile where it can, orange with each thing that stops it where it can't, each beginning with the field to correct as a link to it, on the invoice or on the record it belongs to, such as the customer's contact or the company, and naming who may change that record where the user may not. It takes the place of a refused submit's messages on the draft (REQ-002-PRS-F018).
 
 ### Changed
 
 - Haflinger 0.7.1, whose findings of a missing electronic address of the buyer (BT-49, `PEPPOL-EN16931-R010`) or of the seller (BT-34, `PEPPOL-EN16931-R020`) name their terms: an XRechnung invoice's refusal names the field to fill, the Email IDs of the invoice's Contact Person or of the customer's primary contact, the customer's Customer Primary Contact where it has no contact, or Email (Company) (REQ-001-PRS-F004).
+- The functions other apps list under `haflinger_saddle_before_write` run for the draft's check too, each time a user who may read a draft sales invoice opens or saves it, with the invoice's flag `haflinger_check` set: there they must change nothing outside the model, as the check keeps nothing, and the messages they show aren't shown (REQ-002-PRS-F013).
+- A refusal for the official rules lists their findings without Haflinger's summary in English above them, which named the same rules (REQ-001-PRS-F004).
 
 ### Fixed
 

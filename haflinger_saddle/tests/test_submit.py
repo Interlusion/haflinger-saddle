@@ -122,6 +122,11 @@ def name_an_unknown_column(doc, invoice: Invoice) -> Invoice:
     raise frappe.db.OperationalError(1054, "Unknown column 'custom_example'")
 
 
+def note_the_check(doc, invoice: Invoice) -> Invoice:
+    frappe.flags.haflinger_checked = doc.flags.get("haflinger_check")
+    return invoice
+
+
 def return_nothing(doc, invoice: Invoice) -> None:
     pass
 
@@ -282,7 +287,11 @@ class TestMessages(SubmitTestCase):
         customer.customer_primary_contact = contact.name
         customer.save()
         invoice = self.sales_invoice(contact_email=None)
-        self.assert_refused(invoice, "PEPPOL-EN16931-R010 (fatal), Email IDs (Contact Person):")
+        message = self.assert_refused(
+            invoice, "PEPPOL-EN16931-R010 (fatal), Email IDs (Contact Person):"
+        )
+        # Without Haflinger's summary above the findings, which name the same rules.
+        self.assertNotIn("the invoice is not valid", message)
         # The e-mail added where the refusal says: the same draft is submitted.
         contact.reload()
         contact.add_email("einkauf@example.com", is_primary=True)
@@ -836,6 +845,165 @@ class TestHook(SubmitTestCase):
     def test_a_function_that_returns_no_invoice_is_named(self):
         with self.patch_hooks({HOOK: [_hook(return_nothing)]}):
             self.assert_refused(self.sales_invoice(), _hook(return_nothing), "None")
+
+    def test_the_drafts_check_calls_the_functions_with_the_flag(self):
+        # REQ-002-PRS-F018: the check takes the submit's steps, the functions' too.
+        self.addCleanup(frappe.flags.pop, "haflinger_checked", None)
+        with self.patch_hooks({HOOK: [_hook(note_the_check)]}):
+            submit.check(self.sales_invoice().name)
+        self.assertTrue(frappe.flags.haflinger_checked)
+
+
+class TestCheck(SubmitTestCase):
+    """REQ-002-PRS-F018: the draft says whether its e-invoice can be made, leading to each field
+    that stops it."""
+
+    def problems(self, invoice, rule: str) -> list[dict[str, Any]]:
+        """The lines of the draft's check that stop the submit for the rule."""
+        checked = submit.check(invoice.name)
+        self.assertIsNotNone(checked)
+        return [line for line in checked["problems"] if rule in line["message"]]
+
+    def as_accounts_user(self) -> None:
+        """The session's user from here on: an Accounts User, who may change sales invoices and
+        contacts, but not the company or the customer."""
+        user = frappe.get_doc(
+            {
+                "doctype": "User",
+                "email": "buchhaltung@example.com",
+                "first_name": "Erika",
+                "send_welcome_email": 0,
+                "roles": [{"role": "Accounts User"}],
+            }
+        ).insert()
+        frappe.set_user(user.name)
+        self.addCleanup(frappe.set_user, "Administrator")
+
+    def test_a_complete_draft_is_ready(self):
+        self.profile("XRechnung", buyer_reference=LEITWEG_ID)
+        checked = submit.check(self.sales_invoice().name)
+        self.assertIsNotNone(checked)
+        self.assertEqual((checked["profile"], checked["problems"]), ("XRechnung", []))
+
+    def test_the_german_checks_other_findings_are_shown_on_a_ready_draft(self):
+        invoice = self.sales_invoice()
+        invoice.set(DELIVERY_DATE, None)
+        invoice.save()
+        checked = submit.check(invoice.name)
+        self.assertIsNotNone(checked)
+        self.assertEqual((checked["profile"], checked["problems"]), ("EN 16931", []))
+        self.assertIn("BR-DE-TMP-32", " ".join(note["message"] for note in checked["notes"]))
+
+    def test_a_missing_e_mail_leads_to_the_contact(self):
+        self.profile("XRechnung", buyer_reference=LEITWEG_ID)
+        contact = frappe.get_doc(
+            {
+                "doctype": "Contact",
+                "first_name": "Example",
+                "links": [{"link_doctype": "Customer", "link_name": CUSTOMER}],
+            }
+        ).insert()
+        customer = frappe.get_doc("Customer", CUSTOMER)
+        customer.customer_primary_contact = contact.name
+        customer.save()
+        (line,) = self.problems(self.sales_invoice(contact_email=None), "PEPPOL-EN16931-R010")
+        self.assertEqual(line["field"], "Email IDs (Contact Person)")
+        target = {"doctype": "Contact", "name": contact.name, "field": "email_ids", "row": None}
+        self.assertEqual(line["target"], target)
+        self.assertIsNone(line["hint"])
+
+    def test_a_missing_buyer_reference_leads_to_the_invoices_field(self):
+        self.profile("XRechnung")
+        invoice = self.sales_invoice()
+        (line,) = self.problems(invoice, "BR-DE-15")
+        self.assertEqual(line["field"], "Buyer reference")
+        target = {"doctype": "Sales Invoice", "name": invoice.name, "field": BUYER_REFERENCE}
+        self.assertEqual(line["target"], target | {"row": None})
+
+    def test_a_refusal_of_the_mapping_leads_to_the_field_it_names(self):
+        # The invoice's Company Tax ID, which ERPNext copies from the company.
+        frappe.db.set_value(
+            "Company", COMPANY, {"tax_id": "DE123.456.789", TAX_NUMBER: "12/345/67890"}
+        )
+        invoice = self.sales_invoice()
+        checked = submit.check(invoice.name)
+        self.assertIsNotNone(checked)
+        (line,) = checked["problems"]
+        self.assertEqual(line["field"], "Company Tax ID")
+        self.assertIn("BT-31", line["message"])
+        target = {"doctype": "Company", "name": COMPANY, "field": "tax_id", "row": None}
+        self.assertEqual(line["target"], target)
+        # Copied when the invoice is saved: corrected on the company, it is saved again.
+        self.assertIn("save the invoice", line["hint"])
+
+    def test_a_refusal_while_the_records_are_read_leads_to_the_row(self):
+        invoice = self.sales_invoice(
+            items=[
+                {"item_code": self.services, "qty": 1, "rate": 50, "item_tax_template": VAT_19},
+                {"item_code": self.services, "qty": 1, "rate": 50, "uom": "Box"},
+            ]
+        )
+        (line,) = self.problems(invoice, "BT-130")
+        target = {"doctype": "Sales Invoice", "name": invoice.name, "field": "items", "row": 2}
+        self.assertEqual(line["target"], target)
+
+    def test_a_finding_that_doesnt_block_is_listed_apart(self):
+        invoice = self.sales_invoice(customer_address=self.without_post_code())
+        invoice.set(DELIVERY_DATE, None)
+        invoice.save()
+        checked = submit.check(invoice.name)
+        self.assertIsNotNone(checked)
+        self.assertEqual(
+            [line["message"].split(" ")[0] for line in checked["problems"]], ["BR-DE-9"]
+        )
+        self.assertIn("BR-DE-TMP-32", " ".join(note["message"] for note in checked["notes"]))
+
+    def test_a_record_the_user_may_not_change_names_who_may(self):
+        self.profile("XRechnung", buyer_reference=LEITWEG_ID)
+        frappe.db.set_value("Company", COMPANY, "email", None)
+        invoice = self.sales_invoice()
+        (line,) = self.problems(invoice, "PEPPOL-EN16931-R020")
+        self.assertIsNone(line["hint"])
+        self.as_accounts_user()
+        (line,) = self.problems(invoice, "PEPPOL-EN16931-R020")
+        self.assertEqual(line["target"]["doctype"], "Company")
+        self.assertIn("Accounts Manager", line["hint"])
+
+    def test_a_refused_submit_leaves_the_check(self):
+        # Not the refusal's messages, so that a correction on another record shows at once.
+        invoice = self.sales_invoice(customer_address=self.without_post_code())
+        self.assert_refused(invoice, "BR-DE-9")
+        self.assertEqual(len(self.problems(invoice, "BR-DE-9")), 1)
+
+    def test_nothing_is_kept(self):
+        for invoice in (
+            self.sales_invoice(),
+            self.sales_invoice(customer_address=self.without_post_code()),
+        ):
+            modified = frappe.db.get_value("Sales Invoice", invoice.name, "modified")
+            submit.check(invoice.name)
+            self.assertEqual(self.kept_files(invoice), [])
+            self.assertIsNone(submit.last_attempt(invoice.name))
+            self.assertEqual(
+                frappe.db.get_value("Sales Invoice", invoice.name, "modified"), modified
+            )
+
+    def test_an_invoice_without_a_draft_e_invoice_gets_no_box(self):
+        self.profile("None")
+        self.assertIsNone(submit.check(self.sales_invoice().name))
+        self.profile("EN 16931")
+        invoice = self.sales_invoice()
+        invoice.submit()
+        self.assertIsNone(submit.check(invoice.name))
+        invoice.cancel()
+        self.assertIsNone(submit.check(invoice.name))
+
+    def test_a_user_who_may_not_read_the_invoice_gets_nothing(self):
+        invoice = self.sales_invoice()
+        frappe.set_user("Guest")
+        self.addCleanup(frappe.set_user, "Administrator")
+        with self.assertRaises(frappe.PermissionError):
+            submit.check(invoice.name)
 
 
 class TestTimeLimit(SubmitTestCase):

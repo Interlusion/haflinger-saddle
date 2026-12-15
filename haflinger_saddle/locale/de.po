@@ -254,6 +254,10 @@ msgstr "Prüfen Sie {0}: Ist dies eine andere Rechnung mit derselben Nummer, kli
 msgid "Checking the e-invoice intake {0} stopped"
 msgstr "Die Prüfung des E-Rechnungseingangs {0} wurde abgebrochen"
 
+#: haflinger_saddle/public/js/sales_invoice.js
+msgid "Checking the e-invoice…"
+msgstr "E-Rechnung wird geprüft…"
+
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake/e_invoice_intake.js
 #: haflinger_saddle/public/js/purchase_invoice.js
 msgid "Choose the account's bank in the form that opens; where it isn't listed, a System Manager adds it under Bank."
@@ -1179,6 +1183,10 @@ msgstr "Sind die blockierenden Befunde geprüft, setzen Sie das Häkchen bei „
 msgid "Only users who may create purchase invoices can upload e-invoices."
 msgstr "Nur Benutzer, die Eingangsrechnungen anlegen dürfen, können E-Rechnungen hochladen."
 
+#: haflinger_saddle/public/js/sales_invoice.js
+msgid "Other findings, which don't stop the submit:"
+msgstr "Weitere Hinweise, die das Buchen nicht verhindern:"
+
 #. Label of the outgoing_section (Section Break) field in DocType 'Haflinger
 #. Saddle Settings'
 #: haflinger_saddle/haflinger_saddle/doctype/haflinger_saddle_settings/haflinger_saddle_settings.json
@@ -1719,6 +1727,20 @@ msgstr "Die E-Rechnung verlangt Zahlung auf {0}, ein Konto, das der Lieferant ni
 msgid "The e-invoice asks for payment to {0}, for {1}, an account the supplier doesn't have"
 msgstr "Die E-Rechnung verlangt Zahlung auf {0}, für {1}, ein Konto, das der Lieferant nicht hat"
 
+#: haflinger_saddle/public/js/sales_invoice.js
+#, python-brace-format
+msgid "The e-invoice can be made: {0}"
+msgstr "Die E-Rechnung kann erstellt werden: {0}"
+
+#: haflinger_saddle/public/js/sales_invoice.js
+msgid "The e-invoice can't be made yet: one thing stops it."
+msgstr "Die E-Rechnung kann noch nicht erstellt werden: ein Punkt ist offen."
+
+#: haflinger_saddle/public/js/sales_invoice.js
+#, python-brace-format
+msgid "The e-invoice can't be made yet: {0} things stop it."
+msgstr "Die E-Rechnung kann noch nicht erstellt werden: {0} Punkte sind offen."
+
 #: haflinger_saddle/submit.py
 msgid "The e-invoice can't be made, so the invoice isn't submitted."
 msgstr "Die E-Rechnung kann nicht erstellt werden, daher wird die Rechnung nicht gebucht."
@@ -1873,6 +1895,10 @@ msgstr "Der Eingang behält seine Eingangsrechnung {0}; er wird nicht erneut gel
 #: haflinger_saddle/intake.py
 msgid "The intake waits for its reading, which takes a few minutes. Where every new intake stays Received, no worker for the long queue runs: tell the administrator."
 msgstr "Der Eingang wartet auf sein Lesen, das einige Minuten dauert. Bleibt jeder neue Eingang auf Empfangen, läuft kein Worker für die Warteschlange long: Informieren Sie den Administrator."
+
+#: haflinger_saddle/submit.py
+msgid "The invoice copies it when it is saved: save the invoice after correcting it."
+msgstr "Die Rechnung übernimmt den Wert beim Speichern: Speichern Sie die Rechnung nach der Korrektur erneut."
 
 #: haflinger_saddle/submit.py
 #, python-brace-format
@@ -2253,6 +2279,11 @@ msgstr "Warum kein Lieferant erkannt wurde"
 #: haflinger_saddle/haflinger_saddle/doctype/haflinger_saddle_settings/haflinger_saddle_settings.json
 msgid "Why they are missing"
 msgstr "Warum sie fehlen"
+
+#: haflinger_saddle/submit.py
+#, python-brace-format
+msgid "You may not change this {0}; someone with the role {1} may."
+msgstr "Sie dürfen diesen Datensatz ({0}) nicht ändern; das darf, wer die Rolle {1} hat."
 
 #: haflinger_saddle/intake.py
 #, python-brace-format

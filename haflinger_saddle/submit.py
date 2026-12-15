@@ -29,10 +29,15 @@ rollback leaves as it is and Frappe's clearing keeps (`persistent_cache_keys`), 
 attempt; those of an attempt that completed are kept once it is committed, for `KEPT_FOR`
 seconds. They belong to the invoice created when they were kept, as a rolled-back insert or a
 deletion gives its name to the next. The invoice's form shows them.
+
+A draft's form asks `check` whether its e-invoice can be made as it is saved
+(REQ-002-PRS-F018): the same steps up to and with the German VAT check, without printing and
+without keeping anything, each refusal and finding given with the field it names and the record
+and field it leads to (`term_targets`, `refusal_target`).
 """
 
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import NamedTuple, NoReturn
 
 import frappe
@@ -53,9 +58,14 @@ from haflinger_saddle import gather, invoice_fields, kept
 from haflinger_saddle.database import ends_the_transaction
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.mapping.sales_invoice import (
+    COPIED_FIELDS,
     Records,
+    Target,
     check_seller_named,
+    invoice_refusal_target,
+    refusal_target,
     term_labels,
+    term_targets,
     to_invoice,
 )
 from haflinger_saddle.zugferd import NoZugferdPdfError, missing_program, zugferd_pdf
@@ -89,19 +99,26 @@ class Made(NamedTuple):
     findings: tuple[Finding, ...]
     labels: dict[str, str]
     mapped: Invoice
+    records: Records
 
 
 class _Section(NamedTuple):
+    """A heading and its items: a refusal of the mapping, a finding with the labels of the
+    fields its terms came from, or a text."""
+
     heading: str | None
-    items: Sequence[str]  # each as HTML
+    items: Sequence[MappingError | Finding | str]
+    labels: Mapping[str, str] | None = None
 
 
 class _RefusedError(Exception):
-    """The e-invoice can't be made, for the reasons in the sections."""
+    """The e-invoice can't be made, for the reasons in the sections; with what the mapping
+    read, where it was read."""
 
-    def __init__(self, sections: list[_Section]) -> None:
+    def __init__(self, sections: list[_Section], records: Records | None) -> None:
         super().__init__()
         self.sections = sections
+        self.records = records
 
 
 def _profile(doc: Document) -> str | None:
@@ -185,10 +202,9 @@ def _keep_e_invoice(doc: Document, profile: str, made: Made | None, deadline: fl
         kept.keep(doc, made.content, f"{doc.name}.xml")
     sections = []
     if without_pdf is not None:
-        sections.append(_Section(_("No ZUGFeRD PDF"), [escape_html(_why(without_pdf))]))
+        sections.append(_Section(_("No ZUGFeRD PDF"), [_why(without_pdf)]))
     if made.findings:
-        items = [escape_html(finding_message(f, made.labels)) for f in made.findings]
-        sections.append(_Section(_("German VAT check"), items))
+        sections.append(_Section(_("German VAT check"), made.findings, made.labels))
     if sections:
         intro = (
             _("The e-invoice is the XML, as there is no ZUGFeRD PDF.")
@@ -222,10 +238,9 @@ def _refuse_without_pdf(
     submit was `written`, with the XML kept, another kept once a caller that goes on commits it
     (REQ-002-PRS-F005)."""
     setting = _("Refuse the submit without the ZUGFeRD PDF")
-    sections = [_Section(_("No ZUGFeRD PDF"), [escape_html(_why(error))])]
+    sections = [_Section(_("No ZUGFeRD PDF"), [_why(error)])]
     if made.findings:
-        items = [escape_html(finding_message(f, made.labels)) for f in made.findings]
-        sections.append(_Section(_("German VAT check"), items))
+        sections.append(_Section(_("German VAT check"), made.findings, made.labels))
     message = _(
         "The e-invoice's ZUGFeRD PDF can't be made, so the invoice isn't submitted, as the "
         "setting {0} asks."
@@ -313,40 +328,42 @@ def _records(doc: Document, profile: str) -> Records:
 def _make_e_invoice(doc: Document, profile: str, deadline: float) -> Made:
     """The sales invoice's e-invoice in the profile, made and checked by the deadline; raises
     `_RefusedError` where that fails."""
+    records: Records | None = None
     try:
         records = _records(doc, profile)
         mapped = to_invoice(records)
     except MappingError as error:
-        _refuse([_Section(None, [_refusal(error)])], deadline)
+        _refuse([_Section(None, [error])], deadline, records)
     except InvoiceWriteError as error:
-        _refuse([_Section(None, [escape_html(str(error))])], deadline)
+        _refuse([_Section(None, [str(error)])], deadline, records)
     labels = term_labels(records, _)
-    model = _before_write(doc, mapped, deadline)
+    model = _before_write(doc, mapped, deadline, records)
     try:
         # With what other apps added, such as a seller identifier (REQ-002-PRS-F017).
         check_seller_named(records, model)
     except MappingError as error:
-        _refuse([_Section(None, [_refusal(error)])], deadline)
+        _refuse([_Section(None, [error])], deadline, records)
     try:
-        content = write_cii(model, timeout=_remaining(deadline))
+        content = write_cii(model, timeout=_remaining(deadline, records))
     except InvoiceWriteError as error:
-        _refuse(
-            [
-                _Section(None, [escape_html(str(error))]),
-                _Section(_("Official rules"), _findings(error.findings, labels)),
-            ],
-            deadline,
+        # Haflinger's summary, in English, only where no findings follow, as they name the same
+        # rules (REQ-001-PRS-F004).
+        sections = (
+            [_Section(_("Official rules"), error.findings, labels)]
+            if error.findings
+            else [_Section(None, [str(error)])]
         )
+        _refuse(sections, deadline, records)
     findings: tuple[Finding, ...] = ()
     if frappe.db.get_value("Company", doc.get("company"), "country") == "Germany":
         try:
-            findings = check_german_vat(content, timeout=_remaining(deadline))
+            findings = check_german_vat(content, timeout=_remaining(deadline, records))
         except InvoiceReadError as error:
-            _refuse([_Section(_("German VAT check"), [escape_html(str(error))])], deadline)
+            _refuse([_Section(_("German VAT check"), [str(error)])], deadline, records)
         if any(finding.flag in _BLOCKING for finding in findings):
-            _refuse([_Section(_("German VAT check"), _findings(findings, labels))], deadline)
-    _remaining(deadline)  # the CII, too, was written and checked within the time limit
-    return Made(content, findings, labels, mapped)
+            _refuse([_Section(_("German VAT check"), findings, labels)], deadline, records)
+    _remaining(deadline, records)  # the CII, too, was written and checked within the time limit
+    return Made(content, findings, labels, mapped, records)
 
 
 @frappe.whitelist()
@@ -362,6 +379,135 @@ def last_attempt(name: str) -> dict[str, object] | None:
     return {"message": attempt["message"], "refused": attempt["refused"]}
 
 
+# Who may change a record a line of the draft's check leads to, named to a user who may not, by
+# a role that may in ERPNext as installed (REQ-002-PRS-F018); others by the System Manager.
+_WHO_MAY = {
+    "Sales Invoice": "Accounts User",
+    "Customer": "Sales Master Manager",
+    "Contact": "Sales User",
+    "Address": "Sales User",
+    "Company": "Accounts Manager",
+    "Bank Account": "Accounts Manager",
+}
+
+
+@frappe.whitelist(methods=["GET"])
+def check(name: str) -> dict[str, object] | None:
+    """Whether the draft sales invoice's e-invoice can be made as it is saved, for its form's box
+    (REQ-002-PRS-F018): made as the submit makes it, up to and with the German VAT check, without
+    printing the ZUGFeRD PDF and without keeping anything. The `profile`; the refusals and
+    blocking findings, which stop the submit, as `problems`, and the other findings as `notes`,
+    each with the `field` it names, its `message`, the `target` it leads to and a `hint`: who
+    may change that record where the user may not, or to save the draft again where it copies
+    the field. None for an invoice that isn't a draft or gets no e-invoice. A GET request, which
+    Frappe doesn't commit."""
+    doc = frappe.get_doc("Sales Invoice", name)
+    doc.check_permission("read")
+    if doc.docstatus != 0 or not frappe.get_meta(doc.doctype).has_field(invoice_fields.PROFILE):
+        return None
+    # What the submit takes from the customer where the draft still lacks it, as the profile.
+    doc.update(invoice_fields.taken_at_submit(doc))
+    profile = _profile(doc)
+    if profile is None:
+        return None
+    # For the functions of other apps, which change nothing outside the model then
+    # (REQ-002-PRS-F013); what they show isn't shown at each opening of the draft.
+    doc.flags.haflinger_check = True
+    shown = len(frappe.local.message_log)
+    try:
+        made = _make_e_invoice(doc, profile, time.monotonic() + TIME_LIMIT)
+    except _RefusedError as refused:
+        lines = _lines(doc, refused.sections, refused.records)
+    else:
+        lines = _lines(doc, [_Section(None, made.findings, made.labels)], made.records)
+    finally:
+        del frappe.local.message_log[shown:]
+    # A program the ZUGFeRD PDF lacks, which the submit refuses before printing where the
+    # settings ask (REQ-002-PRS-F005).
+    required = profile == "EN 16931" and invoice_fields.zugferd_pdf_required()
+    if required and (missing := missing_program(doc.doctype)) is not None:
+        lines.append((True, _line(None, _why(missing), None)))
+    return {
+        "profile": profile,
+        "problems": [line for blocking, line in lines if blocking],
+        "notes": [line for blocking, line in lines if not blocking],
+    }
+
+
+def _lines(
+    doc: Document, sections: Iterable[_Section], records: Records | None
+) -> list[tuple[bool, dict[str, object]]]:
+    """The draft's check's lines of the sections' items, as `check` gives them, each with
+    whether it stops the submit: a refusal or a blocking finding does."""
+    targets: dict[str, Target] | None = None
+    lines: list[tuple[bool, dict[str, object]]] = []
+    for section in sections:
+        for item in section.items:
+            if isinstance(item, MappingError):
+                where = ", ".join(
+                    part
+                    for part in (
+                        _(item.field) if item.field else None,
+                        _("Row {0}").format(item.row) if item.row is not None else None,
+                    )
+                    if part
+                )
+                reason = item.said(_)
+                message = f"{item.term}: {reason}" if item.term else reason
+                target = (
+                    refusal_target(records, item)
+                    if records is not None
+                    else invoice_refusal_target(doc.as_dict(), item)
+                )
+                lines.append((True, _line(where or None, message, target)))
+            elif isinstance(item, Finding):
+                if targets is None:
+                    targets = _term_targets(records)
+                target = next((targets[t] for t in item.terms if t in targets), None)
+                message = f"{item.rule} ({item.flag}): {item.text}"
+                field = _finding_fields(item, section.labels or {})
+                lines.append((item.flag in _BLOCKING, _line(field, message, target)))
+            else:
+                lines.append((True, _line(None, item, None)))
+    return lines
+
+
+def _term_targets(records: Records | None) -> dict[str, Target]:
+    """The field each term leads to; none where the mapping's lines are refused."""
+    if records is None:
+        return {}
+    try:
+        return term_targets(records)
+    except MappingError:
+        return {}
+
+
+def _line(field: str | None, message: str, target: Target | None) -> dict[str, object]:
+    """A line of the draft's check, leading to a record that is there and the user may read;
+    with, as its hint, who may change that record, by role, where the user may not, and else, for
+    a field the invoice copies, to save the draft again after correcting it."""
+    hint = None
+    if target is not None and not frappe.db.exists(target.doctype, target.name):
+        target = None
+    if target is not None:
+        if not frappe.has_permission(target.doctype, "write", target.name):
+            hint = _("You may not change this {0}; someone with the role {1} may.").format(
+                _(target.doctype), _(_WHO_MAY.get(target.doctype, "System Manager"))
+            )
+            if not frappe.has_permission(target.doctype, "read", target.name):
+                target = None
+        elif (target.doctype, target.field) in COPIED_FIELDS:
+            hint = _(
+                "The invoice copies it when it is saved: save the invoice after correcting it."
+            )
+    return {
+        "field": field,
+        "message": message,
+        "target": target._asdict() if target is not None else None,
+        "hint": hint,
+    }
+
+
 def forget_all_attempts() -> None:
     frappe.cache.delete_keys(ATTEMPT)
 
@@ -374,7 +520,7 @@ def _remember(doc: Document, message: str, *, refused: bool) -> None:
     )
 
 
-def _before_write(doc: Document, model: Invoice, deadline: float) -> Invoice:
+def _before_write(doc: Document, model: Invoice, deadline: float, records: Records) -> Invoice:
     """The model as each function under the hook returns it, in the order of the apps."""
     for path in frappe.get_hooks(HOOK):
         try:
@@ -388,27 +534,27 @@ def _before_write(doc: Document, model: Invoice, deadline: float) -> Invoice:
                 # Shown by the function already, and here again with its name.
                 frappe.clear_last_message()
             failed = _("{0} failed: {1}").format(path, str(error))
-            _refuse([_Section(HOOK, [escape_html(failed)])], deadline)
+            _refuse([_Section(HOOK, [failed])], deadline, records)
         if not isinstance(model, Invoice):
             returned = _("{0} returned {1}, not the invoice").format(path, repr(model))
-            _refuse([_Section(HOOK, [escape_html(returned)])], deadline)
+            _refuse([_Section(HOOK, [returned])], deadline, records)
     return model
 
 
-def _remaining(deadline: float) -> float:
+def _remaining(deadline: float, records: Records | None = None) -> float:
     """The seconds left of the time limit; refuses the submit where none are."""
     left = deadline - time.monotonic()
     if left <= 0:
-        _refuse([], deadline)
+        _refuse([], deadline, records)
     return left
 
 
-def _refuse(sections: list[_Section], deadline: float) -> NoReturn:
+def _refuse(sections: list[_Section], deadline: float, records: Records | None) -> NoReturn:
     """Refuse with the sections, after the time limit where it is reached."""
     if time.monotonic() >= deadline:
         limit = _("Making the e-invoice took longer than its time limit of {0} seconds.")
-        sections = [_Section(None, [escape_html(limit.format(f"{TIME_LIMIT:g}"))]), *sections]
-    raise _RefusedError([section for section in sections if section.items])
+        sections = [_Section(None, [limit.format(f"{TIME_LIMIT:g}")]), *sections]
+    raise _RefusedError([section for section in sections if section.items], records)
 
 
 def _refusal(error: MappingError) -> str:
@@ -427,23 +573,33 @@ def _refusal(error: MappingError) -> str:
     return escape_html(f"{label}: {reason}" if label else reason)
 
 
-def finding_message(finding: Finding, labels: dict[str, str]) -> str:
+def finding_message(finding: Finding, labels: Mapping[str, str]) -> str:
     """The finding's rule, severity and text, with the fields its terms came from where the
     mapping filled any from a field; as text."""
-    fields = list(dict.fromkeys(labels[term] for term in finding.terms if term in labels))
-    where = f", {'; '.join(fields)}" if fields else ""
+    fields = _finding_fields(finding, labels)
+    where = f", {fields}" if fields else ""
     return f"{finding.rule} ({finding.flag}){where}: {finding.text}"
 
 
-def _findings(findings: Iterable[Finding], labels: dict[str, str]) -> list[str]:
-    return [escape_html(finding_message(finding, labels)) for finding in findings]
+def _finding_fields(finding: Finding, labels: Mapping[str, str]) -> str | None:
+    """The labels of the fields the finding's terms came from, where the mapping filled any."""
+    fields = list(dict.fromkeys(labels[term] for term in finding.terms if term in labels))
+    return "; ".join(fields) if fields else None
+
+
+def _item_html(item: MappingError | Finding | str, labels: Mapping[str, str] | None) -> str:
+    if isinstance(item, MappingError):
+        return _refusal(item)
+    if isinstance(item, Finding):
+        return escape_html(finding_message(item, labels or {}))
+    return escape_html(item)
 
 
 def _html(sections: Iterable[_Section]) -> str:
     return "".join(
         (f"<p><strong>{escape_html(section.heading)}</strong></p>" if section.heading else "")
         + "<ul>"
-        + "".join(f"<li>{item}</li>" for item in section.items)
+        + "".join(f"<li>{_item_html(item, section.labels)}</li>" for item in section.items)
         + "</ul>"
         for section in sections
     )
