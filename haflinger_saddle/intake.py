@@ -2137,7 +2137,7 @@ def _described(error: MappingError) -> str:
         part
         for part in (
             error.term,
-            _(error.field) if error.field else None,
+            _(error.field).strip() if error.field else None,
             _("Row {0}").format(error.row) if error.row else None,
         )
         if part

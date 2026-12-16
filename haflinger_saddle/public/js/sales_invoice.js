@@ -13,6 +13,12 @@ frappe.ui.form.on("Sales Invoice", {
         // Only the answer to the latest refresh is shown, in place of the block shown before.
         const asked = (frm.haflinger_asked || 0) + 1;
         frm.haflinger_asked = asked;
+        // The box's lines unfolded each time the form shows the invoice, as the user left them
+        // only across a save (REQ-002-PRS-F018).
+        if (!frm.haflinger_saved) {
+            frm.haflinger_folded = false;
+        }
+        frm.haflinger_saved = false;
         haflinger_saddle.box.remove(frm);
         if (frm.is_new()) {
             return;
@@ -32,6 +38,10 @@ frappe.ui.form.on("Sales Invoice", {
                     );
                 }
             });
+    },
+    // Before the request, so that the refresh after the save finds it, whenever Frappe runs it.
+    before_save(frm) {
+        frm.haflinger_saved = true;
     },
     before_submit(frm) {
         // A new attempt replaces the messages of the last.
@@ -88,10 +98,15 @@ function check_e_invoice(frm, asked) {
                         : __("The e-invoice can't be made yet: {0} things stop it.", [
                               problems.length,
                           ]);
-                box.show(frm, box_html(heading, problems, notes), "orange", lines);
+                box.show(frm, box_html(frm, heading, problems, notes), "orange", lines);
             } else {
-                const heading = __("The e-invoice can be made: {0}", [message.profile]);
-                box.show(frm, box_html(heading, [], notes), "green", lines);
+                const heading = message.address
+                    ? __("The e-invoice can be made: {0}; the customer's electronic address: {1}", [
+                          message.profile,
+                          message.address,
+                      ])
+                    : __("The e-invoice can be made: {0}", [message.profile]);
+                box.show(frm, box_html(frm, heading, [], notes), "green", lines);
             }
         },
         // A check that failed says nothing, rather than that it is checking.
@@ -103,18 +118,20 @@ function check_e_invoice(frm, asked) {
     });
 }
 
-// The heading, the lines that stop the submit, and the other findings.
-function box_html(heading, problems, notes) {
+// The heading, the lines that stop the submit, and the other findings, folded under the heading
+// (REQ-002-PRS-F018).
+function box_html(frm, heading, problems, notes) {
     const escape = frappe.utils.escape_html;
-    let html = `<strong>${escape(heading)}</strong>`;
+    const strong = `<strong>${escape(heading)}</strong>`;
+    let lines = "";
     if (problems.length) {
-        html += haflinger_saddle.box.list(problems);
+        lines += haflinger_saddle.box.list(problems);
     }
     if (notes.length) {
-        html += `<div class="mt-2">${escape(__("Other findings, which don't stop the submit:"))}</div>`;
-        html += haflinger_saddle.box.list(notes, problems.length);
+        lines += `<div class="mt-2">${escape(__("Other findings, which don't stop the submit:"))}</div>`;
+        lines += haflinger_saddle.box.list(notes, problems.length);
     }
-    return html;
+    return lines ? haflinger_saddle.box.foldable(frm, strong, lines) : strong;
 }
 
 function offer_download(frm) {

@@ -41,7 +41,8 @@ class Said:
 
 def _said(value: object, translate: Callable[[str], str]) -> str:
     if isinstance(value, Text):
-        return translate(value)
+        # Without the white space some translations put around a label.
+        return translate(value).strip()
     if isinstance(value, Said | MappingError):
         return value.said(translate)
     return str(value)

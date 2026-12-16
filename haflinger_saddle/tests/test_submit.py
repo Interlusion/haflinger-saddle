@@ -64,6 +64,16 @@ def _seller(invoice: Invoice) -> Party:
     return invoice.seller
 
 
+def address_the_buyer_by_leitweg_id(doc, invoice: Invoice) -> Invoice:
+    if invoice.buyer is None:
+        msg = "The invoice has no buyer"
+        raise ValueError(msg)
+    buyer = dataclasses.replace(
+        invoice.buyer, electronic_address=Identifier(value=LEITWEG_ID, scheme="0204")
+    )
+    return dataclasses.replace(invoice, buyer=buyer)
+
+
 def add_register_number(doc, invoice: Invoice) -> Invoice:
     seller = dataclasses.replace(
         _seller(invoice), legal_registration_id=Identifier(value=REGISTER_NUMBER)
@@ -843,6 +853,14 @@ class TestHook(SubmitTestCase):
         self.assertTrue(frappe.flags.haflinger_checked)
 
 
+def said(line: dict[str, Any]) -> str:
+    """All a line of the draft's check says: its message and its references."""
+    return " ".join([line["message"], *line["references"]])
+
+
+EMPTY = "is empty; the e-invoice needs a value"
+
+
 class TestCheck(SubmitTestCase):
     """REQ-002-PRS-F018: the draft says whether its e-invoice can be made, leading to each field
     that stops it."""
@@ -851,7 +869,7 @@ class TestCheck(SubmitTestCase):
         """The lines of the draft's check that stop the submit for the rule."""
         checked = submit.check(invoice.name)
         self.assertIsNotNone(checked)
-        return [line for line in checked["problems"] if rule in line["message"]]
+        return [line for line in checked["problems"] if rule in said(line)]
 
     def as_accounts_user(self) -> None:
         """The session's user from here on: an Accounts User, who may change sales invoices and
@@ -881,13 +899,22 @@ class TestCheck(SubmitTestCase):
         checked = submit.check(invoice.name)
         self.assertIsNotNone(checked)
         self.assertEqual((checked["profile"], checked["problems"]), ("EN 16931", []))
-        self.assertIn("BR-DE-TMP-32", " ".join(note["message"] for note in checked["notes"]))
+        self.assertIn("BR-DE-TMP-32", " ".join(said(note) for note in checked["notes"]))
 
     def test_a_missing_e_mail_leads_to_the_billing_address(self):
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)
         frappe.db.set_value("Address", self.customer_address, "email_id", None)
         (line,) = self.problems(self.sales_invoice(), "PEPPOL-EN16931-R010")
         self.assertEqual(line["field"], "Email Address (Customer Address)")
+        # What is wrong first, then the rule as the reference, without its severity.
+        self.assertEqual(line["message"], EMPTY)
+        self.assertEqual(
+            line["references"],
+            [
+                "PEPPOL-EN16931-R010: [PEPPOL-EN16931-R010]-Buyer electronic address MUST be"
+                " provided"
+            ],
+        )
         target = {
             "doctype": "Address",
             "name": self.customer_address,
@@ -902,6 +929,7 @@ class TestCheck(SubmitTestCase):
         invoice = self.sales_invoice()
         (line,) = self.problems(invoice, "BR-DE-15")
         self.assertEqual(line["field"], "Buyer reference")
+        self.assertEqual(line["message"], EMPTY)
         target = {"doctype": "Sales Invoice", "name": invoice.name, "field": BUYER_REFERENCE}
         self.assertEqual(line["target"], target | {"row": None})
 
@@ -938,10 +966,84 @@ class TestCheck(SubmitTestCase):
         invoice.save()
         checked = submit.check(invoice.name)
         self.assertIsNotNone(checked)
-        self.assertEqual(
-            [line["message"].split(" ")[0] for line in checked["problems"]], ["BR-DE-9"]
-        )
-        self.assertIn("BR-DE-TMP-32", " ".join(note["message"] for note in checked["notes"]))
+        (line,) = checked["problems"]
+        self.assertIn("BR-DE-9", said(line))
+        self.assertIn("BR-DE-TMP-32", " ".join(said(note) for note in checked["notes"]))
+
+    def test_one_gap_several_rules_report_is_one_line(self):
+        self.profile("XRechnung", buyer_reference=LEITWEG_ID)
+        frappe.db.set_value("Company", COMPANY, {"tax_id": None, TAX_NUMBER: None})
+        checked = submit.check(self.sales_invoice().name)
+        self.assertIsNotNone(checked)
+        (line,) = checked["problems"]
+        self.assertEqual(line["target"]["field"], "tax_id")
+        self.assertEqual(line["message"], EMPTY)
+        rules = {reference.split(":")[0] for reference in line["references"]}
+        self.assertEqual(rules, {"BR-S-02", "BR-CO-26", "BR-DE-16"})
+        # Each rule's text once, without its severity.
+        self.assertEqual(len(line["references"]), len(set(line["references"])))
+        self.assertNotIn("(fatal)", said(line))
+
+    def test_a_note_on_the_field_of_a_blocking_line_is_part_of_it(self):
+        self.profile("XRechnung", buyer_reference=LEITWEG_ID)
+        frappe.db.set_value("Company", COMPANY, "phone_no", None)
+        checked = submit.check(self.sales_invoice().name)
+        self.assertIsNotNone(checked)
+        (line,) = checked["problems"]
+        self.assertEqual(line["target"], self.company_field("phone_no"))
+        self.assertIn("BR-DE-6", said(line))
+        self.assertIn("BR-DE-27", said(line))
+        self.assertNotIn("BR-DE-27", " ".join(said(note) for note in checked["notes"]))
+
+    def test_a_cleared_customer_address_is_one_line_on_the_invoices_field(self):
+        # XRechnung: an EN 16931 invoice adds Factur-X's finding on the element, which names no
+        # term.
+        self.profile("XRechnung", buyer_reference=LEITWEG_ID)
+        invoice = self.sales_invoice()
+        # As a user clearing it: ERPNext fills it in when the invoice is made.
+        frappe.db.set_value("Sales Invoice", invoice.name, "customer_address", None)
+        checked = submit.check(invoice.name)
+        self.assertIsNotNone(checked)
+        (line,) = checked["problems"]
+        target = {"doctype": "Sales Invoice", "name": invoice.name, "field": "customer_address"}
+        self.assertEqual(line["target"], target | {"row": None})
+        self.assertEqual(line["message"], EMPTY)
+        self.assertIn("BR-10", said(line))
+        self.assertIn("BR-11", said(line))
+
+    def test_a_line_without_a_vat_rate_leads_to_the_items(self):
+        items = [{"item_code": self.services, "qty": 1, "rate": 50, "item_tax_template": None}]
+        invoice = self.sales_invoice(items=items)
+        (line,) = self.problems(invoice, "BR-S-05")
+        self.assertEqual(line["target"]["field"], "items")
+
+    def test_the_ready_box_names_the_buyers_e_mail_address(self):
+        self.profile("XRechnung", buyer_reference=LEITWEG_ID)
+        checked = submit.check(self.sales_invoice().name)
+        self.assertIsNotNone(checked)
+        self.assertEqual((checked["problems"], checked["address"]), ([], "einkauf@example.com"))
+
+    def test_a_note_on_an_empty_field_gives_its_rule(self):
+        # The e-invoice can be made: an empty field that doesn't block needs no value.
+        invoice = self.sales_invoice()
+        invoice.set(DELIVERY_DATE, None)
+        invoice.save()
+        checked = submit.check(invoice.name)
+        self.assertIsNotNone(checked)
+        (note,) = checked["notes"]
+        self.assertEqual(note["field"], "Delivery date")
+        self.assertTrue(note["message"].startswith("BR-DE-TMP-32: "))
+
+    def test_the_ready_box_names_the_address_the_e_invoice_states(self):
+        # Another app's, as for a public buyer that receives its invoices by Peppol.
+        self.profile("XRechnung", buyer_reference=LEITWEG_ID)
+        with self.patch_hooks({HOOK: [_hook(address_the_buyer_by_leitweg_id)]}):
+            checked = submit.check(self.sales_invoice().name)
+        self.assertIsNotNone(checked)
+        self.assertEqual(checked["address"], LEITWEG_ID)
+
+    def company_field(self, field: str) -> dict[str, Any]:
+        return {"doctype": "Company", "name": COMPANY, "field": field, "row": None}
 
     def test_a_record_the_user_may_not_change_names_who_may(self):
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)

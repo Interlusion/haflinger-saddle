@@ -219,9 +219,11 @@ def term_labels(
         held = held_by.get(term, ())
         for label in (held,) if isinstance(held, str | _OfLine) else held:
             labels.append(
-                translate(N_("{0} ({1})")).format(translate(label.label), translate(_LINE))
+                translate(N_("{0} ({1})")).format(
+                    translate(label.label).strip(), translate(_LINE).strip()
+                )
                 if isinstance(label, _OfLine)
-                else translate(label)
+                else translate(label).strip()
             )
     return list(dict.fromkeys(labels))
 

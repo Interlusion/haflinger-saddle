@@ -26,7 +26,7 @@ from haflinger import (
     write_cii,
 )
 
-from haflinger_saddle.mapping.errors import MappingError
+from haflinger_saddle.mapping.errors import MappingError, Text
 from haflinger_saddle.mapping.sales_invoice import (
     BUYER_REFERENCE,
     DEFAULT_MODE_OF_PAYMENT,
@@ -2194,7 +2194,8 @@ def test_each_term_names_the_field_the_mapping_filled_it_from() -> None:
 
 def test_a_term_worked_out_rather_than_read_names_no_field() -> None:
     labels = term_labels(records())
-    for term in ("BT-1", "BT-83", "BT-106", "BT-112", "BT-114", "BT-115", "BT-117", "BT-152"):
+    # BT-152 names the line's Item Tax Template, where a line's rate is to be corrected.
+    for term in ("BT-1", "BT-83", "BT-106", "BT-112", "BT-114", "BT-115", "BT-117"):
         assert term not in labels, term
 
 
@@ -2429,3 +2430,30 @@ def test_vat_per_rate_is_rounded_line_by_line_where_erpnext_rounds_so(
         )
     )
     assert vat_per_rate(invoice) == ("19.00", expected)
+
+
+def test_an_address_and_a_lines_vat_rate_name_the_field_to_correct() -> None:
+    labels, targets = term_labels(records()), term_targets(named_records())
+    assert (labels["BG-5"], labels["BG-8"]) == ("Company Address Name", "Customer Address")
+    assert targets["BG-8"] == Target("Sales Invoice", NUMBER, "customer_address")
+    # A field of an address the invoice doesn't name: the invoice's field that names one.
+    without = records(invoice={"customer_address": None}, customer_address=None)
+    assert term_labels(without)["BT-55"] == "Customer Address"
+    # A line's VAT rate, which comes from the line's Item Tax Template and the tax rows.
+    assert labels["BT-152"] == "Item Tax Template"
+    assert targets["BT-152"] == Target("Sales Invoice", NUMBER, "items")
+
+
+def test_a_label_translated_with_white_space_around_it_is_said_without() -> None:
+    # As ERPNext's German "Ist Skonto bzw. kein Handelsrabatt " for "Is Cash or Non Trade
+    # Discount".
+    def translate(text: str) -> str:
+        german = {
+            "Is Cash or Non Trade Discount": "Ist Skonto bzw. kein Handelsrabatt ",
+            "Customer Address": " Kundenadresse ",
+        }
+        return german.get(text, text)
+
+    refusal = MappingError("{0} is ticked", Text("Is Cash or Non Trade Discount"))
+    assert refusal.said(translate) == "Ist Skonto bzw. kein Handelsrabatt is ticked"
+    assert term_labels(records(), translate)["BG-8"] == "Kundenadresse"
