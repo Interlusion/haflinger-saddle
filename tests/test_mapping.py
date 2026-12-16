@@ -585,8 +585,8 @@ def test_the_customer_is_the_buyer() -> None:
         "1010",
         "AT",
     )  # BG-8
-    # BT-49: the invoice's contact e-mail.
-    assert buyer.electronic_address == Identifier(value="einkauf@example.com", scheme="EM")
+    # BT-49: the customer's, as its address holds none.
+    assert buyer.electronic_address == Identifier(value="info@example.com", scheme="EM")
 
 
 def test_a_customer_tax_id_that_isnt_a_vat_identifier_gives_no_vat_identifier() -> None:
@@ -595,32 +595,65 @@ def test_a_customer_tax_id_that_isnt_a_vat_identifier_gives_no_vat_identifier() 
     assert buyer.vat_id is None  # BT-48
 
 
-def test_without_a_contact_e_mail_the_customers_is_the_buyers_electronic_address() -> None:
-    buyer = to_invoice(records(invoice={"contact_email": ""})).buyer
-    assert buyer is not None
-    assert buyer.electronic_address == Identifier(value="info@example.com", scheme="EM")
+def billed_to(email: str | None) -> AddressRecord:
+    """The customer address of `records`, with `email` as its Email Address."""
+    return address({**CUSTOMER_ADDRESS, "email_id": email}, "at")
 
 
-def test_the_buyers_electronic_address_is_its_contacts_as_the_contact_holds_it() -> None:
-    # ERPNext's copies on the invoice and the customer stay as they were when the contact changes.
+def test_the_buyers_electronic_address_is_the_billing_addresss_before_the_contacts() -> None:
     def bt_49(**changes: object) -> str | None:
         buyer = to_invoice(records(**changes)).buyer
         assert buyer is not None
         return buyer.electronic_address.value if buyer.electronic_address else None
 
-    assert bt_49(buyer_contact={"email_id": "buchhaltung@example.com"}) == "buchhaltung@example.com"
+    person = {"email_id": "buchhaltung@example.com"}
     primary = {"email_id": "zentrale@example.com"}
-    assert (
-        bt_49(buyer_contact={"email_id": None}, customer_contact=primary) == "zentrale@example.com"
+    billing = billed_to("eingang@example.com")
+    # The billing address's, also beside a contact person and a primary contact with another.
+    assert bt_49(customer_address=billing, buyer_contact=person, customer_contact=primary) == (
+        "eingang@example.com"
     )
-    # An address removed from the contact isn't taken from the copies.
-    assert bt_49(buyer_contact={"email_id": None}, customer_contact={"email_id": None}) is None
-    # A contact of several addresses, none of them primary, which Frappe gives no Email Address.
+    # The first of several, which Frappe's field takes.
+    several = billed_to(" eingang@example.com, buchhaltung@example.com\nchef@example.com")
+    assert bt_49(customer_address=several) == "eingang@example.com"
+    # An address without one: the customer's primary contact's, as the contact holds it.
+    assert bt_49(customer_address=billed_to(" "), customer_contact=primary) == (
+        "zentrale@example.com"
+    )
     listed = {"email_id": "", "email_ids": [{"email_id": ""}, {"email_id": "a@example.com"}]}
-    assert bt_49(buyer_contact=listed) == "a@example.com"
-    # The copies, where there is no contact.
-    assert bt_49() == "einkauf@example.com"
-    assert bt_49(invoice={"contact_email": None}) == "info@example.com"
+    assert bt_49(customer_address=billed_to(None), customer_contact=listed) == "a@example.com"
+    # An address removed from the primary contact isn't taken from the customer's copy.
+    assert bt_49(customer_address=billed_to(None), customer_contact={"email_id": None}) is None
+    # The customer's copy, where it has no primary contact.
+    assert bt_49(customer_address=billed_to(None)) == "info@example.com"
+    # The contact person is the buyer's contact, not where the e-invoice goes: neither its address
+    # nor the invoice's copy of it.
+    assert bt_49(customer_address=billed_to(None), buyer_contact=person) == "info@example.com"
+    assert bt_49(customer_address=billed_to(None), customer={"email_id": None}) is None
+
+
+def test_the_contact_person_is_the_buyers_contact() -> None:
+    person = {
+        "full_name": "Eva Einkauf",
+        "phone": "",
+        "mobile_no": "+43 664 1234567",
+        "email_id": "",
+        "email_ids": [{"email_id": "eva.einkauf@example.com"}],
+    }
+    buyer = to_invoice(records(buyer_contact=person)).buyer
+    assert buyer is not None
+    # BG-9: BT-56, BT-57, BT-58.
+    assert buyer.contact == Contact(
+        point="Eva Einkauf", telephone="+43 664 1234567", email="eva.einkauf@example.com"
+    )
+    numbers = {"full_name": "Eva Einkauf", "phone_nos": [{"phone": "+43 1 7654321"}]}
+    buyer = to_invoice(records(buyer_contact=numbers)).buyer
+    assert buyer is not None
+    assert buyer.contact == Contact(point="Eva Einkauf", telephone="+43 1 7654321")
+    # Without a contact person, no BG-9.
+    buyer = to_invoice(records()).buyer
+    assert buyer is not None
+    assert buyer.contact is None
 
 
 def default_lines() -> list[dict[str, Any]]:
@@ -715,6 +748,7 @@ def named_records(**changes: object) -> Records:
     values: dict[str, Any] = {
         "invoice": {"contact_person": "Einkauf-Example AG"},
         "buyer_contact": {"name": "Einkauf-Example AG", "email_id": "einkauf@example.com"},
+        "customer_address": billed_to("eingang@example.com"),
         "bank_account": BankAccountRecord(account=account, swift_number=BIC),
     }
     values.update(changes)
@@ -734,7 +768,7 @@ def test_each_term_read_from_a_field_leads_to_it() -> None:
     assert targets["BT-48"] == Target("Customer", "CUST-2026-00001", "tax_id")
     assert targets["BT-34"] == Target("Company", "Example GmbH", "email")
     assert targets["BT-29"] == Target("Customer", "CUST-2026-00001", "supplier_numbers")
-    assert targets["BT-49"] == Target("Contact", "Einkauf-Example AG", "email_ids")
+    assert targets["BT-49"] == Target("Address", "Example AG-Billing", "email_id")
     assert targets["BT-38"] == Target("Address", "Example GmbH-Billing", "pincode")
     assert targets["BT-53"] == Target("Address", "Example AG-Billing", "pincode")
     assert targets["BT-84"] == Target("Bank Account", "Example GmbH - Bank", "iban")
@@ -743,18 +777,16 @@ def test_each_term_read_from_a_field_leads_to_it() -> None:
     assert set(targets) == set(term_labels(named))
 
 
-def test_the_buyers_e_mail_leads_to_the_contact_it_is_read_from() -> None:
+def test_the_buyers_e_mail_leads_to_the_billing_address() -> None:
+    # Also where the customer's primary contact gives none: the address is where it belongs.
     primary = referenced(
-        invoice={"contact_email": None},
         customer={"customer_primary_contact": "Zentrale-Example AG"},
         customer_contact={"name": "Zentrale-Example AG", "email_id": None},
     )
-    assert term_targets(primary)["BT-49"] == Target("Contact", "Zentrale-Example AG", "email_ids")
-    # Without a contact: to the customer's field that names its primary contact.
-    nobody = referenced(invoice={"contact_email": None}, customer={"email_id": None})
-    assert term_targets(nobody)["BT-49"] == Target(
-        "Customer", "CUST-2026-00001", "customer_primary_contact"
-    )
+    assert term_targets(primary)["BT-49"] == Target("Address", "Example AG-Billing", "email_id")
+    # Without a customer address: to the invoice's field.
+    nowhere = referenced(invoice={"customer_address": None}, customer={"email_id": None})
+    assert term_targets(nowhere)["BT-49"] == Target("Sales Invoice", NUMBER, "customer_address")
 
 
 def test_a_term_of_several_fields_leads_nowhere() -> None:
@@ -881,7 +913,6 @@ def test_empty_values_give_empty_terms() -> None:
                 "customer_address": None,
                 "shipping_address_name": None,
                 "company_contact_person": None,
-                "contact_email": None,
                 DELIVERY_DATE: None,
             },
             company={"company_name": None, "email": "", "phone_no": None},
@@ -2185,22 +2216,18 @@ def test_the_buyers_electronic_address_names_where_it_comes_from() -> None:
     def bt_49(**changes: object) -> str:
         return term_labels(records(**changes))["BT-49"]
 
-    assert bt_49() == "Contact Email"
-    assert bt_49(invoice={"contact_email": ""}) == "Email Id (Customer)"
-    contact = {"email_id": "buchhaltung@example.com"}
-    assert bt_49(buyer_contact=contact) == "Email IDs (Contact Person)"
-    assert bt_49(invoice={"contact_email": ""}, customer_contact=contact) == (
-        "Email IDs (Customer Primary Contact)"
+    billing = "Email Address (Customer Address)"
+    assert bt_49(customer_address=billed_to("eingang@example.com")) == billing
+    assert bt_49() == "Email Id (Customer)"
+    contact = {"email_id": "zentrale@example.com"}
+    assert bt_49(customer_contact=contact) == "Email IDs (Customer Primary Contact)"
+    # None: the billing address's field, which takes one, also beside a contact person.
+    assert bt_49(customer={"email_id": None}) == billing
+    assert bt_49(customer_contact={"email_id": None}, buyer_contact=contact) == billing
+    # Without a customer address: the invoice's field.
+    assert bt_49(invoice={"customer_address": None}, customer={"email_id": None}) == (
+        "Customer Address"
     )
-    # None: the contact whose Email IDs take one, or the customer's field that names a contact.
-    none = {"invoice": {"contact_email": None}, "customer": {"email_id": None}}
-    assert bt_49(**none) == "Customer Primary Contact (Customer)"
-    assert bt_49(**none, customer_contact={"email_id": None}) == (
-        "Email IDs (Customer Primary Contact)"
-    )
-    with_person = {"contact_email": None, "contact_person": "Example-Example AG"}
-    assert bt_49(invoice=with_person, customer={"email_id": None}) == "Email IDs (Contact Person)"
-    assert bt_49(**none, buyer_contact={"email_id": None}) == "Email IDs (Contact Person)"
 
 
 def test_the_deliver_to_address_names_where_it_comes_from() -> None:
