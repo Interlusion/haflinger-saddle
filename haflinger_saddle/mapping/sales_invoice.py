@@ -103,7 +103,6 @@ _LABELS = {
     "customer_name": N_("Customer Name"),
     "tax_id": N_("Tax Id"),
     "customer_address": N_("Customer Address"),
-    "contact_email": N_("Contact Email"),
     "contact_person": N_("Contact Person"),
     "shipping_address_name": N_("Shipping Address Name"),
     DELIVERY_DATE: N_("Delivery date"),
@@ -811,51 +810,90 @@ def _sales_order(invoice: Mapping[str, object]) -> str | None:
 _CONTACT_PERSON_EMAILS = N_("Email IDs (Contact Person)")
 _PRIMARY_CONTACT_EMAILS = N_("Email IDs (Customer Primary Contact)")
 _CUSTOMER_EMAIL = N_("Email Id (Customer)")
+_BILLING_EMAIL = N_("Email Address (Customer Address)")
 
 
-def _contact_address(contact: Mapping[str, object] | None, label: str) -> str | None:
-    """BT-49 of a contact: its primary address, else the first its Email IDs list, as Frappe
-    gives a contact of several addresses, none of them primary, no Email Address."""
+def _contact_address(contact: Mapping[str, object] | None, label: str, term: str) -> str | None:
+    """A contact's e-mail address: its primary address, else the first its Email IDs list, as
+    Frappe gives a contact of several addresses, none of them primary, no Email Address."""
     if contact is None:
         return None
-    if (email := _text(contact, "email_id", term="BT-49", label=label)) is not None:
+    if (email := _text(contact, "email_id", term=term, label=label)) is not None:
         return email
-    rows = cast("list[Mapping[str, object]]", contact.get("email_ids") or [])
-    for row, values in enumerate(rows, 1):
-        if (email := _text(values, "email_id", term="BT-49", label=label, row=row)) is not None:
+    for row, values in enumerate(_rows(contact, "email_ids", label), 1):
+        if (email := _text(values, "email_id", term=term, label=label, row=row)) is not None:
             return email
     return None
 
 
+def _first_address(value: str | None) -> str | None:
+    """The first of the e-mail addresses a field holds: Frappe takes several, separated by commas
+    or line breaks, where BT-49 states one."""
+    if value is None:
+        return None
+    return next((part.strip() for part in re.split(r"[,;\n]", value) if part.strip()), None)
+
+
 def _buyer_email(records: Records) -> tuple[str | None, str]:
-    """BT-49 and the field it comes from: the e-mail address of the invoice's Contact Person,
-    else that of the customer's primary contact, read from the contact, as ERPNext doesn't update
-    its copies on the invoice and the customer when the contact changes; a copy is read only
-    where there is no contact, so that an address removed from the contact isn't stated. Where
-    none is set, the field that takes one: the contact's Email IDs, or the customer's Customer
-    Primary Contact where the customer has no contact."""
+    """BT-49 and the field it comes from: the Email Address of the invoice's Customer Address,
+    where the customer receives its e-invoices, else the e-mail address of the customer's primary
+    contact, read from the contact, as ERPNext doesn't update its copy on the customer when the
+    contact changes; the copy is read only where there is no primary contact, so that an address
+    removed from the contact isn't stated. The invoice's Contact Person is the buyer's contact
+    (BG-9), not where the e-invoice goes. Where none is set, the field that takes one: the
+    address's Email Address, or the invoice's Customer Address where it names none
+    (REQ-002-PRS-F010)."""
     invoice, customer = records["invoice"], records["customer"]
-    person, primary = records["buyer_contact"], records["customer_contact"]
-    sources = (
-        (_contact_address(person, _CONTACT_PERSON_EMAILS), _CONTACT_PERSON_EMAILS),
-        (
-            None if person else _text(invoice, "contact_email", term="BT-49"),
-            _LABELS["contact_email"],
-        ),
-        (_contact_address(primary, _PRIMARY_CONTACT_EMAILS), _PRIMARY_CONTACT_EMAILS),
-        (
-            None if primary else _text(customer, "email_id", term="BT-49", label=_CUSTOMER_EMAIL),
-            _CUSTOMER_EMAIL,
-        ),
-    )
-    for email, label in sources:
-        if email is not None:
-            return email, label
-    if person is not None or _text(invoice, "contact_person", term="BT-49") is not None:
-        return None, _CONTACT_PERSON_EMAILS
+    billing, primary = records["customer_address"], records["customer_contact"]
+    if _text(invoice, "customer_address") is None or billing is None:
+        billing = None
+    elif email := _first_address(
+        _text(billing["address"], "email_id", term="BT-49", label=_BILLING_EMAIL)
+    ):
+        return email, _BILLING_EMAIL
     if primary is not None:
-        return None, _PRIMARY_CONTACT_EMAILS
-    return None, N_("Customer Primary Contact (Customer)")
+        email = _contact_address(primary, _PRIMARY_CONTACT_EMAILS, "BT-49")
+        if email is not None:
+            return email, _PRIMARY_CONTACT_EMAILS
+    elif (email := _text(customer, "email_id", term="BT-49", label=_CUSTOMER_EMAIL)) is not None:
+        return email, _CUSTOMER_EMAIL
+    return None, _BILLING_EMAIL if billing is not None else _LABELS["customer_address"]
+
+
+_PERSON_NAME = N_("Full Name (Contact Person)")
+_PERSON_PHONE = N_("Phone (Contact Person)")
+_PERSON_MOBILE = N_("Mobile No (Contact Person)")
+_PERSON_NUMBERS = N_("Contact Numbers (Contact Person)")
+
+
+def _person_phone(contact: Mapping[str, object]) -> tuple[str | None, str]:
+    """BT-57 of the invoice's Contact Person, and the field it comes from: its phone, else its
+    mobile number, else the first number it lists; its phone is named where none is set."""
+    numbers = _rows(contact, "phone_nos", _PERSON_NUMBERS)
+    sources = [
+        (contact, "phone", _PERSON_PHONE, None),
+        (contact, "mobile_no", _PERSON_MOBILE, None),
+        *((row, "phone", _PERSON_NUMBERS, number) for number, row in enumerate(numbers, 1)),
+    ]
+    for record, name, label, row in sources:
+        if (phone := _text(record, name, term="BT-57", label=label, row=row)) is not None:
+            return phone, label
+    return None, _PERSON_PHONE
+
+
+def _buyer_contact(records: Records) -> Contact | None:
+    """BG-9: the invoice's Contact Person, where it names one, with its full name (BT-56), the
+    phone `_person_phone` gives (BT-57), and its e-mail address (BT-58) (REQ-002-PRS-F010); a
+    Contact Person the site no longer holds gives none, as BG-9 is only whom to ask."""
+    contact = records["buyer_contact"]
+    if contact is None:
+        return None
+    terms = Contact(
+        point=_text(contact, "full_name", term="BT-56", label=_PERSON_NAME),
+        telephone=_person_phone(contact)[0],
+        email=_contact_address(contact, _CONTACT_PERSON_EMAILS, "BT-58"),
+    )
+    return terms if terms != Contact() else None
 
 
 def _buyer(records: Records) -> Party:
@@ -868,6 +906,7 @@ def _buyer(records: Records) -> Party:
         vat_id=None if _not_subject_to_vat(records) else buyer_vat,  # BR-O-02
         electronic_address=_email(email),  # BT-49
         **_address(invoice, "customer_address", records["customer_address"]),  # BG-8
+        contact=_buyer_contact(records),  # BG-9
     )
 
 
@@ -1712,11 +1751,12 @@ def _field_targets(
     name = invoice.get("customer")
     add(_SUPPLIER_NUMBERS, "Customer", name, "supplier_numbers")
     add(_CUSTOMER_EMAIL, "Customer", name, "email_id")
-    add(N_("Customer Primary Contact (Customer)"), "Customer", name, "customer_primary_contact")
     person = invoice.get("contact_person")
     add(_CONTACT_PERSON_EMAILS, "Contact", person, "email_ids")
-    # The invoice's copy of the Contact Person's address, which ERPNext fetches from it.
-    add(_LABELS["contact_email"], "Contact", person, "email_ids")
+    add(_PERSON_NAME, "Contact", person, "first_name")
+    for label in (_PERSON_PHONE, _PERSON_MOBILE, _PERSON_NUMBERS):
+        add(label, "Contact", person, "phone_nos")
+    add(_BILLING_EMAIL, "Address", invoice.get("customer_address"), "email_id")
     primary = customer.get("customer_primary_contact")
     add(_PRIMARY_CONTACT_EMAILS, "Contact", primary, "email_ids")
     seller = invoice.get("company_contact_person")
@@ -1868,6 +1908,10 @@ def _term_sources(records: Records) -> tuple[dict[str, _Label], dict[str, list[_
             }
         )
     labels["BT-49"] = _buyer_email(records)[1]
+    if (person := records["buyer_contact"]) is not None:
+        labels["BT-56"] = _PERSON_NAME
+        labels["BT-57"] = _person_phone(person)[1]
+        labels["BT-58"] = _CONTACT_PERSON_EMAILS
     # The deliver-to address, as `_delivery` chooses it.
     delivery = _deliver_to(records)
     for name, (seller, buyer, deliver_to) in _ADDRESS_TERMS.items():

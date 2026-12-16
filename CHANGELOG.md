@@ -4,6 +4,10 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ## Unreleased
 
+### Changed
+
+- The buyer's electronic address in a sales invoice's e-invoice (BT-49) is the Email Address of the invoice's Customer Address, the billing address ERPNext proposes from the one ticked Preferred Billing Address, where the customer receives its invoices; where that address has none, the e-mail address of the customer's primary contact, as before. The invoice's Contact Person is no longer where the e-invoice goes, but is stated as the buyer's contact, with name, phone and e-mail address (BG-9). A missing address now names Email Address (Customer Address). Before the update, give the billing address of each customer that gets e-invoices the e-mail address that receives its invoices, where it isn't the primary contact's: an XRechnung invoice without one is refused, and an EN 16931 invoice goes out without it (REQ-002-PRS-F010).
+
 ## 0.7.0 (2026-12-15)
 
 ### Added

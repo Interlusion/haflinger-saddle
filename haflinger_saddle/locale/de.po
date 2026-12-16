@@ -363,6 +363,10 @@ msgid "Contact"
 msgstr "Kontakt"
 
 #: haflinger_saddle/mapping/sales_invoice.py
+msgid "Contact Numbers (Contact Person)"
+msgstr "Kontaktnummern (Kontaktperson)"
+
+#: haflinger_saddle/mapping/sales_invoice.py
 msgid "Contact Numbers (Contact)"
 msgstr "Kontaktnummern (Kontakt)"
 
@@ -422,10 +426,6 @@ msgstr "Gläubiger-ID"
 msgctxt "E-Invoice Intake"
 msgid "Currency"
 msgstr "Währung"
-
-#: haflinger_saddle/mapping/sales_invoice.py
-msgid "Customer Primary Contact (Customer)"
-msgstr "Hauptkontakt des Kunden (Kunde)"
 
 #: haflinger_saddle/read_labels.py
 msgctxt "E-Invoice Intake"
@@ -672,6 +672,10 @@ msgid "Email Address (Contact)"
 msgstr "E-Mail-Adresse (Kontakt)"
 
 #: haflinger_saddle/mapping/sales_invoice.py
+msgid "Email Address (Customer Address)"
+msgstr "E-Mail-Adresse (Kundenadresse)"
+
+#: haflinger_saddle/mapping/sales_invoice.py
 msgid "Email IDs (Contact Person)"
 msgstr "E-Mail-Adressen (Kontaktperson)"
 
@@ -776,6 +780,10 @@ msgstr "Kennzeichen"
 #: haflinger_saddle/invoice_fields.py
 msgid "For a public buyer, its Leitweg-ID, which XRechnung requires."
 msgstr "Bei einem öffentlichen Auftraggeber seine Leitweg-ID, die XRechnung verlangt."
+
+#: haflinger_saddle/mapping/sales_invoice.py
+msgid "Full Name (Contact Person)"
+msgstr "Vollständiger Name (Kontaktperson)"
 
 #: haflinger_saddle/mapping/sales_invoice.py
 msgid "Full Name (Contact)"
@@ -1041,6 +1049,10 @@ msgid "Missing code lists"
 msgstr "Fehlende Code-Listen"
 
 #: haflinger_saddle/mapping/sales_invoice.py
+msgid "Mobile No (Contact Person)"
+msgstr "Mobilfunknummer (Kontaktperson)"
+
+#: haflinger_saddle/mapping/sales_invoice.py
 msgid "Mobile No (Contact)"
 msgstr "Mobilfunknummer (Kontakt)"
 
@@ -1257,6 +1269,10 @@ msgstr "Prozentsatz"
 msgctxt "E-Invoice Intake"
 msgid "Period"
 msgstr "Zeitraum"
+
+#: haflinger_saddle/mapping/sales_invoice.py
+msgid "Phone (Contact Person)"
+msgstr "Telefon (Kontaktperson)"
 
 #: haflinger_saddle/mapping/sales_invoice.py
 msgid "Phone (Contact)"
