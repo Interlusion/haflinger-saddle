@@ -4,7 +4,7 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-16 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -172,7 +172,7 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 **Related URS**: REQ-001-URS-F003
 
-**Definition of Done**: a finding of Haflinger's, as `BR-CO-15`, is shown with its rule, severity and text; a test with a missing unit code on the second line finds the field's label and row 2; a finding for which Haflinger names BT-110 is shown with the label of the field the mapping filled BT-110 from; a refusal or finding from Haflinger without a term the mapping filled is shown with Haflinger's text alone; on an XRechnung invoice whose customer's contact has no e-mail address, the finding of `PEPPOL-EN16931-R010`, for which Haflinger names BT-49 (HAFL-ITEM-020), names the contact's Email IDs, without Haflinger's summary above the findings, and on one whose company has none, that of `PEPPOL-EN16931-R020` (BT-34) names Email (Company); on an incoming XRechnung invoice without a delivery date, `BR-DE-TMP-32` appears once in the official rules' list and once in the German check's, each with its severity; the messages are still shown after the form is reloaded, and a new attempt replaces them, also a submit without validation; the refusal of a unit without a code names a System Manager as who links one, and an Item Manager as who corrects the unit's own code (tests in a bench).
+**Definition of Done**: a finding of Haflinger's, as `BR-CO-15`, is shown with its rule, severity and text; a test with a missing unit code on the second line finds the field's label and row 2; a finding for which Haflinger names BT-110 is shown with the label of the field the mapping filled BT-110 from; a refusal or finding from Haflinger without a term the mapping filled is shown with Haflinger's text alone; on an XRechnung invoice whose Customer Address has no e-mail address and whose customer has no primary contact, the finding of `PEPPOL-EN16931-R010`, for which Haflinger names BT-49 (HAFL-ITEM-020), names Email Address (Customer Address), without Haflinger's summary above the findings, and on one whose company has none, that of `PEPPOL-EN16931-R020` (BT-34) names Email (Company); on an incoming XRechnung invoice without a delivery date, `BR-DE-TMP-32` appears once in the official rules' list and once in the German check's, each with its severity; the messages are still shown after the form is reloaded, and a new attempt replaces them, also a submit without validation; the refusal of a unit without a code names a System Manager as who links one, and an Item Manager as who corrects the unit's own code (tests in a bench).
 
 #### REQ-001-PRS-F005: The e-invoice kept
 
