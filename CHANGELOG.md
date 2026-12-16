@@ -4,10 +4,16 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ## Unreleased
 
+## 0.8.0 (2026-12-16)
+
 ### Changed
 
 - A draft sales invoice's box gives one line per field to correct: the official rules that report the same gap, such as a missing VAT identifier, are one line, counted once, with a note on the same field in it; where the field is empty, the line says so in the user's language, the rules following smaller as the reference, without their severity; a missing customer or company address leads to the invoice's address field, and a line's VAT rate to its Item Tax Template. The lines fold under the heading at a click, unfolded on each invoice opened, and the green box names the customer's electronic address. A label ERPNext translates with a space around it is shown without (REQ-002-PRS-F018).
-- The buyer's electronic address in a sales invoice's e-invoice (BT-49) is the Email Address of the invoice's Customer Address, the billing address ERPNext proposes from the one ticked Preferred Billing Address, where the customer receives its invoices; where that address has none, the e-mail address of the customer's primary contact, as before. The invoice's Contact Person is no longer where the e-invoice goes, but is stated as the buyer's contact, with name, phone and e-mail address (BG-9). A missing address now names Email Address (Customer Address). Before the update, give the billing address of each customer that gets e-invoices the e-mail address that receives its invoices, where it isn't the primary contact's: an XRechnung invoice without one is refused, and an EN 16931 invoice goes out without it (REQ-002-PRS-F010).
+- The buyer's electronic address in a sales invoice's e-invoice (BT-49) is the Email Address of the invoice's Customer Address, the billing address ERPNext proposes from the one ticked Preferred Billing Address, where the customer receives its invoices; where that address has none, the e-mail address of the customer's primary contact, as before. The invoice's Contact Person is no longer where the e-invoice goes, but is stated as the buyer's contact, with name, phone and e-mail address (BG-9). A missing address now names Email Address (Customer Address) (REQ-002-PRS-F010).
+
+### Upgrading
+
+- Before the update, give the billing address of each customer that gets e-invoices the e-mail address that receives its invoices, where it isn't the primary contact's: an XRechnung invoice without one is refused, and an EN 16931 invoice goes out without it.
 
 ## 0.7.0 (2026-12-15)
 
