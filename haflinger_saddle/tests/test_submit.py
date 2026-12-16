@@ -273,29 +273,18 @@ class TestMessages(SubmitTestCase):
         self.profile("XRechnung")
         self.assert_refused(self.sales_invoice(), "BR-DE-15 (fatal), Buyer reference:")
 
-    def test_xrechnungs_finding_of_a_missing_buyer_e_mail_names_the_contact(self):
+    def test_xrechnungs_finding_of_a_missing_buyer_e_mail_names_the_address(self):
         # PEPPOL-EN16931-R010, whose text names no term: Haflinger names BT-49 (HAFL-ITEM-020).
         self.profile("XRechnung", buyer_reference="Example reference")
-        contact = frappe.get_doc(
-            {
-                "doctype": "Contact",
-                "first_name": "Example",
-                "links": [{"link_doctype": "Customer", "link_name": CUSTOMER}],
-            }
-        ).insert()
-        customer = frappe.get_doc("Customer", CUSTOMER)
-        customer.customer_primary_contact = contact.name
-        customer.save()
-        invoice = self.sales_invoice(contact_email=None)
+        frappe.db.set_value("Address", self.customer_address, "email_id", None)
+        invoice = self.sales_invoice()
         message = self.assert_refused(
-            invoice, "PEPPOL-EN16931-R010 (fatal), Email IDs (Contact Person):"
+            invoice, "PEPPOL-EN16931-R010 (fatal), Email Address (Customer Address):"
         )
         # Without Haflinger's summary above the findings, which name the same rules.
         self.assertNotIn("the invoice is not valid", message)
         # The e-mail added where the refusal says: the same draft is submitted.
-        contact.reload()
-        contact.add_email("einkauf@example.com", is_primary=True)
-        contact.save()
+        frappe.db.set_value("Address", self.customer_address, "email_id", "eingang@example.com")
         invoice.reload()
         invoice.submit()
         self.assertTrue(self.kept_e_invoice(invoice))
@@ -894,21 +883,17 @@ class TestCheck(SubmitTestCase):
         self.assertEqual((checked["profile"], checked["problems"]), ("EN 16931", []))
         self.assertIn("BR-DE-TMP-32", " ".join(note["message"] for note in checked["notes"]))
 
-    def test_a_missing_e_mail_leads_to_the_contact(self):
+    def test_a_missing_e_mail_leads_to_the_billing_address(self):
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)
-        contact = frappe.get_doc(
-            {
-                "doctype": "Contact",
-                "first_name": "Example",
-                "links": [{"link_doctype": "Customer", "link_name": CUSTOMER}],
-            }
-        ).insert()
-        customer = frappe.get_doc("Customer", CUSTOMER)
-        customer.customer_primary_contact = contact.name
-        customer.save()
-        (line,) = self.problems(self.sales_invoice(contact_email=None), "PEPPOL-EN16931-R010")
-        self.assertEqual(line["field"], "Email IDs (Contact Person)")
-        target = {"doctype": "Contact", "name": contact.name, "field": "email_ids", "row": None}
+        frappe.db.set_value("Address", self.customer_address, "email_id", None)
+        (line,) = self.problems(self.sales_invoice(), "PEPPOL-EN16931-R010")
+        self.assertEqual(line["field"], "Email Address (Customer Address)")
+        target = {
+            "doctype": "Address",
+            "name": self.customer_address,
+            "field": "email_id",
+            "row": None,
+        }
         self.assertEqual(line["target"], target)
         self.assertIsNone(line["hint"])
 

@@ -189,6 +189,7 @@ class GatherTestCase(IntegrationTestCase):
             city="Wien",
             pincode="1010",
             country="Austria",
+            # The buyer's electronic address, which XRechnung requires (PEPPOL-EN16931-R010).
             email_id="einkauf@example.com",
         )
         self.bank_account = bank_account("Example Giro", IBAN, is_default=1)
@@ -204,8 +205,6 @@ class GatherTestCase(IntegrationTestCase):
             "customer_address": self.customer_address,
             "shipping_address_name": self.customer_address,
             "company_address": self.company_address,
-            # The buyer's electronic address, which XRechnung requires (PEPPOL-EN16931-R010).
-            "contact_email": "einkauf@example.com",
             "taxes_and_charges": DOMESTIC,
             "taxes": DOMESTIC_TAXES,
             "items": [
@@ -317,7 +316,28 @@ class TestGather(GatherTestCase):
         self.assertEqual(precisions["invoice"]["conversion_rate"], 9)
         self.assertEqual(precisions["items"]["qty"], 3)
 
-    def test_the_customers_primary_contact_as_it_holds_its_e_mail_address(self):
+    def test_the_buyers_electronic_address_is_its_billing_addresss(self):
+        person = insert(
+            {
+                "doctype": "Contact",
+                "first_name": "Eva",
+                "email_ids": [{"email_id": "eva@example.com", "is_primary": 1}],
+                "links": [{"link_doctype": "Customer", "link_name": CUSTOMER}],
+            }
+        )
+        frappe.db.set_value("Address", self.customer_address, "email_id", None)
+        invoice = self.sales_invoice(contact_person=person.name)
+        # Added after the invoice was saved, as the address holds it at the submit.
+        frappe.db.set_value("Address", self.customer_address, "email_id", "eingang@example.com")
+        buyer = to_invoice(self.gather(invoice)).buyer
+        self.assertIsNotNone(buyer)
+        address = buyer.electronic_address
+        self.assertEqual(address.value if address else None, "eingang@example.com")
+        # The contact person is the buyer's contact.
+        self.assertEqual(buyer.contact.email if buyer.contact else None, "eva@example.com")
+
+    def test_the_customers_primary_contact_where_the_address_has_no_e_mail(self):
+        frappe.db.set_value("Address", self.customer_address, "email_id", None)
         contact = insert(
             {
                 "doctype": "Contact",
@@ -328,7 +348,7 @@ class TestGather(GatherTestCase):
         customer = frappe.get_doc("Customer", CUSTOMER)
         customer.customer_primary_contact = contact.name
         customer.save()
-        invoice = self.sales_invoice(contact_email=None)
+        invoice = self.sales_invoice()
         # Added after the customer was saved, which ERPNext's copy on the customer doesn't see.
         contact.reload()
         contact.add_email("zentrale@example.com", is_primary=True)
@@ -340,6 +360,10 @@ class TestGather(GatherTestCase):
         self.assertIsNotNone(customer_contact)
         self.assertEqual(customer_contact["email_id"], "zentrale@example.com")
         self.assertFalse(records["customer"]["email_id"])
+        buyer = to_invoice(records).buyer
+        self.assertIsNotNone(buyer)
+        address = buyer.electronic_address
+        self.assertEqual(address.value if address else None, "zentrale@example.com")
 
     def test_the_supplier_number_at_the_customer(self):
         customer = frappe.get_doc("Customer", CUSTOMER)
