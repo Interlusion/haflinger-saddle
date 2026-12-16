@@ -1914,20 +1914,33 @@ def _term_sources(records: Records) -> tuple[dict[str, _Label], dict[str, list[_
         labels["BT-58"] = _CONTACT_PERSON_EMAILS
     # The deliver-to address, as `_delivery` chooses it.
     delivery = _deliver_to(records)
+    # An address, and a field of it where the invoice names none: the invoice's field that names
+    # one (REQ-002-PRS-F018).
+    company_address, customer_address = _LABELS["company_address"], _LABELS["customer_address"]
+    labels["BG-5"], labels["BG-8"] = company_address, customer_address
+    named = {
+        where: _text(invoice, where) is not None and records[where] is not None
+        for where in ("company_address", "customer_address")
+    }
     for name, (seller, buyer, deliver_to) in _ADDRESS_TERMS.items():
         label = ADDRESS_LABELS[name]
-        labels[seller] = (label, _LABELS["company_address"])
-        labels[buyer] = (label, _LABELS["customer_address"])
+        labels[seller] = (label, company_address) if named["company_address"] else company_address
+        labels[buyer] = (label, customer_address) if named["customer_address"] else customer_address
         if delivery is not None:
             labels[deliver_to] = (label, _LABELS[delivery])
+    # A line's VAT rate, from its Item Tax Template beside the invoice's tax rows.
+    labels["BT-152"] = _ITEM_LABELS["item_tax_template"]
     return labels, either
 
 
 def _translated(label: str | tuple[str, str], translate: Callable[[str], str]) -> str:
-    """A field's label; one of a table or an address, by the field and where it is."""
+    """A field's label; one of a table or an address, by the field and where it is; without the
+    white space some translations put around a label."""
     if isinstance(label, tuple):
-        return translate(N_("{0} ({1})")).format(translate(label[0]), translate(label[1]))
-    return translate(label)
+        return translate(N_("{0} ({1})")).format(
+            translate(label[0]).strip(), translate(label[1]).strip()
+        )
+    return translate(label).strip()
 
 
 def _mode_sources(invoice: Mapping[str, object]) -> list[str | tuple[str, str]]:

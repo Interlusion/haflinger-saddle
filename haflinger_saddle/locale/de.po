@@ -1749,6 +1749,11 @@ msgid "The e-invoice can be made: {0}"
 msgstr "Die E-Rechnung kann erstellt werden: {0}"
 
 #: haflinger_saddle/public/js/sales_invoice.js
+#, python-brace-format
+msgid "The e-invoice can be made: {0}; the customer's electronic address: {1}"
+msgstr "Die E-Rechnung kann erstellt werden: {0}; elektronische Adresse des Kunden: {1}"
+
+#: haflinger_saddle/public/js/sales_invoice.js
 msgid "The e-invoice can't be made yet: one thing stops it."
 msgstr "Die E-Rechnung kann noch nicht erstellt werden: ein Punkt ist offen."
 
@@ -2345,6 +2350,10 @@ msgstr "Einbetten der XML (haflinger.pdf.embed)"
 #: haflinger_saddle/codes.py
 msgid "exemption reasons"
 msgstr "Befreiungsgründe"
+
+#: haflinger_saddle/submit.py
+msgid "is empty; the e-invoice needs a value"
+msgstr "ist leer; die E-Rechnung braucht einen Wert"
 
 #: haflinger_saddle/zugferd.py
 #, python-brace-format

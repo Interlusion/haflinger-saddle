@@ -37,7 +37,7 @@ and field it leads to (`term_targets`, `refusal_target`).
 """
 
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import NamedTuple, NoReturn
 
 import frappe
@@ -92,14 +92,15 @@ class EInvoiceRefusedError(frappe.ValidationError):
 
 class Made(NamedTuple):
     """An e-invoice made and checked, with the German VAT check's findings, none blocking, the
-    fields the terms came from, and the model as the mapping gave it, before other apps'
-    functions."""
+    fields the terms came from, the model as the mapping gave it, before other apps' functions,
+    and the model the CII was written from, after them."""
 
     content: bytes  # the CII
     findings: tuple[Finding, ...]
     labels: dict[str, str]
     mapped: Invoice
     records: Records
+    written: Invoice
 
 
 class _Section(NamedTuple):
@@ -363,7 +364,7 @@ def _make_e_invoice(doc: Document, profile: str, deadline: float) -> Made:
         if any(finding.flag in _BLOCKING for finding in findings):
             _refuse([_Section(_("German VAT check"), findings, labels)], deadline, records)
     _remaining(deadline, records)  # the CII, too, was written and checked within the time limit
-    return Made(content, findings, labels, mapped, records)
+    return Made(content, findings, labels, mapped, records, model)
 
 
 @frappe.whitelist()
@@ -387,10 +388,11 @@ def check(name: str) -> dict[str, object] | None:
     (REQ-002-PRS-F018): made as the submit makes it, up to and with the German VAT check, without
     printing the ZUGFeRD PDF and without keeping anything. The `profile`; the refusals and
     blocking findings, which stop the submit, as `problems`, and the other findings as `notes`,
-    each with the `field` it names, its `message`, the `target` it leads to and a `hint`: who
-    may change that record where the user may not, or to save the draft again where it copies
-    the field. None for an invoice that isn't a draft or gets no e-invoice. A GET request, which
-    Frappe doesn't commit."""
+    one line per field, each with the `field` it names, its `message`, its `references`, the
+    `target` it leads to and a `hint`: who may change that record where the user may not, or to
+    save the draft again where it copies the field; and the buyer's electronic `address` (BT-49)
+    where the e-invoice can be made and states one. None for an invoice that isn't a draft or
+    gets no e-invoice. A GET request, which Frappe doesn't commit."""
     doc = frappe.get_doc("Sales Invoice", name)
     doc.check_permission("read")
     if doc.docstatus != 0 or not frappe.get_meta(doc.doctype).has_field(invoice_fields.PROFILE):
@@ -404,23 +406,29 @@ def check(name: str) -> dict[str, object] | None:
     # (REQ-002-PRS-F013); what they show isn't shown at each opening of the draft.
     doc.flags.haflinger_check = True
     shown = len(frappe.local.message_log)
+    address = None
     try:
         made = _make_e_invoice(doc, profile, time.monotonic() + TIME_LIMIT)
     except _RefusedError as refused:
         lines = _lines(doc, refused.sections, refused.records)
     else:
         lines = _lines(doc, [_Section(None, made.findings, made.labels)], made.records)
+        # As the e-invoice states it, with what other apps changed (REQ-002-PRS-F013).
+        buyer = made.written.buyer
+        if buyer is not None and buyer.electronic_address is not None:
+            address = buyer.electronic_address.value
     finally:
         del frappe.local.message_log[shown:]
     # A program the ZUGFeRD PDF lacks, which the submit refuses before printing where the
     # settings ask (REQ-002-PRS-F005).
     required = profile == "EN 16931" and invoice_fields.zugferd_pdf_required()
     if required and (missing := missing_program(doc.doctype)) is not None:
-        lines.append((True, _line(None, _why(missing), None)))
+        lines.append((True, _line(None, [_why(missing)], None)))
     return {
         "profile": profile,
         "problems": [line for blocking, line in lines if blocking],
         "notes": [line for blocking, line in lines if not blocking],
+        "address": address,
     }
 
 
@@ -428,16 +436,19 @@ def _lines(
     doc: Document, sections: Iterable[_Section], records: Records | None
 ) -> list[tuple[bool, dict[str, object]]]:
     """The draft's check's lines of the sections' items, as `check` gives them, each with
-    whether it stops the submit: a refusal or a blocking finding does."""
+    whether it stops the submit: a refusal or a blocking finding does. The items that name the
+    same field and lead to the same record's field are one line, which stops the submit where one
+    of them does; a finding's message holds its rule and text, without its severity, which the
+    box shows by listing the blocking lines apart (REQ-002-PRS-F018)."""
     targets: dict[str, Target] | None = None
-    lines: list[tuple[bool, dict[str, object]]] = []
+    groups: dict[object, tuple[bool, str | None, list[tuple[str, bool]], Target | None]] = {}
     for section in sections:
         for item in section.items:
             if isinstance(item, MappingError):
                 where = ", ".join(
                     part
                     for part in (
-                        _(item.field) if item.field else None,
+                        _(item.field).strip() if item.field else None,
                         _("Row {0}").format(item.row) if item.row is not None else None,
                     )
                     if part
@@ -449,17 +460,38 @@ def _lines(
                     if records is not None
                     else invoice_refusal_target(doc.as_dict(), item)
                 )
-                lines.append((True, _line(where or None, message, target)))
+                blocking, field = True, where or None
             elif isinstance(item, Finding):
                 if targets is None:
                     targets = _term_targets(records)
                 target = next((targets[t] for t in item.terms if t in targets), None)
-                message = f"{item.rule} ({item.flag}): {item.text}"
+                message = f"{item.rule}: {item.text}"
                 field = _finding_fields(item, section.labels or {})
-                lines.append((item.flag in _BLOCKING, _line(field, message, target)))
+                blocking = item.flag in _BLOCKING
             else:
-                lines.append((True, _line(None, item, None)))
-    return lines
+                blocking, field, message, target = True, None, item, None
+            # A line of its own where it names no field.
+            key = (field, target) if field is not None else len(groups)
+            stops, _field, messages, _target = groups.get(key, (False, field, [], target))
+            if (message, blocking) not in messages:
+                messages.append((message, blocking))
+            groups[key] = (stops or blocking, field, messages, target)
+    fields: dict[Target, bool] = {}
+    return [
+        # The messages that stop the submit before the others, so that a blocking line reads as
+        # what blocks.
+        (
+            blocking,
+            _line(
+                field,
+                list(dict.fromkeys(m for m, b in sorted(messages, key=lambda m: not m[1]))),
+                target,
+                # Only a line that blocks says that the e-invoice needs a value.
+                empty=(lambda target: _empty(doc, target, fields)) if blocking else None,
+            ),
+        )
+        for blocking, field, messages, target in groups.values()
+    ]
 
 
 def _term_targets(records: Records | None) -> dict[str, Target]:
@@ -472,10 +504,17 @@ def _term_targets(records: Records | None) -> dict[str, Target]:
         return {}
 
 
-def _line(field: str | None, message: str, target: Target | None) -> dict[str, object]:
+def _line(
+    field: str | None,
+    messages: list[str],
+    target: Target | None,
+    *,
+    empty: Callable[[Target], bool] | None = None,
+) -> dict[str, object]:
     """A line of the draft's check, leading to a record that is there and the user may read;
     with, as its hint, who may change that record, by role, where the user may not, and else, for
-    a field the invoice copies, to save the draft again after correcting it."""
+    a field the invoice copies, to save the draft again after correcting it. Where `empty` says
+    the field it leads to is empty, it says so, its messages following as the references."""
     hint = None
     if target is not None and not frappe.db.exists(target.doctype, target.name):
         target = None
@@ -490,12 +529,39 @@ def _line(field: str | None, message: str, target: Target | None) -> dict[str, o
             hint = _(
                 "The invoice copies it when it is saved: save the invoice after correcting it."
             )
+    if target is not None and empty is not None and empty(target):
+        message, references = _("is empty; the e-invoice needs a value"), messages
+    else:
+        message, references = messages[0], messages[1:]
     return {
         "field": field,
         "message": message,
+        "references": references,
         "target": target._asdict() if target is not None else None,
         "hint": hint,
     }
+
+
+def _empty(doc: Document, target: Target, known: dict[Target, bool]) -> bool:
+    """Whether the field a line leads to is empty: on the invoice checked, as `check` mapped it,
+    on another record as saved; a table without rows is. A field of a row is taken as filled, as
+    the line names the row's, not the table's. Each field read once per check, in `known`."""
+    if target.row is not None:
+        return False
+    if target not in known:
+        if target.doctype == doc.doctype and target.name == doc.name:
+            value = doc.get(target.field)
+        elif (table := frappe.get_meta(target.doctype).get_field(target.field)) is not None and (
+            table.fieldtype in frappe.model.table_fields
+        ):
+            rows = {"parent": target.name, "parenttype": target.doctype}
+            value = [None] * frappe.db.count(table.options, rows | {"parentfield": target.field})
+        else:
+            value = frappe.db.get_value(target.doctype, target.name, target.field)
+        known[target] = (
+            value is None or value == [] or (isinstance(value, str) and not value.strip())
+        )
+    return known[target]
 
 
 def forget_all_attempts() -> None:
@@ -553,7 +619,7 @@ def _refusal(error: MappingError) -> str:
     where = ", ".join(
         part
         for part in (
-            _(error.field) if error.field else None,
+            _(error.field).strip() if error.field else None,
             _("Row {0}").format(error.row) if error.row is not None else None,
         )
         if part
