@@ -453,6 +453,8 @@ class TestFindings(IntakeTestCase):
         (dropped,) = [row for row in doc.findings if row.list == "Reading"]
         self.assertEqual((dropped.flag, dropped.terms), ("warning", "BT-20"))
         self.assertIn("Zweite Bedingung", dropped.text)
+        # Where in the e-invoice, as Haflinger gives it: the second payment terms' note.
+        self.assertIn("PaymentTerms[2]", dropped.location)
 
     def test_a_finding_names_the_drafts_field(self):
         found = {"list": "Official rules", "flag": "error", "rule": "BR-CO-13", "text": "Example"}
@@ -574,6 +576,7 @@ class TestIntakeLifecycle(IntakeTestCase):
                 self.assertEqual(doc.status, "Closed")
                 self.assertIn("closed", doc.reason)
         self.assertIn("Example reason", waiting.reason)
+        self.assertIn(frappe.session.user, waiting.reason)
         closed = frappe.get_all(DOCTYPE, filters={"status": "Closed"}, pluck="name")
         self.assertTrue({waiting.name, failed.name, not_one.name} <= set(closed))
         with self.assertRaises(frappe.ValidationError):
@@ -666,6 +669,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         # A company not recognized: its VAT identifier, as the company's tax ID, recognizes it.
         unknown.db_set("company", None)
         self.assertIn("Tax ID", next_step(unknown))
+        self.assertIn("Choose the company", next_step(unknown))
 
     def test_the_next_step_is_the_same_in_any_of_the_apps_languages(self):
         # The reason stays in the language it was written in (REQ-001-PRS-NF004).
@@ -1253,10 +1257,16 @@ class TestEmail(IntakeTestCase):
             ).insert()
 
     def message(
-        self, *files: tuple[str, bytes], subject="Ihre Rechnung", reply_to=None, sender=SUPPLIER
+        self,
+        *files: tuple[str, bytes],
+        subject="Ihre Rechnung",
+        reply_to=None,
+        sender=SUPPLIER,
+        account=ACCOUNT,
+        append_to: str | None = DOCTYPE,
     ):
-        """An e-mail from `sender` with `files` attached, as Frappe received it, before the app
-        took it; and its Message-ID."""
+        """An e-mail from `sender` with `files` attached, as Frappe received it for `account`,
+        in a folder that appends to `append_to`, before the app took it; and its Message-ID."""
         message = EmailMessage()
         message["From"] = f"Example Lieferant <{sender}>"
         message["To"] = MAILBOX
@@ -1271,9 +1281,11 @@ class TestEmail(IntakeTestCase):
             message.add_attachment(
                 content, maintype="application", subtype="octet-stream", filename=name
             )
-        account = frappe.get_doc("Email Account", ACCOUNT)
+        email_account = frappe.get_doc("Email Account", account)
         with patch("frappe.enqueue") as enqueue:
-            communication = InboundMail(message.as_bytes(), account, 1, 0, DOCTYPE).process()
+            communication = InboundMail(
+                message.as_bytes(), email_account, 1, 0, append_to
+            ).process()
         enqueue.assert_called_once()
         self.assertEqual(enqueue.call_args.kwargs["communication"], communication.name)
         return communication, message_id
@@ -1315,6 +1327,32 @@ class TestEmail(IntakeTestCase):
         file = frappe.get_doc("File", doc.files[0].file)
         self.assertEqual((file.is_private, file.attached_to_name), (1, doc.name))
 
+    def test_an_account_whose_imap_folder_appends_to_the_intake_gives_intakes(self):
+        # Frappe records no folder on an e-mail: the account's folder that appends to the intake
+        # makes each e-mail it receives an intake's, also one from a folder that appends to none.
+        # An account of its own: the account's own Append To is empty, only a folder's is set.
+        account = "Example Rechnungen IMAP"
+        if not frappe.db.exists("Email Account", account):
+            frappe.get_doc(
+                {
+                    "doctype": "Email Account",
+                    "email_account_name": account,
+                    "email_id": "rechnungen-imap@example.com",
+                    "use_imap": 1,
+                    "imap_folder": [
+                        {"folder_name": "Rechnungen", "append_to": DOCTYPE},
+                        {"folder_name": "INBOX"},
+                    ],
+                }
+            ).insert()
+        communication, _ = self.message(
+            ("rechnung.xml", ubl_invoice()), account=account, append_to=None
+        )
+        # Frappe made no record of the e-mail: only the folder's Append To makes the intake.
+        self.assertFalse(communication.reference_doctype)
+        (doc,) = self.take(communication.name)
+        self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
+
     def test_two_invoices_give_two_intakes(self):
         intakes, _ = self.emailed(
             ("eins.xml", ubl_invoice(number="R-1")), ("zwei.xml", ubl_invoice(number="R-2"))
@@ -1342,6 +1380,7 @@ class TestEmail(IntakeTestCase):
         (doc,), _ = self.emailed(("rechnung.pdf", pdf), ("rechnung.xml", ubl_invoice()))
         self.assertEqual((doc.status, doc.reason), ("Waiting", "PDF and XML differ"))
         self.assertEqual(self.names(doc), ["rechnung.pdf", "rechnung.xml"])
+        self.assertIn("Compare the PDF and the XML file", self.next_step(doc))
         # The operator compared them: the draft from the XML file.
         intake.create_draft(doc.name)
         doc.reload()
@@ -1367,6 +1406,7 @@ class TestEmail(IntakeTestCase):
         self.assertEqual(self.names(second), ["zwei.xml"])
         results = self.results(first)
         self.assertTrue(results["kaputt.xml"].startswith("refused: "), results)
+        self.assertIn("neither a CII invoice nor a UBL invoice", results["kaputt.xml"])
         self.assertIn("not read", results["ATT00001.htm"])
 
     def test_a_reply_gives_intakes_of_its_own(self):
@@ -1714,6 +1754,17 @@ class TestCompany(RecognitionTestCase):
         self.assertIn("company not recognized", doc.reason)
         self.assertIn(OTHER_VAT, doc.reason)
 
+    def test_reading_again_keeps_the_company_chosen(self):
+        frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
+        doc = self.intake_of(buyer_vat=OTHER_VAT)
+        self.assertIsNone(doc.company)
+        doc.company = COMPANY
+        doc.save()
+        with patch("frappe.enqueue"):
+            intake.read_again(doc.name)
+        doc = self.read(doc)
+        self.assertEqual((doc.company, doc.reason), (COMPANY, NO_DRAFT_YET))
+
     def test_two_companies_are_told_apart_by_name(self):
         frappe.get_doc(
             {
@@ -1894,11 +1945,23 @@ class TestSupplier(RecognitionTestCase):
         self.assertEqual((doc.supplier, doc.reason), (name, NO_DRAFT_YET))
 
     def test_the_e_mails_sender_does_not_count(self):
+        sender = f"{frappe.generate_hash(length=8)}@example.com"
+        self.supplier(self.unique("Example Werkstatt"), email_id=sender)
         doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None)
-        doc.db_set("email_sender", "lieferant@example.com")
+        doc.db_set("email_sender", sender)
         with patch("frappe.enqueue"):
             intake.read_again(doc.name)
         self.assertIsNone(self.read(doc).supplier)
+
+    def test_the_tax_number_is_offered_where_no_vat_identifier_is_stated(self):
+        seller = self.unique("Example Werkstatt")
+        name = self.supplier(seller)
+        number = f"12/345/{frappe.generate_hash(length=5)}"
+        doc = self.intake_of(seller=seller, seller_vat=None, seller_tax_number=number)
+        self.assertEqual(doc.supplier, name)
+        self.assertEqual(intake.tax_id_offer(doc), number)
+        intake.record_tax_id(doc.name)
+        self.assertEqual(frappe.db.get_value("Supplier", name, "tax_id"), number)
 
 
 class TestSupplierFromIntake(RecognitionTestCase):
@@ -1930,17 +1993,19 @@ class TestSupplierFromIntake(RecognitionTestCase):
         with self.assertRaises(frappe.ValidationError):
             intake.create_supplier(doc.name)
 
-    def test_a_supplier_without_a_city_is_created_without_an_address(self):
-        doc = self.intake_of(
-            seller=self.unique("Example Werkstatt"), seller_vat=None, seller_city=None
-        )
-        name = intake.create_supplier(doc.name)
-        doc.reload()
-        self.assertEqual(doc.supplier, name)
-        self.assertFalse(
-            frappe.get_all("Address", filters=[["Dynamic Link", "link_name", "=", name]])
-        )
-        self.assertIn("city", doc.warnings)
+    def test_a_supplier_without_a_city_or_street_is_created_without_an_address(self):
+        for missing, named in (("seller_city", "city"), ("seller_street", "street")):
+            with self.subTest(named):
+                doc = self.intake_of(
+                    seller=self.unique("Example Werkstatt"), seller_vat=None, **{missing: None}
+                )
+                name = intake.create_supplier(doc.name)
+                doc.reload()
+                self.assertEqual(doc.supplier, name)
+                self.assertFalse(
+                    frappe.get_all("Address", filters=[["Dynamic Link", "link_name", "=", name]])
+                )
+                self.assertIn(named, doc.warnings)
 
     def test_a_supplier_of_a_name_taken_is_created_under_a_record_name_of_its_own(self):
         seller = self.unique("Example Werkstatt")
@@ -1984,6 +2049,30 @@ class TestSupplierFromIntake(RecognitionTestCase):
         )
         self.assertNotIn(">", address.name + address.address_title)
         self.assertEqual(address.city, "Berlin")
+
+    def test_a_suppliers_tax_id_and_address_are_written_as_text(self):
+        number, street = "12<b>/345", "<img src=x onerror=alert(1)>"
+        doc = self.intake_of(
+            seller=self.unique("Example Werkstatt"),
+            seller_vat=None,
+            seller_tax_number=escape(number),
+            seller_street=escape(street),
+        )
+        name = intake.create_supplier(doc.name)
+        self.assertEqual(frappe.db.get_value("Supplier", name, "tax_id"), "12&lt;b>/345")
+        (address,) = frappe.get_all(
+            "Address",
+            filters=[["Dynamic Link", "link_name", "=", name]],
+            fields=["address_line1"],
+        )
+        self.assertEqual(address.address_line1, "&lt;img src=x onerror=alert(1)>")
+        # Recorded for a supplier found by name, as for one created.
+        seller = self.unique("Example Werkstatt")
+        found = self.supplier(seller)
+        doc = self.intake_of(seller=seller, seller_vat=None, seller_tax_number=escape("34<i>/567"))
+        self.assertEqual(doc.supplier, found)
+        intake.record_tax_id(doc.name)
+        self.assertEqual(frappe.db.get_value("Supplier", found, "tax_id"), "34&lt;i>/567")
 
     def test_a_long_supplier_name_with_markup_is_cut_to_fit(self):
         seller = self.unique("Example <b>") + "e" * 130
@@ -3393,6 +3482,20 @@ class TestDraft(DraftTestCase):
             intake.create_draft(doc.name)
 
 
+class TestDuplicateDrafts(DraftTestCase):
+    def test_a_duplicate_of_an_intake_with_its_draft_makes_no_draft(self):
+        # The same invoice e-mailed twice: the second gives no second draft to pay.
+        xml = ubl_invoice(number=self.unique("R"))
+        first = self.intake_of_bytes(xml)
+        draft = self.draft(first)
+        second = self.intake_of_bytes(xml)
+        self.assertEqual(second.status, "Duplicate")
+        self.assertEqual((second.earlier_doctype, second.earlier), (DOCTYPE, first.name))
+        self.assertFalse(second.purchase_invoice)
+        drafts = frappe.get_all(PURCHASE_INVOICE, filters={"bill_no": draft.bill_no}, pluck="name")
+        self.assertEqual(drafts, [draft.name])
+
+
 class TestERPNextRefuses(DraftTestCase):
     def test_erpnext_refuses(self):
         frappe.db.set_value("Company", COMPANY, "default_expense_account", None)
@@ -3633,6 +3736,14 @@ class TestItems(DraftTestCase):
                 )
                 self.assertIsNone(self.draft(doc).items[0].item_code)
 
+    def test_an_item_that_has_variants_is_not_recognized(self):
+        template = self.an_item("Example Vorlage")
+        frappe.db.set_value("Item", template, "has_variants", 1)
+        doc = self.intake_of(
+            number=self.unique("R"), part_no=self.unique("SP"), buyer_item_id=template
+        )
+        self.assertIsNone(self.draft(doc).items[0].item_code)
+
     def test_a_recognized_item_keeps_the_e_invoices_rate(self):
         code = self.an_item("Example Preis")
         frappe.get_doc(
@@ -3868,15 +3979,18 @@ class TestTaxes(DraftTestCase):
         for name in (holding.name, other):
             self.assertIn(name, doc.draft_warnings)
 
-    def test_reverse_charge_gets_the_template_linked_to_ae(self):
-        self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC)], "AE": [(PURCHASE, BUILDING)]})
-        doc = self.intake_of(number=self.unique("R"), vat=("AE", "0"))
-        draft = self.draft(doc)
-        self.assertEqual(draft.taxes_and_charges, BUILDING)
-        # Its rows are at 0 %: the rate the buyer owes is the reviewer's to choose.
-        self.assertIsNone(draft.items[0].item_tax_template)
-        self.assertIn("reviewer", doc.draft_warnings)
-        self.assertIn("reviewer", self.comments(draft))
+    def test_reverse_charge_gets_the_template_linked_to_its_category(self):
+        # `K`, a supply from another EU country, as `AE`: the buyer owes the VAT.
+        for category in ("AE", "K"):
+            with self.subTest(category):
+                self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC)], category: [(PURCHASE, BUILDING)]})
+                doc = self.intake_of(number=self.unique("R"), vat=(category, "0"))
+                draft = self.draft(doc)
+                self.assertEqual(draft.taxes_and_charges, BUILDING)
+                # Its rows are at 0 %: the rate the buyer owes is the reviewer's to choose.
+                self.assertIsNone(draft.items[0].item_tax_template)
+                self.assertIn("reviewer", doc.draft_warnings)
+                self.assertIn("reviewer", self.comments(draft))
 
     def test_a_reverse_charge_line_beside_others_is_named_for_the_reviewer(self):
         # The purchase template, for the 19 % lines, books no VAT the buyer owes.
@@ -3998,6 +4112,16 @@ class TestTotals(DraftTestCase):
         self.assert_shown(draft, "BT-110", 21, 57)
         self.assert_shown(draft, "BT-112", 321, 357)
         self.assertNotIn("BT-109", " ".join(self.differences(draft)))
+
+    def test_the_totals_that_differ_show_only_until_the_draft_is_submitted(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        row = draft.items[0]
+        row.item_tax_template = VAT_7
+        row.item_tax_rate = get_item_tax_map(doc=draft.as_dict(), tax_template=VAT_7)
+        draft.save()
+        self.assertTrue(self.differences(draft))
+        draft.submit()
+        self.assertEqual(self.differences(draft), [])
 
     def test_a_rounding_erpnext_doesnt_make_is_shown(self):
         xml = ubl_invoice(number=self.unique("R")).replace(
@@ -4155,6 +4279,12 @@ class TestWarnings(DraftTestCase):
         self.assertEqual((offered(draft), offered(doc)), ([], []))
         self.assertIn(IBAN, self.notes(doc))
         self.assertIn(IBAN, self.notes(draft))
+        # Its amendment names the supplier again: offered once more, until it is gone.
+        amendment = frappe.copy_doc(draft)
+        amendment.docstatus, amendment.amended_from = 0, draft.name
+        amendment.insert()
+        self.assertEqual(offered(doc), [IBAN])
+        frappe.delete_doc(PURCHASE_INVOICE, amendment.name)
         intake.close(doc.name, "Example reason")
         self.assertEqual(offered(doc), [])
         # Its amendment, made after the intake was closed as rejected.
@@ -5013,6 +5143,12 @@ class TestWhatWasReceived(DraftTestCase):
         amended.insert()
         with self.assertRaisesRegex(frappe.ValidationError, "Amended From"):
             frappe.client.set_value(PURCHASE_INVOICE, amended.name, "amended_from", "")
+        # Nor to another cancelled invoice, whose intake's e-invoice it would take.
+        other = self.draft(self.intake_of(number=self.unique("R"), period=True))
+        other.submit()
+        other.cancel()
+        with self.assertRaisesRegex(frappe.ValidationError, "Amended From"):
+            frappe.client.set_value(PURCHASE_INVOICE, amended.name, "amended_from", other.name)
 
     def test_a_kept_e_invoice_stays_with_its_submitted_or_cancelled_invoice(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), period=True))

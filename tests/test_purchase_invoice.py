@@ -540,6 +540,18 @@ def test_what_was_paid_or_is_collected_already() -> None:
     )
 
 
+def test_a_card_payment_is_collected_already() -> None:
+    # As by direct debit: the supplier collects it, and no account is there to pay to.
+    for code in ("48", "54", "55"):
+        card = PaymentInstructions(
+            means_code=code,
+            credit_transfers=(CreditTransfer(account_id="DE16000000002345678901"),),
+        )
+        stated = invoice(payment_instructions=card)
+        assert paid_already(stated) == (None, code)
+        assert unknown_accounts(stated, set()) == []
+
+
 def test_a_rounding_amount_or_nothing_prepaid_is_not_paid_already() -> None:
     rounded = Totals(
         total_with_vat=Decimal("100.04"),
