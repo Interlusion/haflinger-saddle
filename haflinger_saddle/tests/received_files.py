@@ -23,8 +23,7 @@ _INVOICE = """<?xml version="1.0" encoding="UTF-8"?>
   <cbc:BuyerReference>Einkauf</cbc:BuyerReference>{period}{corrects}{held}
   <cac:AccountingSupplierParty>
     <cac:Party>
-      <cac:PostalAddress>
-        <cbc:StreetName>Lieferweg 1</cbc:StreetName>{city}
+      <cac:PostalAddress>{street}{city}
         <cbc:PostalZone>10115</cbc:PostalZone>
         <cac:Country><cbc:IdentificationCode>{country}</cbc:IdentificationCode></cac:Country>
       </cac:PostalAddress>
@@ -178,6 +177,7 @@ def ubl_invoice(
     seller_vat: str | None = "DE123456789",
     seller_tax_number: str | None = None,
     seller_city: str | None = "Berlin",
+    seller_street: str | None = "Lieferweg 1",
     seller_country: str = "DE",
     buyer: str = "Example GmbH",
     buyer_vat: str | None = None,
@@ -203,21 +203,20 @@ def ubl_invoice(
     issued: str = "2026-11-02",
     terms: str = "Zahlbar innerhalb von 30 Tagen",
 ) -> bytes:
-    """The invoice of `seller`, as XML text, numbered `number`, with a delivery period (BG-14)
-    where `period`, `prepaid` paid already (BT-113), a second BT-20 that Haflinger drops where
-    `dropped`, and the files it holds (BT-125), each a name, a media type and a content; the
-    seller's VAT identifier (BT-31), tax number (BT-32), city (BT-37) and country (BT-40), the
-    buyer's name
-    (BT-44) and VAT identifier (BT-48), the account to pay to (BT-84) and a payee (BG-10) as
-    given; its due date (BT-9), type code (BT-3), the invoice it corrects (BT-25), a document
-    charge (BG-21) as a reason and an amount, and its line's quantity, net price and net amount,
-    its unit code (BT-130) and the invoice's currency (BT-5); its line's supplier's part number
-    (BT-155), the buyer's item identifier (BT-156), a GTIN (BT-157), its line's and its VAT
-    group's category and rate (BT-151, BT-152), a second line as a category, rate and amount,
-    with a VAT group of its own, and the charge's rate (BT-103), as given, whatever its totals
-    and amounts say; with `tax_currency`, a currency and the VAT in it, the VAT accounting
-    currency (BT-6) and the VAT total in it (BT-111); its payment means code (BT-81); its date
-    (BT-2), and its payment terms (BT-20), in which `\n` is a line feed."""
+    """The invoice of `seller`, as XML text, numbered `number`, with a delivery period (BG-14) where
+    `period`, `prepaid` paid already (BT-113), a second BT-20 that Haflinger drops where `dropped`,
+    and the files it holds (BT-125), each a name, a media type and a content; the seller's VAT
+    identifier (BT-31), tax number (BT-32), street (BT-35), city (BT-37) and country (BT-40), the
+    buyer's name (BT-44) and VAT identifier (BT-48), the account to pay to (BT-84) and a payee
+    (BG-10) as given; its due date (BT-9), type code (BT-3), the invoice it corrects (BT-25), a
+    document charge (BG-21) as a reason and an amount, and its line's quantity, net price and net
+    amount, its unit code (BT-130) and the invoice's currency (BT-5); its line's supplier's part
+    number (BT-155), the buyer's item identifier (BT-156), a GTIN (BT-157), its line's and its VAT
+    group's category and rate (BT-151, BT-152), a second line as a category, rate and amount, with a
+    VAT group of its own, and the charge's rate (BT-103), as given, whatever its totals and amounts
+    say; with `tax_currency`, a currency and the VAT in it, the VAT accounting currency (BT-6) and
+    the VAT total in it (BT-111); its payment means code (BT-81); its date (BT-2), and its payment
+    terms (BT-20), in which `\n` is a line feed."""
     payable = Decimal("357.00") - Decimal(prepaid)
     seller_tax = "".join(
         _TAX_SCHEME.format(id=value, scheme=scheme)
@@ -228,6 +227,9 @@ def ubl_invoice(
         number=number,
         seller=seller,
         seller_tax=seller_tax,
+        street=(
+            f"\n        <cbc:StreetName>{seller_street}</cbc:StreetName>" if seller_street else ""
+        ),
         city=f"\n        <cbc:CityName>{seller_city}</cbc:CityName>" if seller_city else "",
         country=seller_country,
         buyer=buyer,
