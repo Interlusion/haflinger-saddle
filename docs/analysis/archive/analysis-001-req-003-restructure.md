@@ -3,15 +3,17 @@
 | Meta | Value |
 | :- | :- |
 | **Date** | 2026-12-17 |
-| **Status** | Draft |
+| **Status** | Archived |
 | **Audience** | Maintainer, for the next amendment of REQ-003 |
 | **Purpose** | What the restructure of REQ-003's PRS changed, how it was checked, and the defects of the spec it found |
+
+Archived on 2026-12-18: every finding was carried into REQ-003. The contradictions were resolved as the code and its tests decide them; the SHALLs without a case got their Definition of Done cases and, where untested, their tests; the ambiguities and the mechanism (Gate 3) were settled as the code decides, the one open reading by the maintainer (REQ-003-PRS-F007, several files failing). The candidates for an ADR (3.3) stay as Rationale, by the maintainer's decision. A restructure of REQ-001 and REQ-002 stays optional.
 
 ______________________________________________________________________
 
 ## 1. Executive Summary
 
-All 30 PRS requirements of [REQ-003](../specs/req-003-incoming.md) (REQ-003-PRS-F001 to REQ-003-PRS-NF004) were restructured for readability: labelled bullets in the Description, one Definition of Done case per bullet, tests beside the cases they prove. The meaning is unchanged: for each batch an independent ledger listed everything the original says, and three refuters (completeness, validity, reliability) found no HIGH or MED problem caused by the restructure in the final round. The refuters and the restructurers also found defects the original already had, which a restructure may not fix: two contradictions (REQ-003-PRS-NF004, REQ-003-PRS-F009), many SHALLs without a Definition of Done case, about 25 ambiguities, and Rationale that is mechanism. They are listed in section 3.2 for an amendment.
+All 30 PRS requirements of [REQ-003](../../specs/req-003-incoming.md) (REQ-003-PRS-F001 to REQ-003-PRS-NF004) were restructured for readability: labelled bullets in the Description, one Definition of Done case per bullet, tests beside the cases they prove. The meaning is unchanged: for each batch an independent ledger listed everything the original says, and three refuters (completeness, validity, reliability) found no HIGH or MED problem caused by the restructure in the final round. The refuters and the restructurers also found defects the original already had, which a restructure may not fix: two contradictions (REQ-003-PRS-NF004, REQ-003-PRS-F009), many SHALLs without a Definition of Done case, about 25 ambiguities, and Rationale that is mechanism. They are listed in section 3.2 for an amendment.
 
 ______________________________________________________________________
 
