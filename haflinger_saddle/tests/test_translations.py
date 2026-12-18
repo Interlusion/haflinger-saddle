@@ -15,6 +15,9 @@ from frappe.gettext import translate
 from frappe.gettext.translate import compile_translations
 from frappe.tests import IntegrationTestCase
 
+from haflinger_saddle.intake import reasons
+from haflinger_saddle.mapping import purchase_invoice
+
 APP = "haflinger_saddle"
 
 
@@ -58,6 +61,46 @@ def theirs() -> set[str]:
     return texts
 
 
+# The texts an intake stores and the app reads back, in English and German (`_written` and the
+# matching of the unit and type code reasons in haflinger_saddle/intake/). A stored text stays as
+# it was written, so a release that rewords one leaves the intakes holding the old words
+# unrecognized: their next step turns general, and an intake whose draft was deleted offers to
+# record its supplier's tax ID or account again. To change one, keep its old words recognized, or
+# rewrite the stored texts in a patch, then change it here.
+STORED = {
+    "no draft made yet": "noch kein Entwurf erstellt",
+    "reading stopped": "Lesen abgebrochen",
+    "queued again": "erneut eingereiht",
+    "reading not started": "Lesen nicht begonnen",
+    "the reading's time was up before the draft was made": (
+        "die Zeit zum Lesen war abgelaufen, bevor der Entwurf erstellt war"
+    ),
+    "the draft couldn't be made; an administrator finds why in the Error Log": (
+        "der Entwurf konnte nicht erstellt werden; ein Administrator findet den Grund im "
+        "Fehlerprotokoll"
+    ),
+    "draft deleted": "Entwurf gelöscht",
+    "a unit to pick for {0}": "Einheit zu wählen für {0}",
+    "no unit carries it": "keiner Einheit zugeordnet",
+    "the draft can't take: {0}": "das kann der Entwurf nicht übernehmen: {0}",
+    "The type code {0} is no invoice the app makes a draft of at once; Create draft makes an "
+    "invoice of it": (
+        "Der Typcode {0} ist keine Rechnung, von der die App sofort einen Entwurf erstellt; "
+        "Entwurf erstellen macht eine Rechnung daraus"
+    ),
+    "The type code {0} is no invoice the app makes a draft of at once; Create draft makes an "
+    "invoice of it. It corrects {1} (BT-25): check that it isn't booked": (
+        "Der Typcode {0} ist keine Rechnung, von der die App sofort einen Entwurf erstellt; "
+        "Entwurf erstellen macht eine Rechnung daraus. Sie korrigiert {1} (BT-25): Prüfen Sie, "
+        "dass sie nicht gebucht ist"
+    ),
+}
+# A file's result as reading stored it, in English, before files read as an e-invoice were
+# marked so: the app still takes such a file for the intake's e-invoice by its result
+# (`_is_e_invoice`), which keeps it on the draft.
+E_INVOICE = "E-invoice"
+
+
 class TestTranslations(IntegrationTestCase):
     def test_every_text_has_german(self):
         ours = german(APP)
@@ -99,3 +142,26 @@ class TestTranslations(IntegrationTestCase):
         self.assertTrue(refusal.endswith("das E-Rechnungsprofil Keine."), refusal)
         # Frappe's own text stays Frappe's.
         self.assertEqual(frappe._("Duplicate"), "Duplizieren")
+
+    def test_the_texts_an_intake_stores_keep_their_words(self):
+        # Reworded, the app no longer recognizes what intakes stored before (`STORED`).
+        written = [
+            reasons.NO_DRAFT_YET,
+            reasons.READING_STOPPED,
+            reasons.QUEUED_AGAIN,
+            reasons.NOT_STARTED,
+            reasons.TIME_UP,
+            reasons.DRAFT_STOPPED,
+            reasons.DRAFT_DELETED,
+            reasons._unit_template("en"),
+            reasons._no_unit("en"),
+            *purchase_invoice.TYPE_CODE_REFUSALS,
+        ]
+        self.assertEqual([text for text in written if text not in STORED], [])
+        self.assertEqual(reasons.E_INVOICE, E_INVOICE)
+        marked = {message.id for message in extracted()}
+        ours = german(APP)
+        self.assertEqual([text for text in STORED if text not in marked], [])
+        self.assertEqual(
+            {text: found.string for text in STORED if (found := ours.get(text))}, STORED
+        )
