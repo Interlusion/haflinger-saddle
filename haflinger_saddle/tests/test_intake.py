@@ -5191,6 +5191,10 @@ class TestWhatWasReceived(DraftTestCase):
             frappe.delete_doc("File", row.file)
         with self.assertRaisesRegex(frappe.ValidationError, "kept e-invoice"):
             frappe.client.set_value("File", row.file, "attached_to_name", "Example")
+        # Nor is it made public (REQ-001-PRS-F006).
+        with self.assertRaisesRegex(frappe.ValidationError, "kept e-invoice"):
+            frappe.client.set_value("File", row.file, "is_private", 0)
+        self.assertEqual(frappe.db.get_value("File", row.file, "is_private"), 1)
         frappe.delete_doc(PURCHASE_INVOICE, draft.name)
         self.assertFalse(frappe.db.exists("File", row.file))
 
