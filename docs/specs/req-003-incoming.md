@@ -345,8 +345,8 @@ The personas are REQ-001's.
 - **File of its own**: Each SHALL be a file of its own on disk, under that name, also where Frappe holds the same bytes under another name, as it holds an e-mail's attachments, and also, once the site is migrated, where an earlier version of the app stored it there; it SHALL leave the disk with its record, also where the app keeps the same bytes in another file; and another File with the same bytes SHALL be stored and attached as any other.
 - **Names**: A name SHALL be cut before its extension to 134 characters, so that Frappe can add to a name taken, and a received file's name SHALL hold no control character, each replaced by `_`, as a line break would break its download; a download SHALL replace them too in the name of a file an earlier version stored.
 - **Not kept**: A held file Frappe refuses to store, or can't check, as a PDF cut off, SHALL be listed on the intake as not kept, with the reason; the intake is still read.
-- **Reading ended**: An error of the database while a held file is stored, and the end of the job's time, SHALL end the reading as one the job doesn't expect, rather than list the file as not kept.
-- **At most 100**: The app SHALL keep at most 100 of the files an e-invoice holds, and none once the reading job's time is up (REQ-003-PRS-F005); those it doesn't keep for either reason SHALL be listed in one row as not kept, with their number and the reason.
+- **Reading ended**: An error of the database, or the end of the job's 7 minutes (REQ-003-PRS-F005), while a held file is stored SHALL end the reading as one the job doesn't expect, rather than list the file as not kept.
+- **At most 100**: The app SHALL keep at most 100 of the files an e-invoice holds, and none once the 6 minutes for reading are up (REQ-003-PRS-F005), as it checks before each file; those it doesn't keep for either reason SHALL be listed in one row as not kept, with their number and the reason.
 
 **Related URS**: REQ-003-URS-NF002
 
@@ -362,9 +362,9 @@ The personas are REQ-001's.
 - File of its own: a file whose copy fails stays as it was, logged, and the migration goes on
 - `test_files_stored_before_get_a_hash_of_their_own`
 - Not kept: a held PDF with JavaScript, and one cut off after 100 bytes, is listed as not kept, and the intake is Waiting
-- Reading ended: a database error as a held file is stored gives Failed, "reading stopped"
+- Reading ended: a database error, and the end of the job's time, as a held file is stored give Failed, "reading stopped"
 - At most 100: of 101 held files, 100 are kept and one row lists 1 further file as not kept
-- At most 100: with the job's time up, no held file is kept
+- At most 100: with the 6 minutes for reading up, no held file is kept
 - `test_files`, in a bench
 
 #### REQ-003-PRS-F010: Our company recognized
@@ -567,7 +567,7 @@ The personas are REQ-001's.
 **Description**:
 
 - **Refused**: Where ERPNext refuses to save a draft the app makes, the intake SHALL wait with ERPNext's message, and no draft SHALL remain.
-- **Permissions**: Where it refuses the draft for the permissions of the user it is made for, as a draft the reading makes for the user who queued it, the uploader or the operator who clicked Read again, the message SHALL name that user, so that one who may make it creates the draft.
+- **Permissions**: Where it refuses the draft for the permissions of the user it is made for, as a draft the reading makes for the user who queued it, the uploader or the operator who clicked Read again, the message SHALL give ERPNext's reason where ERPNext gives one, such as the supplier the user may not make it for, and SHALL name that user, so that one who may make it creates the draft.
 
 **Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext checks more than this spec lists, such as a missing expense account and its own check of invoice numbers. It does save a draft with a negative line among positive ones; the totals check and the reviewer see that line (read in ERPNext 16 on 2026-12-06). Where the cause is in ERPNext, the operator fixes it and creates the draft again; where it is in the e-invoice, the operator enters the invoice by hand and closes the intake.
 
@@ -575,7 +575,7 @@ The personas are REQ-001's.
 
 - Refused: a line without an item for a company without a Default Cost of Goods Sold Account
 - Refused: with ERPNext's check of supplier invoice numbers switched on, a known invoice number the operator makes the draft of
-- Permissions: a draft a user may not make for its supplier names ERPNext's reason, the supplier, and the user, not only that permission is refused
+- Permissions: a draft a user may not make for its supplier names the supplier and the user, not only that permission is refused
 - `test_erpnext_refuses`, `test_a_draft_refused_for_permissions_says_why_and_whose`, in a bench
 
 #### REQ-003-PRS-F017: The items recognized
@@ -880,7 +880,7 @@ Disabled templates don't count.
 - Tags, Record names: a supplier created from a seller named `"<svg onload=alert(1)>"` is named `"&lt;svg onload=alert(1)>"`, with its address, whose record name holds no `<` or `>`
 - Saved before: a purchase invoice whose bill number is `R<B` makes an e-invoice numbered `R<B` known
 - `test_text_as_text`, `test_a_supplier_is_created_with_its_name_as_text`, `test_a_purchase_invoice_saved_with_markup_in_its_number_makes_it_known`, in a bench
-- Cut: a long item name is cut, kept whole in the description, and an invoice number of 141 characters refused naming BT-1 (`test_a_long_item_name_is_cut_and_kept_whole_in_the_description`)
+- Cut: a long item name is cut, kept whole in the description, and an invoice number of 141 characters is one the draft can't take, naming BT-1, so the intake waits as REQ-003-PRS-F001 says (`test_a_long_item_name_is_cut_and_kept_whole_in_the_description`)
 
 ## Acceptance Criteria
 
