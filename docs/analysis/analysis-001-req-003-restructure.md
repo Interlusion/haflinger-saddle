@@ -50,6 +50,12 @@ Confirmed by refuters as MED "both" are marked (R); the rest were noted by the l
 - REQ-003-PRS-F009: "The end of the job's time SHALL end the reading as one the job doesn't expect, rather than list the file as not kept" against "no held file is kept" once the time is up, listed in one row as not kept; no case decides which. (R)
 - REQ-003-PRS-F016: the permissions case requires ERPNext's reason and the supplier, but the SHALL only says the message names the user (case stricter than the requirement); unclear whether "each of these gives Waiting … and no draft" covers it.
 
+The code and its tests already decide each of the three, so the amendment states what they do (read on 2026-12-18):
+
+- REQ-003-PRS-NF004: the mapping refuses a bill number of 141 characters naming BT-1, and the intake then waits, saying the draft can't take it; "refused" in the Definition of Done is the mapping's refusal. The case should say the intake waits, naming BT-1.
+- REQ-003-PRS-F009: two different ends. The reading's own time (6 minutes, REQ-003-PRS-F005), checked before each held file, keeps no further file and lists the rest in one row as not kept. The job's timeout, raised by the worker while a held file is being stored, ends the reading as one the job doesn't expect. The Description should name the two apart.
+- REQ-003-PRS-F016: `test_a_draft_refused_for_permissions_says_why_and_whose` asserts Waiting, no draft, and a message naming the supplier and the user without the bare `PermissionError`. The SHALL should require what the case does.
+
 #### Should Fix — SHALLs without a Definition of Done case
 
 - REQ-003-PRS-F001: the BT-125 files and the findings shown; the steps to choose the company, choose the supplier, compare PDF and XML; "review and submit the draft".
@@ -144,7 +150,7 @@ ______________________________________________________________________
 
 ## 4. Recommendations
 
-- Resolve the two contradictions first (REQ-003-PRS-NF004, REQ-003-PRS-F009): each decides what a test asserts.
+- Fix the three Must Fix items first, as the code and its tests decide them (3.2): wording only.
 - Then amend REQ-003 for the untested SHALLs, requirement by requirement, together with the tests they lack (tests first); the ambiguities can be settled in the same amendments.
 - Decide per candidate in 3.3 whether it becomes an ADR or stays as Rationale.
 - REQ-001 and REQ-002 may follow the same layout; that is a separate restructure with its own cost.
@@ -153,4 +159,7 @@ ______________________________________________________________________
 
 ## 5. Open Questions
 
-- Should the Description's labelled-bullet layout become the norm for new requirements in all specs?
+None at present. Answered on 2026-12-18:
+
+- Should the Description's labelled-bullet layout become the norm for new requirements in all specs? Yes, as the requirements skill's template already says: labelled bullets where a Description holds more than one group of obligations, and one Definition of Done case per bullet. The project adds no rule of its own; the gaps this run found in the skill's Restructure rules were fixed there.
+- May a table stay in a labelled bullet? Yes, indented under it, which makes the list loose (a blank line between its bullets); the formatter keeps it as written when it runs with the project's `.mdformat.toml`. REQ-003-PRS-F015's table stays after its bullet, unindented, so that its list stays tight.
