@@ -51,6 +51,13 @@ from haflinger import (
 from rq.timeouts import JobTimeoutException
 
 from haflinger_saddle import codes, intake, kept, reading
+from haflinger_saddle.intake import common as intake_common
+from haflinger_saddle.intake import draft as intake_draft
+from haflinger_saddle.intake import files as intake_files
+from haflinger_saddle.intake import invoice_hooks as intake_invoice_hooks
+from haflinger_saddle.intake import job as intake_job
+from haflinger_saddle.intake import reasons as intake_reasons
+from haflinger_saddle.intake import receiving as intake_receiving
 from haflinger_saddle.mapping import purchase_invoice
 from haflinger_saddle.mapping.errors import MappingError
 from haflinger_saddle.tests.received_files import plain_pdf, plain_png, ubl_invoice
@@ -112,7 +119,7 @@ class IntakeTestCase(SubmitTestCase):
     def setUp(self):
         super().setUp()
         if not self.DRAFTS:
-            leave_out = patch.object(intake, "_draft_at_once")
+            leave_out = patch.object(intake_job, "_draft_at_once")
             leave_out.start()
             self.addCleanup(leave_out.stop)
         if not frappe.db.exists("Supplier", {"supplier_name": SELLER}):
@@ -122,7 +129,7 @@ class IntakeTestCase(SubmitTestCase):
 
     def received(self, *files: tuple[str, bytes]):
         """A new intake of the files, not read yet."""
-        return intake.create(list(files))
+        return intake_receiving.create(list(files))
 
     def read(self, doc):
         """The intake once the background job read it; the job's commit of its reading mark is
@@ -256,7 +263,7 @@ class TestReading(IntakeTestCase):
     def test_files_the_job_has_no_time_left_for_are_named_unread(self):
         files = [(f"rechnung-{n}.xml", ubl_invoice(number=f"UBL-{n}")) for n in range(4)]
         doc = self.received(*files)
-        with patch.object(intake, "JOB_TIME_LIMIT", 0):
+        with patch.object(intake_job, "JOB_TIME_LIMIT", 0):
             doc = self.read(doc)
         self.assertEqual((doc.status, doc.reason), ("Failed", "time limit"))
         for name, _ in files:
@@ -273,7 +280,7 @@ class TestReading(IntakeTestCase):
             return read
 
         with (
-            patch.object(intake, "JOB_TIME_LIMIT", 10),
+            patch.object(intake_job, "JOB_TIME_LIMIT", 10),
             patch.object(reading, "read_file", read_then_spend_the_time),
         ):
             doc = self.read(doc)
@@ -458,17 +465,17 @@ class TestFindings(IntakeTestCase):
 
     def test_a_finding_names_the_drafts_field(self):
         found = {"list": "Official rules", "flag": "error", "rule": "BR-CO-13", "text": "Example"}
-        row = intake._finding({**found, "terms": ["BT-109", "BT-131"]})
+        row = intake_job._finding({**found, "terms": ["BT-109", "BT-131"]})
         self.assertEqual(row["fields"], "Net Total, Amount (Purchase Invoice Item)")
         # As the draft's form labels them, a line's category in both templates that may hold it.
-        fields = intake._finding({**found, "terms": ["BT-106", "BT-31", "BT-151"]})["fields"]
+        fields = intake_job._finding({**found, "terms": ["BT-106", "BT-31", "BT-151"]})["fields"]
         self.assertEqual(
             fields,
             "Total, Tax Id, Item Tax Template (Purchase Invoice Item), "
             "Purchase Taxes and Charges Template",
         )
         # A term no field of the draft holds names none.
-        self.assertFalse(intake._finding({**found, "terms": ["BT-24"]})["fields"])
+        self.assertFalse(intake_job._finding({**found, "terms": ["BT-24"]})["fields"])
         meta = frappe.get_meta("E-Invoice Intake Finding")
         self.assertTrue(meta.get_field("fields").in_list_view)
 
@@ -512,7 +519,7 @@ class TestFindings(IntakeTestCase):
             ("Official rules", "error", "99 further findings"),
         )
         self.assertEqual(doc.findings[501].list, "German VAT check")
-        self.assertIn("600 findings (100 blocking)", intake._findings_note(doc.name)[0])
+        self.assertIn("600 findings (100 blocking)", intake_job._findings_note(doc.name)[0])
 
     def test_rules_without_a_verdict_say_so(self):
         with patch.object(reading, "CHECK_TIME_LIMIT", 0.001):
@@ -664,7 +671,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         }
         for reason, step in reasons.items():
             # Escaped, as the intake holds it.
-            waiting.db_set("draft_reason", intake._text(reason))
+            waiting.db_set("draft_reason", intake_common._text(reason))
             with self.subTest(reason):
                 self.assertIn(step, next_step(waiting))
         waiting.db_set("draft_reason", None)
@@ -675,7 +682,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         intake.close(waiting.name, "Example reason")
         self.assertIn("Read again", next_step(duplicate))
         # What only an administrator resolves says so.
-        for reason in (intake.READING_STOPPED, intake.NOT_STARTED):
+        for reason in (intake_reasons.READING_STOPPED, intake_reasons.NOT_STARTED):
             stopped = self.received(("rechnung.xml", ubl_invoice()))
             stopped.db_set({"status": "Failed", "reason": reason})
             with self.subTest(reason):
@@ -722,7 +729,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         for lang, reasons in cases.items():
             self.in_language(lang)
             for reason, step in reasons.items():
-                waiting.db_set("draft_reason", intake._text(reason))
+                waiting.db_set("draft_reason", intake_common._text(reason))
                 with self.subTest(lang=lang, reason=reason):
                     self.assertIn(step, self.next_step(waiting))
 
@@ -766,7 +773,7 @@ class TestIntakeLifecycle(IntakeTestCase):
 
     def test_reading_again_replaces_what_was_read(self):
         doc = self.received(("rechnung.xml", ubl_invoice()))
-        with patch.object(intake, "JOB_TIME_LIMIT", 0):
+        with patch.object(intake_job, "JOB_TIME_LIMIT", 0):
             doc = self.read(doc)
         self.assertEqual((doc.status, doc.reason), ("Failed", "time limit"))
         intake.close(doc.name, "Example reason")
@@ -890,7 +897,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         self.ago(doc, 11)
         with (
             patch("frappe.enqueue") as enqueue,
-            patch.object(intake, "is_job_enqueued", return_value=True),
+            patch.object(intake_receiving, "is_job_enqueued", return_value=True),
         ):
             intake.find_stopped()
         enqueue.assert_not_called()
@@ -909,7 +916,10 @@ class TestIntakeLifecycle(IntakeTestCase):
                 raise RuntimeError("Example")
             queued.append(name)
 
-        with patch.object(intake, "_queue", queue), patch("frappe.log_error") as log_error:
+        with (
+            patch.object(intake_receiving, "_queue", queue),
+            patch("frappe.log_error") as log_error,
+        ):
             intake.find_stopped()
         log_error.assert_called_once()
         self.assertIn(lost.name, queued)
@@ -922,12 +932,12 @@ class TestIntakeLifecycle(IntakeTestCase):
 
     def test_a_reading_counts_as_stopped_once_its_job_is_surely_ended(self):
         with patch.object(frappe, "enqueue") as enqueue:
-            intake._queue("INTAKE-EXAMPLE")
+            intake_job._queue("INTAKE-EXAMPLE")
         # RQ's timeout for the job, and the minute and a half its worker takes at most to end a
         # job past it.
-        self.assertGreater(intake.STOPPED_AFTER, enqueue.call_args.kwargs["timeout"] + 90)
+        self.assertGreater(intake_job.STOPPED_AFTER, enqueue.call_args.kwargs["timeout"] + 90)
         # Found within 15 minutes of the start, with Frappe's scheduler looking every 4.
-        self.assertLessEqual(intake.STOPPED_AFTER + 4 * 60, 15 * 60)
+        self.assertLessEqual(intake_job.STOPPED_AFTER + 4 * 60, 15 * 60)
 
 
 EVIL = "../../evil<script>.html"
@@ -1041,13 +1051,13 @@ class TestFiles(IntakeTestCase):
 
         def read_and_time_up(*args, **kwargs):
             read = read_file(*args, **kwargs)
-            clock[0] += intake.JOB_TIME_LIMIT
+            clock[0] += intake_job.JOB_TIME_LIMIT
             return read
 
         held = (("a.csv", "text/csv", b"a"), ("b.csv", "text/csv", b"b"))
         doc = self.received(("rechnung.xml", ubl_invoice(held=held)))
         with (
-            patch.object(intake.time, "monotonic", side_effect=lambda: clock[0]),
+            patch.object(time, "monotonic", side_effect=lambda: clock[0]),
             patch.object(reading, "read_file", side_effect=read_and_time_up),
         ):
             doc = self.read(doc)
@@ -1181,7 +1191,7 @@ class TestFiles(IntakeTestCase):
             with self.subTest(type(error).__name__):
                 doc = self.received(("rechnung.xml", invoice))
                 with (
-                    patch.object(intake, "_own_file_of", side_effect=error),
+                    patch.object(intake_files, "_own_file_of", side_effect=error),
                     patch("frappe.log_error"),
                 ):
                     doc = self.read(doc)
@@ -1487,7 +1497,7 @@ class TestEmail(IntakeTestCase):
         communication, _ = self.message(*files)
         # An empty one holds nothing to take, and doesn't count.
         with (
-            patch.object(intake, "_ATTACHMENTS", 2),
+            patch.object(intake_receiving, "_ATTACHMENTS", 2),
             patch.object(File, "get_content", autospec=True, side_effect=empty_first),
         ):
             (doc,) = self.take(communication.name)
@@ -1506,11 +1516,11 @@ class TestEmail(IntakeTestCase):
 
     def test_an_email_being_taken_is_neither_closed_nor_read_again(self):
         with (
-            patch.object(intake, "_add_file", side_effect=RuntimeError("Example")),
+            patch.object(intake_receiving, "_add_file", side_effect=RuntimeError("Example")),
             patch("frappe.log_error"),
         ):
             (doc,), _ = self.emailed(("rechnung.xml", ubl_invoice()))
-        with patch.object(intake, "is_job_enqueued", return_value=True):
+        with patch.object(intake_receiving, "is_job_enqueued", return_value=True):
             for action, args in ((intake.read_again, ()), (intake.close, ("Example reason",))):
                 with (
                     self.subTest(action.__name__),
@@ -1523,20 +1533,24 @@ class TestEmail(IntakeTestCase):
         self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Failed")
         self.assertEqual(self.offered(doc), {"close", "read_again"})
         # Without the queue, the form still opens, and leaves the check to the step.
-        with patch.object(intake, "is_job_enqueued", side_effect=ConnectionError("Example")):
+        with patch.object(
+            intake_receiving, "is_job_enqueued", side_effect=ConnectionError("Example")
+        ):
             self.assertEqual(self.offered(doc), {"close", "read_again"})
 
     def test_several_intakes_are_closed_where_the_queue_does_not_answer(self):
         # The e-mail's intake, which asks the queue whether its e-mail is being taken, is named;
         # the others are closed (REQ-003-PRS-F002).
         with (
-            patch.object(intake, "_add_file", side_effect=RuntimeError("Example")),
+            patch.object(intake_receiving, "_add_file", side_effect=RuntimeError("Example")),
             patch("frappe.log_error"),
         ):
             (emailed,), _ = self.emailed(("rechnung.xml", ubl_invoice()))
         uploaded = self.read(self.received(("rechnung.xml", ubl_invoice(number="R-2"))))
         with patch.object(
-            intake, "is_job_enqueued", side_effect=redis.exceptions.ConnectionError("Example")
+            intake_receiving,
+            "is_job_enqueued",
+            side_effect=redis.exceptions.ConnectionError("Example"),
         ):
             refused = intake.close_several([emailed.name, uploaded.name], "Werbung")
         self.assertEqual([name for name, _why in refused], [emailed.name])
@@ -1547,7 +1561,7 @@ class TestEmail(IntakeTestCase):
         communication, _ = self.message(("rechnung.xml", ubl_invoice()))
         name = communication.reference_name
         with (
-            patch.object(intake, "is_job_enqueued", return_value=True),
+            patch.object(intake_receiving, "is_job_enqueued", return_value=True),
             self.assertRaisesRegex(frappe.ValidationError, "being taken"),
         ):
             intake.close(name, "Example reason")
@@ -1555,7 +1569,7 @@ class TestEmail(IntakeTestCase):
 
     def test_an_email_the_app_can_not_take_fails_its_intake(self):
         with (
-            patch.object(intake, "_add_file", side_effect=RuntimeError("Example")),
+            patch.object(intake_receiving, "_add_file", side_effect=RuntimeError("Example")),
             patch("frappe.log_error") as log_error,
         ):
             (doc,), _ = self.emailed(("rechnung.xml", ubl_invoice()))
@@ -1590,7 +1604,7 @@ class TestEmail(IntakeTestCase):
         for error in (frappe.QueryDeadlockError("Example"), frappe.QueryTimeoutError("Example")):
             with (
                 self.subTest(type(error).__name__),
-                patch.object(intake, "_add_file", side_effect=error),
+                patch.object(intake_receiving, "_add_file", side_effect=error),
                 patch("frappe.log_error"),
                 self.assertRaises(type(error)),
             ):
@@ -1644,7 +1658,7 @@ class TestEmail(IntakeTestCase):
     def test_a_reply_the_app_can_not_take_leaves_the_earlier_intake_as_it_was(self):
         (first,), message_id = self.emailed(("eins.xml", ubl_invoice(number="R-1")))
         with (
-            patch.object(intake, "_add_file", side_effect=RuntimeError("Example")),
+            patch.object(intake_receiving, "_add_file", side_effect=RuntimeError("Example")),
             patch("frappe.log_error"),
         ):
             (reply,), _ = self.emailed(("zwei.xml", ubl_invoice(number="R-2")), reply_to=message_id)
@@ -1870,7 +1884,7 @@ class TestSupplier(RecognitionTestCase):
         with patch.object(frappe, "in_test", False):
             doc.reload()
             doc.draft_reason = "Example"
-            intake._save(doc)
+            intake_common._save(doc)
         count = frappe.db.count("Version", {"ref_doctype": DOCTYPE, "docname": doc.name})
         self.assertEqual(count, len(versions))
 
@@ -2176,7 +2190,9 @@ class TestIntakePermissions(RecognitionTestCase):
         no_company.db_set("company", None)
         unit = self.intake_of(number=self.unique("R"))
         unit.append("units", {"unit_code": "H87"}).db_insert()
-        unit.db_set("draft_reason", intake._text("a unit to pick for H87: no unit carries it"))
+        unit.db_set(
+            "draft_reason", intake_common._text("a unit to pick for H87: no unit carries it")
+        )
         no_supplier = self.intake_of(
             number=self.unique("R"), seller=self.unique("Example Neu"), seller_vat=None
         )
@@ -2681,14 +2697,14 @@ class TestDraft(DraftTestCase):
         doc = self.received(
             ("eins.xml", ubl_invoice(number=first)), ("zwei.xml", ubl_invoice(number=second))
         )
-        make_draft = intake.make_draft
+        make_draft = intake_draft.make_draft
 
         def second_deadlocks(each, **kwargs):
             if each.invoice_number == second:
                 raise frappe.QueryDeadlockError("Example")
             make_draft(each, **kwargs)
 
-        with self.deadlocks(), patch.object(intake, "make_draft", second_deadlocks):
+        with self.deadlocks(), patch.object(intake_job, "make_draft", second_deadlocks):
             intake.read(doc.name)
         self.assertEqual(self.by_number(first).status, DRAFT_MADE)
         self.assertTrue(frappe.db.exists(PURCHASE_INVOICE, self.by_number(first).purchase_invoice))
@@ -2707,7 +2723,7 @@ class TestDraft(DraftTestCase):
             raise JobTimeoutException("Example")
 
         with (
-            patch.object(intake, "make_draft", side_effect=time_up),
+            patch.object(intake_job, "make_draft", side_effect=time_up),
             patch("frappe.log_error"),
             self.assertRaises(JobTimeoutException),
         ):
@@ -2724,7 +2740,7 @@ class TestDraft(DraftTestCase):
 
     def test_the_intake_is_being_read_while_its_draft_is_made(self):
         doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"))))
-        make_draft = intake.make_draft
+        make_draft = intake_draft.make_draft
         refused = []
 
         def try_then_make(each, **kwargs):
@@ -2737,7 +2753,7 @@ class TestDraft(DraftTestCase):
             self.assertIn("being read", self.next_step(each))
             make_draft(each, **kwargs)
 
-        with patch.object(intake, "make_draft", try_then_make), patch("frappe.enqueue"):
+        with patch.object(intake_job, "make_draft", try_then_make), patch("frappe.enqueue"):
             doc = self.read(doc)
         self.assertEqual(refused, ["close", "read_again", "create_draft"])
         self.assertEqual(doc.status, DRAFT_MADE)
@@ -2958,7 +2974,7 @@ class TestDraft(DraftTestCase):
         """The intake, and the draft the operator makes, of an e-invoice whose model has
         `changes`, as Haflinger reads them from a CII: 3 at 100.00, without VAT, as the test
         site links no purchase taxes template to its category."""
-        with patch.object(intake, "_draft_at_once"):
+        with patch.object(intake_job, "_draft_at_once"):
             doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"), period=True)))
             doc = self.read(doc)
         model = purchase_invoice.invoice_of_read(json.loads(doc.read_values))
@@ -3246,11 +3262,11 @@ class TestDraft(DraftTestCase):
 
     def test_a_long_list_of_lines_left_out_is_named_in_part(self):
         names = tuple(f"Lieferschein {number}" for number in range(1, 8))
-        (note,) = intake.left_out_notes(names)
+        (note,) = intake_draft.left_out_notes(names)
         self.assertIn("Lieferschein 5", note)
         self.assertNotIn("Lieferschein 6", note)
         self.assertIn("2 further", note)
-        self.assertEqual(intake.left_out_notes(()), [])
+        self.assertEqual(intake_draft.left_out_notes(()), [])
 
     def test_a_unit_the_item_has_no_conversion_for_is_noted(self):
         code = item(self.unique("Example Beratung"), "Nos")
@@ -3434,7 +3450,7 @@ class TestDraft(DraftTestCase):
 
     def test_a_failed_intake_read_again_with_its_cause_gone_makes_the_draft(self):
         doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"))))
-        with patch.object(intake, "JOB_TIME_LIMIT", 0):
+        with patch.object(intake_job, "JOB_TIME_LIMIT", 0):
             doc = self.read(doc)
         self.assertEqual(doc.status, "Failed")
         with patch("frappe.enqueue"):
@@ -3553,7 +3569,7 @@ class TestERPNextRefuses(DraftTestCase):
         ).insert(ignore_permissions=True)
         self.addCleanup(frappe.set_user, "Administrator")
         frappe.set_user(user)
-        intake.make_draft(doc, by_operator=True)
+        intake_draft.make_draft(doc, by_operator=True)
         self.assertEqual(doc.status, "Waiting")
         self.assertFalse(doc.purchase_invoice)
         self.assertNotIn("PermissionError", doc.draft_reason)
@@ -4434,7 +4450,9 @@ class TestWarnings(DraftTestCase):
     def test_one_failure_leaves_the_other_note(self):
         doc = self.intake_of(number=self.unique("R"), dropped=True)
         draft = self.draft(doc)
-        with patch.object(intake, "payment_notes", side_effect=RuntimeError("Example")):
+        with patch.object(
+            intake_invoice_hooks, "payment_notes", side_effect=RuntimeError("Example")
+        ):
             shown = self.notes(draft)
             self.assertIn(self.counted(doc), shown)
             self.assertIn("couldn't be worked out", shown)
@@ -4497,7 +4515,7 @@ class TestSkonto(DraftTestCase):
     def setUp(self):
         super().setUp()
         # The invoices' date, so that their Skonto isn't past.
-        today = patch.object(intake, "_today", return_value=date(2026, 11, 2))
+        today = patch.object(intake_invoice_hooks, "_today", return_value=date(2026, 11, 2))
         today.start()
         self.addCleanup(today.stop)
 
@@ -4631,9 +4649,9 @@ class TestSkonto(DraftTestCase):
     def test_a_past_skonto_shows_without_a_warning(self):
         terms = "#SKONTO#TAGE=8#PROZENT=3.00#\n#SKONTO#TAGE=14#PROZENT=2.00#"
         draft = self.draft(self.intake_of(number=self.unique("R"), terms=terms))
-        with patch.object(intake, "_today", return_value=date(2026, 11, 11)):
+        with patch.object(intake_invoice_hooks, "_today", return_value=date(2026, 11, 11)):
             self.warns(draft, "2.00", "2026-11-16")
-        with patch.object(intake, "_today", return_value=date(2026, 11, 17)):
+        with patch.object(intake_invoice_hooks, "_today", return_value=date(2026, 11, 17)):
             self.shows(draft, "3.00", 8, "2026-11-10")
             self.assertEqual(self.warning(draft), "")
 
@@ -4679,7 +4697,7 @@ class TestSkonto(DraftTestCase):
         self.assertIn(f"{self.written(long)} EUR", shown)
         self.assertIn(IBAN, self.notes(doc))
         whole = NumberFormat.from_string("#.###")
-        with patch.object(intake, "get_number_format", return_value=whole):
+        with patch.object(intake_invoice_hooks, "get_number_format", return_value=whole):
             self.assertIn("2.50 %", self.skonto(doc))
 
     def test_a_skonto_that_cant_be_worked_out_leaves_the_payment_warnings(self):
@@ -5007,8 +5025,8 @@ class TestSubmit(DraftTestCase):
     def test_each_file_kept_is_known_at_once(self):
         doc = self.intake_of(number=self.unique("R"), period=True)
         invoice = self.draft(doc)
-        (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
-        doc.append("files", {"file": row.file, "result": intake.E_INVOICE})
+        (row,) = [row for row in doc.files if row.result == intake_reasons.E_INVOICE]
+        doc.append("files", {"file": row.file, "result": intake_reasons.E_INVOICE})
         kept_files = []
         real = kept.keep
         calls = iter((real, None))
@@ -5019,7 +5037,7 @@ class TestSubmit(DraftTestCase):
             return real(*args, **kwargs)
 
         with patch.object(kept, "keep", side_effect=keep_once), self.assertRaises(RuntimeError):
-            intake._keep_e_invoices(doc, invoice, kept_files)
+            intake_files._keep_e_invoices(doc, invoice, kept_files)
         self.assertEqual(len(kept_files), 1)
 
     def test_a_part_number_another_item_has_stays_with_it(self):
@@ -5058,7 +5076,7 @@ class TestSubmit(DraftTestCase):
         doc = self.intake_of(number=self.unique("R"), period=True)
         draft = self.draft(doc)
         draft.submit()
-        (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
+        (row,) = [row for row in doc.files if row.result == intake_reasons.E_INVOICE]
         frappe.db.delete("File", row.file)
         amended = self.amend(draft)
         self.assertEqual(amended.get(kept.TABLE), [])
@@ -5067,7 +5085,7 @@ class TestSubmit(DraftTestCase):
         doc = self.intake_of(number=self.unique("R"), period=True)
         draft = self.draft(doc)
         draft.submit()
-        (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
+        (row,) = [row for row in doc.files if row.result == intake_reasons.E_INVOICE]
         os.remove(frappe.get_doc("File", row.file).get_full_path())
         amended = self.amend(draft)
         self.assertEqual(amended.get(kept.TABLE), [])
@@ -5076,7 +5094,7 @@ class TestSubmit(DraftTestCase):
         doc = self.intake_of(number=self.unique("R"), period=True)
         draft = self.draft(doc)
         draft.submit()
-        (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
+        (row,) = [row for row in doc.files if row.result == intake_reasons.E_INVOICE]
         frappe.db.set_value("File", row.file, "is_private", 0)
         amended = self.amend(draft)
         self.assertEqual(amended.get(kept.TABLE), [])
@@ -5139,7 +5157,7 @@ class TestWhatWasReceived(DraftTestCase):
     def test_files_are_deleted_only_with_their_record(self):
         frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
         doc = self.intake_of(number=self.unique("R"), buyer_vat=OTHER_VAT)
-        (row,) = [row for row in doc.files if row.result == intake.E_INVOICE]
+        (row,) = [row for row in doc.files if row.result == intake_reasons.E_INVOICE]
         with self.assertRaisesRegex(frappe.ValidationError, "intake"):
             frappe.delete_doc("File", row.file)
         # Attached to another record, it is still the intake's, and so are its bytes.
@@ -5328,12 +5346,12 @@ class TestGerman(DraftTestCase):
 
     def test_the_e_invoice_is_kept_whatever_its_result_says(self):
         # As where the German of "E-invoice" changed since the intake was read.
-        with patch.object(intake, "_draft_at_once"):
+        with patch.object(intake_job, "_draft_at_once"):
             doc = self.intake_of(number=self.unique("R"))
         doc.files[0].db_set("result", "E-Rechnungsdatei")
         self.assertEqual(len(self.draft(self.create_draft(doc)).get(kept.TABLE)), 1)
         # A file read before files were marked, its result in English.
-        with patch.object(intake, "_draft_at_once"):
+        with patch.object(intake_job, "_draft_at_once"):
             earlier = self.intake_of(number=self.unique("R"))
         earlier.files[0].db_set("e_invoice", 0)
         earlier.files[0].db_set("result", "E-invoice")
@@ -5341,16 +5359,16 @@ class TestGerman(DraftTestCase):
 
     def test_a_reason_is_recognized_as_stored_escaped_or_not(self):
         for stored in (
-            intake.TIME_UP,
-            intake._text(intake.TIME_UP),
+            intake_reasons.TIME_UP,
+            intake_common._text(intake_reasons.TIME_UP),
             "die Zeit zum Lesen war abgelaufen, bevor der Entwurf erstellt war",
         ):
             with self.subTest(stored):
-                self.assertTrue(intake._written(stored, intake.TIME_UP))
-        self.assertFalse(intake._written(None, intake.TIME_UP))
+                self.assertTrue(intake_reasons._written(stored, intake_reasons.TIME_UP))
+        self.assertFalse(intake_reasons._written(None, intake_reasons.TIME_UP))
 
     def test_an_intake_read_in_german_waits_in_german(self):
-        with patch.object(intake, "_draft_at_once"):
+        with patch.object(intake_job, "_draft_at_once"):
             doc = self.intake_of(number=self.unique("R"))
         self.assertEqual((doc.status, doc.reason), ("Waiting", "noch kein Entwurf erstellt"))
         intake.create_draft(doc.name)
@@ -5435,4 +5453,4 @@ class TestGerman(DraftTestCase):
             ("the time limit ended it", "vom Zeitlimit beendet"),
         ):
             found = {"list": "Official rules", "flag": "no verdict", "text": text}
-            self.assertTrue(intake._finding(found)["text"].endswith(f": {said}"))
+            self.assertTrue(intake_job._finding(found)["text"].endswith(f": {said}"))
