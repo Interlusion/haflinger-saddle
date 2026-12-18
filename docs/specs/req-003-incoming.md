@@ -491,7 +491,7 @@ The personas are REQ-001's.
 **Description**:
 
 - **Draft**: Where an intake is read, its company and supplier are recognized and nothing else makes it wait, the app SHALL make the purchase invoice draft at once, and otherwise once the operator has resolved the reason and clicked "Create draft".
-- **Values**: The draft SHALL hold the e-invoice files read, kept as REQ-001-PRS-F005 says, and these values, as REQ-001-PRS-F001 and REQ-001-PRS-NF001 say:
+- **Values**: The draft SHALL hold the e-invoice files read, kept as REQ-001-PRS-F005 says, and these values, as REQ-001-PRS-F001 and REQ-001-PRS-NF001 say; for an e-invoice without lines, its lines, charges and additional discount are as REQ-003-PRS-F029 says:
 
 | Purchase invoice | From | Where the term is absent |
 | :- | :- | :- |
@@ -499,7 +499,7 @@ The personas are REQ-001's.
 | Supplier invoice number, supplier invoice date | BT-1, BT-2 | Empty |
 | Due date | BT-9, where ERPNext keeps it; where the supplier's payment terms give another date or ERPNext refuses it, ERPNext's date, with a warning on the intake and the draft naming BT-9; with a payment schedule of several rows, the latest row's, as ERPNext sets it | Not set by the app; ERPNext sets it as for a purchase invoice entered by hand |
 | Currency | BT-5 | The intake waits |
-| Return | The type code (BT-3) and the sign of the net total (BT-109), as below | Not a return |
+| Return | The type code (BT-3) and the sign of the net total (BT-109), as REQ-003-PRS-F028 says | Not a return |
 | Payment schedule | Where the e-invoice states several payment terms, or one with a partial amount (BT-X-275): a row per term, with its due date (BT-9), its partial amount as the row's payment amount, and its terms (BT-20) as the row's description, where each term has a due date and a partial amount, the due dates differ, and the amounts add up to the grand total (BT-112), which the amount due (BT-115) equals; otherwise, or where ERPNext refuses the rows, or their sum isn't exactly the draft's grand total, or rounded total, as ERPNext computes it, ERPNext's own schedule, with a warning on the draft naming the terms. A single term without a partial amount gives no rows and no warning: BT-9 and BT-20 say it. Never on a return, and never with a discount (REQ-003-PRS-F025) | ERPNext's own schedule |
 | Remarks | Where any of these is stated, ERPNext's own "Against Supplier Invoice" with BT-1 and BT-2 first, which ERPNext writes only into empty remarks and its ledger entries take, then: the numbers of the invoices it names (BT-25), as those it corrects for a return and a corrected invoice (`384`), as those it refers to for any other, such as a debit note sent as an invoice; for any, the purchase order (BT-13) and the supplier's sales order (BT-14), each as stated, with its date (BT-X-147, BT-X-146) | Empty, for ERPNext to fill |
 | Line: item | REQ-003-PRS-F017 | No item |
@@ -507,8 +507,8 @@ The personas are REQ-001's.
 | Line: supplier's part number, a field the app adds to the line | BT-155 | Empty |
 | Line: the supplier's delivery note and its date, fields the app adds to the line | The line's delivery note (BG-X-83): its reference and date | Empty |
 | Line: quantity | BT-129; a line of quantity 0 whose net amount (BT-131) is 0 or absent, a line of text, is left out, with a note on the draft naming the first 5 such lines by their item names and the number of further ones; an e-invoice of such lines alone makes the intake wait, naming that, as no line is left for the draft | The intake waits |
-| Line: unit of measure | BT-130 (REQ-001-PRS-F002), as below | The intake waits |
-| Line: rate | As below | — |
+| Line: unit of measure | BT-130 (REQ-001-PRS-F002), as REQ-003-PRS-F027 says | The intake waits |
+| Line: rate | As REQ-003-PRS-F027 says | — |
 | Line: expense account of a line without an item | The company's "Default Cost of Goods Sold Account", with a note on the draft naming its row and the account, for the reviewer to set an item or another account | Empty |
 | Line: item tax template | REQ-003-PRS-F020 | Empty |
 | Charge, per document charge (BG-21) | A line without an item: item name from its reason (BT-104), else its reason code (BT-105); quantity 1; the "Default Stock UOM" of ERPNext's stock settings; rate its amount (BT-99) | — |
@@ -516,26 +516,53 @@ The personas are REQ-001's.
 | Additional discount | The sum of the document allowances (BT-107), on the net total | None |
 | Taxes | REQ-003-PRS-F020 | — |
 
+- **Other codes**: Any other code that REQ-001-PRS-F002 reports, other than a unit code, SHALL make the intake wait, naming the code, and the line where the code is a line's.
+- **Notes**: The draft's notes and warnings, and the intake's warnings, SHALL be shown at the top of the draft until it is submitted, as of when it was made, and kept in its timeline; not on an amendment, which the reviewer made after them.
+- **Submit**: The app SHALL NOT submit the draft.
+
+**Related URS**: REQ-003-URS-F004 | **Rationale**: The company's "Default Cost of Goods Sold Account" gives a line without an item the account ERPNext requires; the reviewer corrects it.
+
+**Definition of Done**:
+
+- Values: for each row, a test reads an e-invoice that states the term and finds it on the draft, and with the term absent finds what the third column says.
+- Values: a line of quantity 0 and net amount 0 beside a priced one is left out, with the note naming it
+- Values: an e-invoice of lines of quantity 0 and net amount 0 alone waits
+- Values: seven lines of quantity 0 and net amount 0 are named as five and 2 further
+- `test_a_line_of_text_is_left_out`, `test_a_line_of_text_is_left_out_with_a_note`, `test_a_long_list_of_lines_left_out_is_named_in_part`, in a bench
+- Values: a line without an item gives a note naming its row and the cost of goods sold account
+- `test_a_line_without_an_item_is_noted`, in a bench
+- Other codes: an e-invoice in a currency that isn't enabled waits, naming it, and no draft is made (`test_a_disabled_currency_waits`, in a bench)
+- Values: two payment terms, each with its due date and a partial amount, adding up to the grand total, give two schedule rows with their due dates, amounts and terms, and no discount
+- Values: terms whose amounts don't add up give ERPNext's schedule and a warning naming them, and so do rows ERPNext refuses and rows a cent off the draft's grand total
+- Values: a single term with a Skonto and no partial amount gives no rows and no warning
+- `test_payment_terms_give_the_payment_schedule`, `test_payment_terms_that_dont_add_up_leave_erpnexts_schedule`, `test_a_schedule_erpnext_refuses_leaves_erpnexts_own`, `test_a_schedule_a_cent_off_leaves_erpnexts_own`, in a bench
+- Values: an e-invoice naming its purchase order and the supplier's sales order, with their dates, gives remarks starting with ERPNext's "Against Supplier Invoice" and naming both
+- Values: a line's delivery note gives its reference and date on the line
+- Values: an EXTENDED invoice's freight charge gives a line with the freight's amount and the item tax template of its VAT category, and the draft's totals match the e-invoice's
+- `test_orders_delivery_notes_and_logistics_charges_reach_the_draft`, in a bench
+- Values: a due date later than the supplier's payment terms allow gives ERPNext's due date and the warning naming BT-9
+- Values: a freight charge gives a line named after its reason, in the Default Stock UOM, with the company's Default Cost of Goods Sold Account
+- Notes: the draft's notes, as a line without an item, and the intake's warnings show at the top of the draft until it is submitted, as stated, and not on its amendment (`test_the_drafts_notes_show_at_its_top`, in a bench)
+- Draft: an e-invoice whose company and supplier are recognized is Draft made once read, without "Create draft"
+- Values: the draft has the e-invoice attached
+- Submit: no draft is ever submitted by the app
+- `test_draft`, in a bench
+
+#### REQ-003-PRS-F027: Units and rates of the lines
+
+**Description**:
+
 - **Unit**: The unit of measure SHALL be the one that carries the unit code in the code list; where several do, the one among them that is the recognized item's stock unit or one of its conversion units. Where none is left, or several still are, the intake SHALL wait, and the operator SHALL be able to pick the unit for that code on the intake, which names the code by its name in the list of units.
 - **Stock unit**: A line without an item, and a charge, SHALL have its unit of measure as its stock unit, at a conversion factor of 1, so that ERPNext takes a quantity the unit allows, such as 1.5 hours.
 - **No conversion**: Where a recognized item has neither the line's unit as its stock unit nor a conversion for it, and ERPNext counts one of the unit as one of the stock unit, the draft SHALL say so, naming its row, the unit and the stock unit.
 - **Rate**: The rate SHALL be the net price (BT-146) divided by its base quantity (BT-149, else 1), where that rate times the quantity, with the sign ERPNext stores it with, rounded to the precision of ERPNext's line amounts by the site's rounding method, as ERPNext then computes the line's amount, gives the line's net amount (BT-131). Otherwise, the rate SHALL be the net amount divided by the quantity, at the rate field's precision, and reported as REQ-001-PRS-NF001 says where it had to be rounded.
 - **ERPNext's amount**: Where ERPNext's amount of a line whose rate isn't reported, as ERPNext computed it on the draft, differs from the line's net amount all the same, the draft SHALL say so, naming its row and both amounts.
 - **Rows**: While the intake waits, it SHALL name a line by its place among the e-invoice's lines, lines of text included, as the intake shows them. On the draft, its notes SHALL name a line by its row there, which leaves out the lines of text, so that the same line can have two numbers.
-- **Other codes**: Any other code that REQ-001-PRS-F002 reports, other than a unit code, SHALL make the intake wait, naming the code, and the line where the code is a line's.
-- **Invoice**: An e-invoice with the type code (BT-3) `380` SHALL give an invoice.
-- **Return**: A credit note, that is an e-invoice whose type code Haflinger reports as a credit note (HAFL-REQ-001-PRS-F007), SHALL give a return against no purchase invoice, with its quantities and its additional discount negative, as ERPNext stores them. An e-invoice of type `380` or `384` whose net total (BT-109) is negative SHALL also give such a return, with its quantities as stated.
-- **Negative credit note**: A credit note whose net total is negative already SHALL make the intake wait, naming its type code and net total, as the app can't tell which sign the supplier meant.
-- **Other type code**: Any other type code SHALL make the intake wait, naming the code and that "Create draft" makes an invoice of it; the operator MAY make the draft all the same, as an invoice, with "Create draft" while the intake's reason names the code. Where the intake waited for something else first, or its draft was deleted, the operator's first "Create draft" SHALL make it wait naming the code, as above, and the intake SHALL say to check the type code; the next "Create draft" makes the invoice. A corrected invoice (`384`) with a positive net total SHALL wait in the same way, also naming the invoices it corrects (BT-25), to be checked for being booked already.
-- **Without lines**: An e-invoice without lines, as Factur-X MINIMUM and BASIC WL allow, SHALL give a draft of one line per group of its VAT breakdown (BG-23), in the e-invoice's order, at the group's taxable amount (BT-116), with the group's VAT category and rate (BT-118, BT-119) for its item tax template (REQ-003-PRS-F020); and, without a breakdown, of one line at its total without VAT (BT-109). Such a line SHALL have no item, quantity 1 (−1 on a return), ERPNext's "Default Stock UOM", and an item name naming the invoice number (BT-1) and, from a group, its VAT category and rate. The document allowances and charges (BG-20, BG-21) SHALL then give neither an additional discount nor lines, as the groups' taxable amounts hold them. The draft SHALL say that the e-invoice states no lines, so that the reviewer checks it against the e-invoice's readable copy, such as the PDF. An e-invoice with neither lines nor a total without VAT SHALL make the intake wait, naming both, and so SHALL an e-invoice without lines whose VAT breakdown has a group without its taxable amount, naming the group, as the draft can't tell that group's share of the net total. A finding on a group's taxable amount SHALL name the lines' rate as its field (REQ-003-PRS-F006).
-- **Notes**: The draft's notes and warnings, and the intake's warnings, SHALL be shown at the top of the draft until it is submitted, as of when it was made, and kept in its timeline; not on an amendment, which the reviewer made after them.
-- **Submit**: The app SHALL NOT submit the draft.
 
-**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext refuses a return against an invoice whose items, quantities or exchange rate differ, as they do for a credit note for a price reduction; the corrected invoice's number in the remarks lets the reviewer find that invoice. German suppliers often correct an invoice with a negative one rather than a credit note. The operator's word on the type code is the reason that names it: where a later wait, as a unit to pick, replaces that reason, the next "Create draft" names the type code again, one click more for a rare invoice. The company's "Default Cost of Goods Sold Account" gives a line without an item the account ERPNext requires; the reviewer corrects it. Which codes mean a credit note is format knowledge, which belongs in Haflinger, and so is which profile allows an e-invoice without lines: the app goes by the lines it reads. Factur-X MINIMUM and BASIC WL state an invoice's totals without its lines; in Germany, a supplier may send such an invoice, as an invoice other than an e-invoice, during the transition to e-invoices, and Haflinger's German VAT check reports it so (`HAFL-DE-PROFILE`), a blocking finding the reviewer confirms (REQ-003-PRS-F022). A supplier rounds each line's net amount, so that a price times a quantity of a fraction, as 0.25 hours, is rarely the net amount exactly. ERPNext rounds a line's amount by the site's rounding method: its default rounds a half cent up, and a negative one toward 0, where the supplier rounds away from it; Banker's Rounding, which Frappe's setup wizard sets, rounds a half cent to the even cent. ERPNext multiplies the rate by the quantity in floating point, so that with Commercial Rounding or Banker's Rounding a half cent can come out a cent off the exact result, as 0.7 at 10.45 gives 7.31 with Commercial Rounding; the amount ERPNext computed on the draft shows it. ERPNext counts a unit its item has no conversion for as one of its stock unit, refusing it only for a stock item, so that a service item's quantity can be off by the factor the conversion would have.
+**Related URS**: REQ-003-URS-F004 | **Rationale**: A supplier rounds each line's net amount, so that a price times a quantity of a fraction, as 0.25 hours, is rarely the net amount exactly. ERPNext rounds a line's amount by the site's rounding method: its default rounds a half cent up, and a negative one toward 0, where the supplier rounds away from it; Banker's Rounding, which Frappe's setup wizard sets, rounds a half cent to the even cent. ERPNext multiplies the rate by the quantity in floating point, so that with Commercial Rounding or Banker's Rounding a half cent can come out a cent off the exact result, as 0.7 at 10.45 gives 7.31 with Commercial Rounding; the amount ERPNext computed on the draft shows it. ERPNext counts a unit its item has no conversion for as one of its stock unit, refusing it only for a stock item, so that a service item's quantity can be off by the factor the conversion would have.
 
 **Definition of Done**:
 
-- Values: for each row, a test reads an e-invoice that states the term and finds it on the draft, and with the term absent finds what the third column says.
 - Rate: a line of 3 at a net price of 250.00 per 100, net amount 7.50, gives the rate 2.50
 - Rate: a line of 3 at 3.33, net amount 10.00, gives the rate 3.33 and the report naming BT-131 and the field
 - Rate: a line of 0.25 at 85.50, net amount 21.38, gives the rate 85.50 and no report
@@ -549,48 +576,51 @@ The personas are REQ-001's.
 - Rate: with Banker's Rounding set on the site, a line of 0.5 at 85.25, net amount 42.63, gives the draft the rate 85.26
 - Rate, ERPNext's amount: with Commercial Rounding, a line of 0.7 at 10.45, net amount 7.32, keeps the rate 10.45, and ERPNext's amount of 7.31 gives the note naming the line and both amounts
 - `test_the_sites_rounding_decides_the_draft_rate`, `test_a_line_erpnext_computes_otherwise_is_noted`, in a bench
-- Values: a line of quantity 0 and net amount 0 beside a priced one is left out, with the note naming it
-- Values: an e-invoice of lines of quantity 0 and net amount 0 alone waits
-- Values, Rows: an e-invoice whose second line, after a line of quantity 0 and net amount 0, has no unit code waits naming row 2
-- Values: seven lines of quantity 0 and net amount 0 are named as five and 2 further
-- `test_a_line_of_text_is_left_out`, `test_a_line_of_text_is_left_out_with_a_note`, `test_a_long_list_of_lines_left_out_is_named_in_part`, in a bench
-- Negative credit note: a credit note with a negative net total waits, naming its type code and net total (`test_a_credit_note_with_a_negative_net_total_waits`)
-- Other type code: a corrected invoice (`384`) correcting R-1 waits, naming R-1 and "Create draft", whose draft's remarks name R-1
-- Values: a line without an item gives a note naming its row and the cost of goods sold account
-- `test_a_corrected_invoice_names_what_it_corrects`, `test_a_line_without_an_item_is_noted`, in a bench
-- Other type code: a corrected invoice (`384`) correcting R-1 from a supplier not recognized, with the supplier then chosen, waits at the operator's first "Create draft", naming `384` and R-1, and saying to check the type code, and the next makes an invoice of it; once that draft is deleted, the next "Create draft" names them again, and the one after makes the invoice anew (`test_create_draft_names_the_type_code_first`, in a bench)
-- Other type code: an e-invoice of type `389` waits naming `389`, and "Create draft" makes an invoice of it (`test_another_type_code_waits_and_the_operator_makes_the_draft`, in a bench)
-- Other codes: an e-invoice in a currency that isn't enabled waits, naming it, and no draft is made (`test_a_disabled_currency_waits`, in a bench)
-- Values: two payment terms, each with its due date and a partial amount, adding up to the grand total, give two schedule rows with their due dates, amounts and terms, and no discount
-- Values: terms whose amounts don't add up give ERPNext's schedule and a warning naming them, and so do rows ERPNext refuses and rows a cent off the draft's grand total
-- Values: a single term with a Skonto and no partial amount gives no rows and no warning
-- `test_payment_terms_give_the_payment_schedule`, `test_payment_terms_that_dont_add_up_leave_erpnexts_schedule`, `test_a_schedule_erpnext_refuses_leaves_erpnexts_own`, `test_a_schedule_a_cent_off_leaves_erpnexts_own`, in a bench
-- Values: an e-invoice naming its purchase order and the supplier's sales order, with their dates, gives remarks starting with ERPNext's "Against Supplier Invoice" and naming both
-- Values: a line's delivery note gives its reference and date on the line
-- Values: an EXTENDED invoice's freight charge gives a line with the freight's amount and the item tax template of its VAT category, and the draft's totals match the e-invoice's
-- `test_orders_delivery_notes_and_logistics_charges_reach_the_draft`, in a bench
+- Rows: an e-invoice whose second line, after a line of quantity 0 and net amount 0, has no unit code waits naming row 2
+- `test_a_line_of_text_is_left_out`
 - Unit: with "Nos" and "Stk" both carrying `H87`, a line of an item whose stock unit is "Stk" gets "Stk", and a line without an item gives Waiting, naming `H87` by its name in the reason and the row to pick in; the operator's pick of "Nos" then makes the draft (`test_the_unit_to_pick_is_named`, in a bench)
 - Unit: a line whose code no unit carries waits, and the operator's pick of a unit makes the draft (`test_a_unit_code_from_the_file_is_escaped_and_cut`, in a bench)
+- Stock unit: a line of 1.5 `HUR` without an item gives a line of 1.5 hours whose stock unit is the hour, at a conversion factor of 1
+- No conversion: a line of hours of a recognized service item whose stock unit is "Nos" and that has no conversion for the hour gives the note naming the line, the hour and "Nos" (`test_a_unit_the_item_has_no_conversion_for_is_noted`, in a bench)
+
+#### REQ-003-PRS-F028: Type of document
+
+**Description**:
+
+- **Invoice**: An e-invoice with the type code (BT-3) `380` SHALL give an invoice.
+- **Return**: A credit note, that is an e-invoice whose type code Haflinger reports as a credit note (HAFL-REQ-001-PRS-F007), SHALL give a return against no purchase invoice, with its quantities and its additional discount negative, as ERPNext stores them. An e-invoice of type `380` or `384` whose net total (BT-109) is negative SHALL also give such a return, with its quantities as stated.
+- **Negative credit note**: A credit note whose net total is negative already SHALL make the intake wait, naming its type code and net total, as the app can't tell which sign the supplier meant.
+- **Other type code**: Any other type code SHALL make the intake wait, naming the code and that "Create draft" makes an invoice of it; the operator MAY make the draft all the same, as an invoice, with "Create draft" while the intake's reason names the code. Where the intake waited for something else first, or its draft was deleted, the operator's first "Create draft" SHALL make it wait naming the code, as above, and the intake SHALL say to check the type code; the next "Create draft" makes the invoice. A corrected invoice (`384`) with a positive net total SHALL wait in the same way, also naming the invoices it corrects (BT-25), to be checked for being booked already.
+
+**Related URS**: REQ-003-URS-F004 | **Rationale**: ERPNext refuses a return against an invoice whose items, quantities or exchange rate differ, as they do for a credit note for a price reduction; the corrected invoice's number in the remarks lets the reviewer find that invoice. German suppliers often correct an invoice with a negative one rather than a credit note. The operator's word on the type code is the reason that names it: where a later wait, as a unit to pick, replaces that reason, the next "Create draft" names the type code again, one click more for a rare invoice.
+
+**Definition of Done**:
+
+- Negative credit note: a credit note with a negative net total waits, naming its type code and net total (`test_a_credit_note_with_a_negative_net_total_waits`)
+- Other type code: a corrected invoice (`384`) correcting R-1 waits, naming R-1 and "Create draft", whose draft's remarks name R-1
+- `test_a_corrected_invoice_names_what_it_corrects`, in a bench
+- Other type code: a corrected invoice (`384`) correcting R-1 from a supplier not recognized, with the supplier then chosen, waits at the operator's first "Create draft", naming `384` and R-1, and saying to check the type code, and the next makes an invoice of it; once that draft is deleted, the next "Create draft" names them again, and the one after makes the invoice anew (`test_create_draft_names_the_type_code_first`, in a bench)
+- Other type code: an e-invoice of type `389` waits naming `389`, and "Create draft" makes an invoice of it (`test_another_type_code_waits_and_the_operator_makes_the_draft`, in a bench)
 - Return: a credit note `381` naming invoice `RE-1001` gives a return against no purchase invoice, with negative quantities, an allowance of 20.00 as an additional discount of −20.00, and `RE-1001` in its remarks (the mapping's `test_a_credit_note_gives_a_return_with_negative_quantities_naming_what_it_corrects`)
 - Invoice: an invoice `380` naming `RE-1001` gives an invoice that refers to `RE-1001` in its remarks
 - Return: an invoice `384` with a negative net total gives a return
 - Other type code: an invoice `384` with a positive net total gives Waiting naming the code
-- Values: a due date later than the supplier's payment terms allow gives ERPNext's due date and the warning naming BT-9
-- Values: a freight charge gives a line named after its reason, in the Default Stock UOM, with the company's Default Cost of Goods Sold Account
-- Stock unit: a line of 1.5 `HUR` without an item gives a line of 1.5 hours whose stock unit is the hour, at a conversion factor of 1
-- No conversion: a line of hours of a recognized service item whose stock unit is "Nos" and that has no conversion for the hour gives the note naming the line, the hour and "Nos" (`test_a_unit_the_item_has_no_conversion_for_is_noted`, in a bench)
-- Notes: the draft's notes, as a line without an item, and the intake's warnings show at the top of the draft until it is submitted, as stated, and not on its amendment (`test_the_drafts_notes_show_at_its_top`, in a bench)
-- Without lines: an e-invoice without lines whose VAT breakdown holds `S` at 19 % on 200.00 and `S` at 7 % on 100.00, with a document allowance, gives two lines of 200.00 and 100.00 named after the invoice number, the category and the rate, with the item tax template of their rate, no additional discount, the note that the e-invoice states no lines, and the draft's totals matching the e-invoice's
-- Without lines: an e-invoice without lines and without a breakdown gives one line at its total without VAT
-- Without lines: a credit note without lines gives a return of −1
-- Without lines: an e-invoice with neither lines nor a total without VAT waits, naming both, and one with a group without its taxable amount waits, naming the group and no row
-- Without lines: an invoice number holding `<` is written into the line's name and description as their fields keep text, once
-- Without lines: a finding naming BT-116 names the Rate of the draft's lines where the e-invoice states no lines, and no field where it does (the mapping's `test_a_finding_on_a_groups_taxable_amount_names_the_rate_without_lines`)
+
+#### REQ-003-PRS-F029: E-invoice without lines
+
+**Description**: An e-invoice without lines, as Factur-X MINIMUM and BASIC WL allow, SHALL give a draft of one line per group of its VAT breakdown (BG-23), in the e-invoice's order, at the group's taxable amount (BT-116), with the group's VAT category and rate (BT-118, BT-119) for its item tax template (REQ-003-PRS-F020); and, without a breakdown, of one line at its total without VAT (BT-109). Such a line SHALL have no item, quantity 1 (−1 on a return), ERPNext's "Default Stock UOM", and an item name naming the invoice number (BT-1) and, from a group, its VAT category and rate. The document allowances and charges (BG-20, BG-21) SHALL then give neither an additional discount nor lines, as the groups' taxable amounts hold them. The draft SHALL say that the e-invoice states no lines, so that the reviewer checks it against the e-invoice's readable copy, such as the PDF. An e-invoice with neither lines nor a total without VAT SHALL make the intake wait, naming both, and so SHALL an e-invoice without lines whose VAT breakdown has a group without its taxable amount, naming the group, as the draft can't tell that group's share of the net total. A finding on a group's taxable amount SHALL name the lines' rate as its field (REQ-003-PRS-F006).
+
+**Related URS**: REQ-003-URS-F004 | **Rationale**: Which codes mean a credit note is format knowledge, which belongs in Haflinger, and so is which profile allows an e-invoice without lines: the app goes by the lines it reads. Factur-X MINIMUM and BASIC WL state an invoice's totals without its lines; in Germany, a supplier may send such an invoice, as an invoice other than an e-invoice, during the transition to e-invoices, and Haflinger's German VAT check reports it so (`HAFL-DE-PROFILE`), a blocking finding the reviewer confirms (REQ-003-PRS-F022).
+
+**Definition of Done**:
+
+- an e-invoice without lines whose VAT breakdown holds `S` at 19 % on 200.00 and `S` at 7 % on 100.00, with a document allowance, gives two lines of 200.00 and 100.00 named after the invoice number, the category and the rate, with the item tax template of their rate, no additional discount, the note that the e-invoice states no lines, and the draft's totals matching the e-invoice's
+- an e-invoice without lines and without a breakdown gives one line at its total without VAT
+- a credit note without lines gives a return of −1
+- an e-invoice with neither lines nor a total without VAT waits, naming both, and one with a group without its taxable amount waits, naming the group and no row
+- an invoice number holding `<` is written into the line's name and description as their fields keep text, once
+- a finding naming BT-116 names the Rate of the draft's lines where the e-invoice states no lines, and no field where it does (the mapping's `test_a_finding_on_a_groups_taxable_amount_names_the_rate_without_lines`)
 - `test_an_e_invoice_without_lines_gives_a_draft_of_its_totals`, in a bench; the mapping's, `tests/test_purchase_invoice.py`
-- Draft: an e-invoice whose company and supplier are recognized is Draft made once read, without "Create draft"
-- Values: the draft has the e-invoice attached
-- Submit: no draft is ever submitted by the app
-- `test_draft`, in a bench
 
 #### REQ-003-PRS-F016: What ERPNext refuses
 
