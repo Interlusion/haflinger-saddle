@@ -3,15 +3,17 @@
 | Meta | Value |
 | :- | :- |
 | **Date** | 2026-12-18 |
-| **Status** | Draft |
+| **Status** | Archived |
 | **Audience** | Maintainer, for the next amendment of REQ-001 |
 | **Purpose** | What the restructure of five of REQ-001's requirements changed, how it was checked, and the defects of the spec it found |
+
+Archived on 2026-12-18: every finding was carried into REQ-001. The SHALLs without a case got their Definition of Done cases, citing the tests that already proved them, and three new tests where none did; the readings the code decides are worded as it decides them, and the two places of mechanism by what a caller sees. The maintainer decided the rest: REQ-001-PRS-F004's exceptions stay limits that point to the requirements of REQ-002 and REQ-003 that state them; its case for two rules is two cases; REQ-001-PRS-F003 says that an outgoing invoice states no charge (BT-102). REQ-001-PRS-F006 was laid out in labelled bullets with these changes.
 
 ______________________________________________________________________
 
 ## 1. Executive Summary
 
-Four requirements of [REQ-001](../specs/req-001-core.md), REQ-001-PRS-F002, F003, F004 and F008, were restructured for readability: labelled bullets in the Description, one Definition of Done case per bullet, tests where the original tied them. Their meaning is unchanged: an independent ledger listed everything the original says, and three refuters (completeness, validity, reliability) found no HIGH or MED problem caused by the restructure in them in the final round. REQ-001-PRS-F006, restructured in the same batch, stays as it was, as a MED remained there after the two fix rounds the restructure allows. The refuters also found defects the original already had, which a restructure may not fix: five SHALLs without a Definition of Done case, ambiguities, and two places of mechanism (section 3.2).
+Four requirements of [REQ-001](../../specs/req-001-core.md), REQ-001-PRS-F002, F003, F004 and F008, were restructured for readability: labelled bullets in the Description, one Definition of Done case per bullet, tests where the original tied them. Their meaning is unchanged: an independent ledger listed everything the original says, and three refuters (completeness, validity, reliability) found no HIGH or MED problem caused by the restructure in them in the final round. REQ-001-PRS-F006, restructured in the same batch, stays as it was, as a MED remained there after the two fix rounds the restructure allows. The refuters also found defects the original already had, which a restructure may not fix: five SHALLs without a Definition of Done case, ambiguities, and two places of mechanism (section 3.2).
 
 ______________________________________________________________________
 
