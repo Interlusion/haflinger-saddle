@@ -537,7 +537,7 @@ def next_step(doc: Document, *, may_change: bool, may_create_supplier: bool) -> 
             "someone who may create suppliers, as a Purchase Master Manager."
         )
     # The type code named at the operator's Create draft, which the differing files or the known
-    # number went to already (REQ-003-PRS-F015).
+    # number went to already (REQ-003-PRS-F028).
     if _type_code_named(doc.draft_reason):
         return _draft_step(doc)
     if doc.differ:
@@ -607,7 +607,7 @@ def _draft_step(doc: Document) -> str:
 
 def _type_code_named(reason: str | None) -> bool:
     """Whether the draft's reason is its e-invoice's type code, which the operator's Create draft
-    makes an invoice of (REQ-003-PRS-F015), in whichever of the app's languages it was written."""
+    makes an invoice of (REQ-003-PRS-F028), in whichever of the app's languages it was written."""
     if not reason:
         return False
     for lang in _languages():
@@ -1614,7 +1614,7 @@ def _store(
     doc.invoice_number = _shown(values.get("number"))
     doc.invoice_date = values.get("issue_date")
     doc.read_values = json.dumps(values, ensure_ascii=False)
-    # A draft without lines holds some terms in other fields (REQ-003-PRS-F015).
+    # A draft without lines holds some terms in other fields (REQ-003-PRS-F029).
     without_lines = not values.get("lines")
     for finding in _listed(read_file.findings):
         doc.append("findings", _finding(finding, without_lines=without_lines))
@@ -1912,7 +1912,7 @@ def make_draft(
 def _amounts_otherwise(invoice: Document, draft: purchase_invoice.Draft) -> list[str]:
     """A note per line whose amount ERPNext computed otherwise than the e-invoice's net amount
     (BT-131) the line's rate should give, as ERPNext's floating point arithmetic can round a half
-    cent the other way, for the reviewer to check the rate (REQ-003-PRS-F015)."""
+    cent the other way, for the reviewer to check the rate (REQ-003-PRS-F027)."""
     notes = []
     for row, line in zip(invoice.items, draft.lines, strict=True):
         if line.net_amount is None:
@@ -1959,7 +1959,7 @@ def left_out_notes(names: tuple[str, ...]) -> list[str]:
 def _unconverted(invoice: Document) -> list[str]:
     """A note per line whose item has neither its unit as stock unit nor a conversion for it,
     which ERPNext then counts as one of the stock unit, for the reviewer to check its quantity
-    (REQ-003-PRS-F015)."""
+    (REQ-003-PRS-F027)."""
     notes = []
     units: dict[str, set[str]] = {}
     for row in invoice.items:
@@ -2125,7 +2125,7 @@ def _precisions(currency: str | None) -> purchase_invoice.Precisions:
         quantity=get_field_precision(item.get_field("qty")),
         amount=get_field_precision(header.get_field("discount_amount"), currency=currency),
         line_amount=get_field_precision(item.get_field("amount"), currency=currency),
-        # As ERPNext rounds the line's amount it computes (REQ-003-PRS-F015).
+        # As ERPNext rounds the line's amount it computes (REQ-003-PRS-F027).
         rounding=frappe.get_system_settings("rounding_method") or DEFAULT_ROUNDING,
     )
 
@@ -2206,7 +2206,7 @@ def _units(
     one that is the line's item's stock unit or one of its conversion units, else the one the
     operator picked for the code; a charge's none, for ERPNext's Default Stock UOM. None where a
     code is left with none or several, for which the intake waits with a row to pick it in
-    (REQ-003-PRS-F015)."""
+    (REQ-003-PRS-F027)."""
     # The codes as the intake shows them, escaped and cut, as they come from the file.
     picked = {row.unit_code: row.uom for row in doc.units if row.uom}
     carrying: dict[str, list[str]] = {}

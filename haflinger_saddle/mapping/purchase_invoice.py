@@ -41,7 +41,7 @@ from haflinger_saddle.texts import N_
 _INVOICE = "380"
 _CORRECTED = "384"
 # The refusals of a type code the draft takes only as the operator makes it all the same, as
-# `to_draft` makes them, which the Frappe layer tells apart (REQ-003-PRS-F015).
+# `to_draft` makes them, which the Frappe layer tells apart (REQ-003-PRS-F028).
 TYPE_CODE_REFUSALS = (
     N_(
         "The type code {0} is no invoice the app makes a draft of at once; Create draft makes an "
@@ -95,7 +95,7 @@ class DraftLine:
     delivery_note: str | None = None
     delivery_note_date: date | None = None
     # The line's net amount (BT-131), signed as ERPNext stores it, where its rate isn't reported:
-    # what ERPNext's amount of the line should be (REQ-003-PRS-F015).
+    # what ERPNext's amount of the line should be (REQ-003-PRS-F027).
     net_amount: Decimal | None = None
     # The app's own name for the line, as for a logistics charge without a description, which
     # the intake translates (REQ-001-PRS-NF004); the item name and description hold it in English.
@@ -200,7 +200,7 @@ _DISCOUNT = _field("BT-107")
 
 
 # The fields of a draft of an e-invoice without lines that hold a term beside those above: each
-# line's rate holds its VAT group's taxable amount (REQ-003-PRS-F015).
+# line's rate holds its VAT group's taxable amount (REQ-003-PRS-F029).
 _WITHOUT_LINES: dict[str, str | _OfLine | tuple[str | _OfLine, ...]] = {"BT-116": _OfLine("Rate")}
 
 
@@ -390,7 +390,7 @@ def _summary(
     is_return: bool,
 ) -> tuple[list[DraftLine], Said]:
     """The lines of an e-invoice without lines, as Factur-X MINIMUM and BASIC WL state one, and
-    the note on them (REQ-003-PRS-F015): a line per group of its VAT breakdown, at the group's
+    the note on them (REQ-003-PRS-F029): a line per group of its VAT breakdown, at the group's
     taxable amount (BT-116); without a breakdown, a line of its net total (BT-109), which the
     caller has checked is stated. Each of quantity 1, -1 on a return. A group without its taxable
     amount is refused, as the draft can't tell its share of the net total. A refusal names no
@@ -710,7 +710,7 @@ def _rate(
     and the rate field keeps it; else the net amount per the quantity, rounded to the field's
     precision and reported where it had to be. A rate ERPNext's columns can't hold is refused.
     ERPNext's default rounding rounds a negative half cent toward 0, Banker's Rounding to the
-    even cent (REQ-003-PRS-F015)."""
+    even cent (REQ-003-PRS-F027)."""
     precision, amount_precision = precisions.rate, precisions.line_amount
     net_amount = line.net_amount
     base = Decimal(1) if line.base_quantity is None else line.base_quantity
