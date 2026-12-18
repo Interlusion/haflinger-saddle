@@ -73,7 +73,7 @@ An e-invoice states its units, VAT categories and payment means as codes from of
 
 ### The app's settings
 
-In Haflinger Saddle Settings: the **Default e-invoice profile** for customers without one of their own whose Customer Type isn't Individual, None until set (REQ-002-PRS-F001); the **Default mode of payment** for invoices that name none (REQ-002-PRS-F014); whether the programs the ZUGFeRD PDF needs are there; and whether to **refuse the submit without the ZUGFeRD PDF**, off unless set (REQ-002-PRS-F005). With ERPNext Germany installed, an invoice's "Tax Exemption Reason" is stated as the exemption reason (BT-120) of each VAT group (BG-23) whose exemption reason code comes from the invoice's taxes and charges template (REQ-002-PRS-F010).
+In Haflinger Saddle Settings: the **Default e-invoice profile** for customers without one of their own whose Customer Type isn't Individual, None until set (REQ-002-PRS-F001); the **Default mode of payment** for invoices that name none (REQ-002-PRS-F014); whether the programs the ZUGFeRD PDF needs are there; and whether to **refuse the submit without the ZUGFeRD PDF**, off unless set (REQ-002-PRS-F005). With ERPNext Germany installed, an invoice's "Tax Exemption Reason" is stated as the exemption reason (BT-120) of each VAT group (BG-23) whose exemption reason code comes from the invoice's taxes and charges template (REQ-002-PRS-F022).
 
 ### The company and its customers
 
