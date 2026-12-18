@@ -18,6 +18,7 @@ from haflinger import (
     Finding,
     Identifier,
     Invoice,
+    InvoiceWriteError,
     Party,
     PrecedingInvoice,
     read_invoice,
@@ -303,7 +304,16 @@ class TestMessages(SubmitTestCase):
         # PEPPOL-EN16931-R020, for which Haflinger names BT-34 (HAFL-ITEM-020).
         self.profile("XRechnung", buyer_reference="Example reference")
         frappe.db.set_value("Company", COMPANY, "email", None)
-        self.assert_refused(self.sales_invoice(), "PEPPOL-EN16931-R020 (fatal), Email (Company):")
+        message = self.assert_refused(
+            self.sales_invoice(), "PEPPOL-EN16931-R020 (fatal), Email (Company):"
+        )
+        self.assertNotIn("the invoice is not valid", message)
+
+    def test_haflingers_summary_is_shown_where_no_findings_follow(self):
+        # As Haflinger refuses an invoice it can't write before any rule runs.
+        refusal = InvoiceWriteError("Example summary of the refusal")
+        with patch.object(submit, "write_cii", side_effect=refusal):
+            self.assert_refused(self.sales_invoice(), "Example summary of the refusal")
 
     def test_a_finding_without_a_term_the_mapping_filled_shows_haflingers_text_alone(self):
         finding = Finding(rule="BR-CO-15", flag="error", location="/", text="Totals differ")

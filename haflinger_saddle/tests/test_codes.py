@@ -320,6 +320,40 @@ class TestVatCategory(CodesTestCase):
         )
         self.assertIsNone(codes.exemption_reason(SALES, DOMESTIC))
 
+    def test_a_system_manager_links_a_category_to_a_template(self):
+        # The only role ERPNext lets edit a Common Code (REQ-001-PRS-F003).
+        self.addCleanup(frappe.set_user, "Administrator")
+        for role, may in (("Accounts Manager", False), ("System Manager", True)):
+            email = f"{role.lower().replace(' ', '-')}-codes@example.com"
+            if not frappe.db.exists("User", email):
+                frappe.get_doc(
+                    {
+                        "doctype": "User",
+                        "email": email,
+                        "first_name": role,
+                        "send_welcome_email": 0,
+                        "roles": [{"role": role}],
+                    }
+                ).insert()
+            linked = ((codes.VAT_CATEGORIES, "AE"), (codes.EXEMPTION_REASONS, "VATEX-EU-AE"))
+            for uri, code in linked:
+                with self.subTest(role=role, code=code):
+                    frappe.set_user(email)
+                    doc = frappe.get_doc(
+                        "Common Code", {"code_list": f"{uri}-2026-05-15", "common_code": code}
+                    )
+                    doc.append("applies_to", {"link_doctype": SALES, "link_name": EU_SERVICES})
+                    if may:
+                        doc.save()
+                    else:
+                        with self.assertRaises(frappe.PermissionError):
+                            doc.save()
+                    frappe.set_user("Administrator")
+        self.assertEqual(codes.vat_category(SALES, EU_SERVICES), "AE")
+        self.assertEqual(
+            codes.exemption_reason(SALES, EU_SERVICES), ("VATEX-EU-AE", "Name of VATEX-EU-AE")
+        )
+
     def test_a_line_takes_its_item_tax_templates_category_else_the_invoices(self):
         self.assertEqual(
             codes.line_tax_template("Sales Invoice", DOMESTIC, "0 % - EX"), (ITEM_TAX, "0 % - EX")
