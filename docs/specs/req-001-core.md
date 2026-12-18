@@ -154,7 +154,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 | VAT category, UNTDID 5305 | BT-95, BT-102, BT-118, BT-151 | REQ-001-PRS-F003 |
 | Payment means, UNTDID 4461 | BT-81 | The code linked to the mode of payment in the code list of payment means |
 
-- **Refusal**: A record without its code SHALL stop the mapping with a refusal naming the record (unit of measure "Kiste" has no code in the list of units nor in its Common Code field), and naming a code in its own field that the list doesn't hold, and so SHALL a record with several codes in the list, naming the record and its codes.
+- **Refusal**: A record without its code SHALL stop the mapping with a refusal naming the record (unit of measure "Kiste" has no code in the list of units nor in its Common Code field) and, where its own field holds a code that the list doesn't, that code too; and so SHALL a record with several codes in the list, naming the record and its codes.
 - **Report**: Where a code from the model, compared exactly, is the code of no enabled record, or of several enabled records, the mapping SHALL report it, naming the code; what happens next is for the owning spec to say.
 
 **Related URS**: REQ-001-URS-F002 | **Rationale**: The code lists are ERPNext's own mechanism: the operator picks a code from the official list rather than typing it, and a company that has set up European e-Invoice, which also reads its codes from these lists, already has its codes in place. ERPNext fills the unit of measure's own Common Code field for its standard units, such as `C62` for Nos and `HUR` for Hour, so that outgoing invoices need no setup for them. ERPNext gives `C62` to both Nos and Unit, though, so an incoming `C62` belongs to both, and the intake asks which one for each line whose item doesn't settle it (REQ-003-PRS-F027), until `C62` is linked in the code list of units to one of them; but a few of its codes, such as `BX` for Box, aren't in the list, and an XRechnung invoice would only be warned about them (`BR-CL-23`). A code linked in the list wins, for the unit and for the code, so that a company that links its codes keeps them in one place.
@@ -163,7 +163,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 - Codes: tests map each code in each direction a spec maps it, for a record that has it
 - Refusal: a unit of measure without a code gets the refusal naming it
-- Refusal: a unit of measure linked to two codes gets the refusal naming it
+- Refusal: a unit of measure linked to two codes gets the refusal naming it and both codes (`test_a_unit_of_measure_linked_to_two_codes_is_refused_naming_them`)
 - Codes: a unit of measure whose code is only in its own Common Code field gets that code, both ways
 - Codes: a unit of measure linked to a code keeps the linked one beside another in its own field
 - Refusal: a code in the own field that the list doesn't hold is refused, naming it
@@ -181,7 +181,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 **Description**:
 
 - **Link**: A System Manager, the only role ERPNext lets edit a Common Code, SHALL be able to link to each sales and purchase taxes and charges template and each item tax template a VAT category code from the code list of VAT categories and, where the category requires one, an exemption reason code from the code list of exemption reasons (BT-121, with its name in the list as BT-120, unless the invoice states its own text, REQ-002-PRS-F010).
-- **Category**: A line's VAT category (BT-151) SHALL come from its item tax template where one of that template's tax accounts is among the invoice's tax rows, as ERPNext then charges the template's rate, or where the invoice has no taxes and charges template; else from the invoice's taxes and charges template. The categories of the VAT breakdown (BT-118) and of an allowance or charge (BT-95, BT-102) SHALL come from the same setup.
+- **Category**: A line's VAT category (BT-151) SHALL come from its item tax template where one of that template's tax accounts is among the invoice's tax rows, as ERPNext then charges the template's rate, or where the invoice has no taxes and charges template; else from the invoice's taxes and charges template. The categories of the VAT breakdown (BT-118) and of an allowance (BT-95) SHALL come from the same setup; an outgoing invoice states no charge (BT-102).
 - **Refusal**: A template without a category, and a line with no item tax template on an invoice with no taxes and charges template, SHALL stop the mapping with a refusal naming the template or the invoice's taxes field.
 - **Rate**: The rate SHALL NOT decide the category.
 
@@ -190,10 +190,15 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 **Definition of Done**:
 
 - Link, Category: tests with templates linked to categories `S`, `Z`, `E`, `AE` and `K` map each line to its template's category, with the exemption reason where one is assigned
+- Link: a System Manager links a VAT category and an exemption reason to a template, and an Accounts Manager may not (`test_a_system_manager_links_a_category_to_a_template`)
+- Link: an exemption reason linked to a template gives its code and its name in the list (BT-121, BT-120) (`test_the_exemption_reason_comes_with_its_name_where_one_is_assigned`, `test_an_exemption_reason_reaches_its_group`)
+- Link: an invoice's own exemption text replaces the name in the list, as REQ-002-PRS-F010 says (`test_the_invoices_own_exemption_text_is_its_groups_exemption_reason`)
 - Rate: two templates of 0 % with different categories give different categories
 - Category: a line at 19 % by its item tax template on an invoice whose tax rows hold none of that template's accounts, as an intra-community supply under a template without rows, takes the invoice template's category, and on an invoice without a taxes and charges template its item tax template's (`test_an_item_tax_template_the_invoice_doesnt_apply`)
+- Category: an invoice whose lines take `S` and `E` from their item tax templates has VAT breakdown groups (BT-118) of `S` and of `E` (`test_an_invoice_of_two_categories`)
+- Category: an additional discount on lines of `S` gives their allowance at 19 % the category `S` (BT-95) (`test_the_additional_discount_gives_one_allowance_per_rate`)
 - Refusal: a template without a category gets the refusal naming it
-- Refusal: an invoice without a template whose line has none gets the refusal naming it
+- Refusal: a line without an item tax template on an invoice without a taxes and charges template gets the refusal naming that field and the line's row (`test_a_line_without_a_template_on_an_invoice_without_one_is_refused`)
 
 (tests)
 
@@ -201,14 +206,14 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 **Description**:
 
-- **Shown**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings on the form of the ERPNext document concerned (for an incoming e-invoice, the intake of REQ-003) as a message holding the rule ID or business term, the finding's severity, Haflinger's text and, for an outgoing invoice, where the mapping knows them, the label of the ERPNext field and, for a line, the row number; for an incoming e-invoice, the business terms Haflinger names, the labels of the draft's fields that may hold each, where one does, and its location in the e-invoice.
-- **Field**: The mapping knows the field's label and the row for its own refusals. For a finding of Haflinger's, it knows them from the business terms Haflinger names the finding as concerning (HAFL-REQ-002-PRS-F016), where the mapping filled one of those terms from a field; where a term is empty because ERPNext proposes no record for it, as no bank account, the message names where ERPNext looks for one.
+- **Shown**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings on the form of the ERPNext document concerned (for an incoming e-invoice, the intake of REQ-003) as a message holding the rule ID or business term, the finding's severity, Haflinger's text and, for an outgoing invoice, where the mapping knows them, the label of the ERPNext field and, for a line, the row number; for an incoming e-invoice, the business terms Haflinger names, the labels of the draft's fields that may hold each, where one does, and the finding's location in the e-invoice.
+- **Field**: The mapping knows the field's label and the row for its own refusals. For a finding of Haflinger's, it knows them from the business terms Haflinger names the finding as concerning (HAFL-REQ-002-PRS-F016), where the mapping filled one of those terms from a field; where a term is empty because ERPNext proposes no record for it, as no bank account, the message SHALL name where ERPNext looks for one.
 - **Separate**: The app SHALL show the findings of Haflinger's German VAT check separately from those of the official rules, as on an XRechnung invoice both report the same KoSIT rules.
 - **Summary**: Haflinger's summary of a refusal, in English, SHALL be shown only where no findings follow, as they name the same rules.
 - **Traceback**: The app SHALL NOT show a traceback in place of a message.
-- **Last attempt**: The operator SHALL be able to see the messages of the last attempt until the next one; a draft sales invoice shows the draft's check instead (REQ-002-PRS-F018).
-- **Role**: A message that names a step on another record, such as linking a code in the code list, SHALL name it as the user's own only to a user who may take it, and otherwise name who may, by role; a refusal, which the app may store and show to whoever opens the record, SHALL name the role, as a System Manager for the code list.
-- **Exception, for REQ-002**: on an outgoing invoice whose CII passes the official rules, their findings that don't block aren't shown, as Haflinger's `write_cii` hands out findings only with a refusal (REQ-002-PRS-F003).
+- **Last attempt**: The operator SHALL be able to see the messages of the last attempt until the next one, except on a draft sales invoice, which shows the draft's check instead (REQ-002-PRS-F018).
+- **Role**: A message that names a step on another record, such as linking a code in the code list, SHALL name it as the user's own only to a user who may take it, and otherwise name who may, by role; a refusal, which the app may store and show to whoever opens the record, SHALL name the role, as a System Manager for the code list and an Item Manager for a unit of measure's own code.
+- **Exception, for REQ-002**: Haflinger hands out the official rules' findings only with a refusal, so on an outgoing invoice whose CII passes the official rules, their findings that don't block aren't available to show (REQ-002-PRS-F003).
 - **Exception, for REQ-002**: a draft's check gives one line per field, says where a field is empty, and shows no severity (REQ-002-PRS-F018).
 - **Exception, for REQ-003**: an intake's list shows at most the number of findings REQ-003-PRS-F006 names, with one row counting the others, flagged as the most severe of them; the draft's count and the check before submit count them all.
 
@@ -220,10 +225,16 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 - Shown, Field: a test with a missing unit code on the second line finds the field's label and row 2
 - Shown, Field: a finding for which Haflinger names BT-110 is shown with the label of the field the mapping filled BT-110 from
 - Shown, Field: a refusal or finding from Haflinger without a term the mapping filled is shown with Haflinger's text alone
-- Shown, Field, Summary: on an XRechnung invoice whose Customer Address has no e-mail address and whose customer has no primary contact, the finding of `PEPPOL-EN16931-R010`, for which Haflinger names BT-49 (HAFL-ITEM-020), names Email Address (Customer Address), without Haflinger's summary above the findings, and on one whose company has none, that of `PEPPOL-EN16931-R020` (BT-34) names Email (Company)
+- Shown: a finding on an incoming e-invoice holds the business terms Haflinger names, the labels of the draft's fields that may hold them, none for a term that no field holds, and the finding's location in the e-invoice as Haflinger gives it, as REQ-003-PRS-F006 says (`TestFindings.test_findings`, `test_a_finding_names_the_drafts_field`)
+- Field: for BT-84 and BG-17, which stay empty where ERPNext proposes no bank account, the label a finding on them names says where ERPNext looks for one (`test_a_credit_transfer_without_a_bank_account_names_where_erpnext_takes_it`, a test outside the bench)
+- Shown, Field, Summary: on an XRechnung invoice whose Customer Address has no e-mail address and whose customer has no primary contact, the finding of `PEPPOL-EN16931-R010`, for which Haflinger names BT-49 (HAFL-ITEM-020), names Email Address (Customer Address), without Haflinger's summary above the findings
+- Shown, Field, Summary: on an XRechnung invoice whose company has no e-mail address, the finding of `PEPPOL-EN16931-R020`, for which Haflinger names BT-34, names Email (Company), without Haflinger's summary above the findings
+- Summary: a refusal of Haflinger's without findings shows its summary (`test_haflingers_summary_is_shown_where_no_findings_follow`)
 - Shown, Separate: on an incoming XRechnung invoice without a delivery date, `BR-DE-TMP-32` appears once in the official rules' list and once in the German check's, each with its severity
-- Last attempt: the messages are still shown after the form is reloaded, and a new attempt replaces them, also a submit without validation
+- Traceback: a refused submit shows no traceback, also where another app's function raises (`test_a_function_that_raises_refuses_the_submit_with_its_message`, and each refusal checked through `assert_refused`)
+- Last attempt: the messages of an attempt are kept until the next one, which replaces them, a submit without validation too (`test_the_messages_of_a_refused_submit_stay_until_the_next_attempt`, `test_a_submit_without_validation_replaces_the_last_attempts_messages`)
 - Role: the refusal of a unit without a code names a System Manager as who links one, and an Item Manager as who corrects the unit's own code
+- Role: a step on another record is named as the user's own to a user who may take it, and to one who may not with who may, by role (`test_a_record_the_user_may_not_change_names_who_may`, `test_a_user_is_asked_to_ask_for_steps_they_may_not_take`)
 
 (tests in a bench)
 
@@ -237,11 +248,37 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 #### REQ-001-PRS-F006: The kept e-invoice protected
 
-**Description**: Before its document is submitted, a kept e-invoice (REQ-001-PRS-F005) SHALL be deletable only with the document. Once the document is submitted, the e-invoice SHALL NOT be deletable, except, after the document is cancelled, by users who may delete the document. From the submit on, the app SHALL provide this protection with Frappe's "Protect Attached Files", switched on for Sales Invoice and Purchase Invoice; the setting protects every attachment of a submitted invoice in this way. An administrator who switches the setting off in Customize Form takes the protection away; the app doesn't prevent it. Whether its document is a draft, submitted or cancelled, a kept e-invoice SHALL stay attached to it, private and under its file URL: a change to its File that attaches it elsewhere, makes it public, points it at other bytes or changes its hash SHALL be refused, for the Administrator too, and so SHALL another File that takes its hash, as Frappe moves every File of one hash with the one made public. Nor SHALL another File share its file on disk: one that Frappe points at it, as at the kept e-invoice for an e-mail's copy of it once another File has its bytes, SHALL get a file of its own, so that deleting that File or making it public leaves the kept e-invoice as it is; a change that points another File at it SHALL be refused; the upgrade SHALL give a File that shared it before a file of its own; and checking a File SHALL take no longer however many Files share its URL. Neither its File nor its document SHALL be renamed, also where Frappe's API forces it: the document's name is the invoice number its e-invoice states.
+**Description**:
+
+- **Draft**: Before its document is submitted, a kept e-invoice (REQ-001-PRS-F005) SHALL be deletable only with the document.
+- **Submitted**: Once the document is submitted, the e-invoice SHALL NOT be deletable, except, after the document is cancelled, by users who may delete the document. From the submit on, the app SHALL provide this protection with Frappe's "Protect Attached Files", switched on for Sales Invoice and Purchase Invoice; the setting protects every attachment of a submitted invoice in this way. An administrator who switches the setting off in Customize Form takes the protection away; the app doesn't prevent it.
+- **Attached**: Whether its document is a draft, submitted or cancelled, a kept e-invoice SHALL stay attached to it, private and under its file URL: a change to its File that attaches it elsewhere, makes it public, points it at other bytes or changes its hash SHALL be refused, for the Administrator too, and so SHALL another File that takes its hash, also for the Administrator, as Frappe moves every File of one hash with the one made public.
+- **Disk**: Nor SHALL another File share its file on disk:
+  - one that Frappe points at it, as at the kept e-invoice for an e-mail's copy of it once another File has its bytes, SHALL get a file of its own, so that deleting that File or making it public leaves the kept e-invoice as it is;
+  - a change that points another File at it SHALL be refused;
+  - the upgrade SHALL give a File that shared it before a file of its own;
+  - checking a File SHALL take no longer however many Files share its URL.
+- **Rename**: Neither its File nor its document SHALL be renamed, also where Frappe's API forces it: the document's name is the invoice number its e-invoice states.
 
 **Related URS**: REQ-001-URS-F004 | **Rationale**: Neither ERPNext 16 nor European e-Invoice protects an invoice's attachments (read on 2026-11-20); ALYF's ERPNext Germany switches the same setting on. A document that belongs to a booked invoice stays with it. The company's process documentation under GoBD covers what no app can stop: access to the server or the database.
 
-**Definition of Done**: deleting the kept e-invoice of a draft purchase invoice is refused, except together with the draft, and so is attaching it to another record (`test_files_are_deleted_only_with_their_record`); deleting the kept e-invoice of a submitted sales invoice and of a submitted purchase invoice is refused, for the Administrator too; once the sales invoice is cancelled, a user without delete permission on it is refused and one with it may delete the file; making the kept e-invoice of a submitted or cancelled purchase invoice public, attaching it to a draft or pointing it at another file is refused, and so is giving another File its hash (`test_a_kept_e_invoice_stays_with_its_submitted_or_cancelled_invoice`); a sales invoice e-mailed twice gives each e-mail's copy a file of its own, and deleting both copies leaves the kept e-invoice on disk (`test_an_invoice_e_mailed_twice_keeps_its_e_invoice_to_itself`); pointing another File at a kept e-invoice's file is refused (`test_no_other_file_takes_a_held_files_file_on_disk`); the upgrade gives a File that shared a kept e-invoice's file one of its own (`test_the_upgrade_gives_a_file_sharing_a_held_one_its_own`); checking a File looks up no other File of its URL but the app's (`test_a_file_is_checked_without_the_files_of_its_url`); renaming the kept file or its submitted sales invoice, also forced, is refused (`test_a_kept_e_invoice_and_its_invoice_keep_their_names`, in a bench).
+**Definition of Done**:
+
+- Draft: deleting the kept e-invoice of a draft purchase invoice is refused, except together with the draft (`test_files_are_deleted_only_with_their_record`)
+- Attached: attaching the kept e-invoice of a draft purchase invoice to another record is refused (`test_files_are_deleted_only_with_their_record`)
+- Attached: making the kept e-invoice of a draft purchase invoice public is refused (`test_files_are_deleted_only_with_their_record`)
+- Submitted: deleting the kept e-invoice of a submitted sales invoice and of a submitted purchase invoice is refused, for the Administrator too (`test_the_kept_e_invoice_of_a_submitted_invoice_cant_be_deleted_by_anyone`)
+- Submitted: once the sales invoice is cancelled, a user without delete permission on it is refused (`test_once_cancelled_only_who_may_delete_the_invoice_may_delete_it`)
+- Submitted: once the sales invoice is cancelled, a user with delete permission on it may delete the file (`test_once_cancelled_only_who_may_delete_the_invoice_may_delete_it`)
+- Submitted: Sales Invoice and Purchase Invoice have "Protect Attached Files" switched on (`test_the_invoices_protect_their_attachments`)
+- Attached: making the kept e-invoice of a submitted or cancelled purchase invoice public, attaching it to a draft, pointing it at another file or changing its hash is refused, also on a submitted one with "Protect Attached Files" switched off, and so is giving another File its hash, each for the Administrator (the test's user) too (`test_a_kept_e_invoice_stays_with_its_submitted_or_cancelled_invoice`)
+- Disk: a sales invoice e-mailed twice gives each e-mail's copy a file of its own, and deleting both copies leaves the kept e-invoice on disk (`test_an_invoice_e_mailed_twice_keeps_its_e_invoice_to_itself`)
+- Disk: pointing another File at a kept e-invoice's file is refused (`test_no_other_file_takes_a_held_files_file_on_disk`)
+- Disk: the upgrade gives a File that shared a kept e-invoice's file one of its own (`test_the_upgrade_gives_a_file_sharing_a_held_one_its_own`)
+- Disk: a File whose file on disk thousands of other Files share, as a logo in every e-mail's signature, is checked by reading at most a few of them (`test_a_file_is_checked_without_the_files_of_its_url`)
+- Rename: renaming the kept file or its submitted sales invoice, also forced, is refused (`test_a_kept_e_invoice_and_its_invoice_keep_their_names`)
+
+(tests in a bench)
 
 #### REQ-001-PRS-F007: The kept e-invoice's checksum
 
@@ -257,7 +294,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 - **Import**: Installing the app SHALL import into ERPNext the code lists that REQ-001-PRS-F002 and REQ-001-PRS-F003 read (units, VAT categories, exemption reasons, payment means), each list only where ERPNext has no version of it yet, from the European Commission's genericode files of the release the app names, fetched from the Commission and imported only when their SHA-256 is the one the app holds for them.
 - **Not shipped**: The app SHALL NOT ship the lists.
-- **Missing**: Where the lists can't be fetched or their SHA-256 differs, the install SHALL complete, and the app's settings SHALL show which lists are missing and why and offer to import them under the same check, either fetched again or from the Commission's file uploaded by the administrator.
+- **Missing**: Where the lists can't be fetched or their SHA-256 differs, the install SHALL complete, and the app's settings SHALL show which lists are missing and the cause and offer to import them under the same check, either fetched again or from the Commission's file uploaded by the administrator.
 - **Uninstall**: Uninstalling the app SHALL leave the lists and their links in place.
 - **Timeout**: Fetching SHALL wait at most 10 seconds for each of the Commission's addresses to take the connection, so that an install on a site without access to the internet isn't held up for minutes.
 
@@ -267,9 +304,10 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 - Import: on a new site with ERPNext, installing the app imports the four lists with their codes and names from the release's file
 - Import: on a site that already has a version of the list of units with links, installing leaves that version and its links as they were and imports the other three
-- Import, Missing: with the Commission unreachable, and with a file whose SHA-256 differs, the install completes, imports nothing, and the settings name the missing lists and the cause; importing from the settings then imports them, fetched and uploaded alike
+- Import, Missing: with the Commission unreachable, and with a file whose SHA-256 differs, the install completes, imports nothing, and the settings name the missing lists and the cause; importing from the settings then imports them, fetched and uploaded alike, and refuses an uploaded file whose SHA-256 differs (`test_an_uploaded_file_with_another_sha256_is_refused`)
+- Not shipped: the app's package holds none of the Commission's code lists (inspection)
 - Uninstall: after uninstalling, the lists and links are still there
-- Timeout: a fetch waits 10 seconds for a connection
+- Timeout: a fetch waits at most 10 seconds for the connection (`test_a_fetch_waits_10_seconds_for_a_connection`)
 
 (tests in a bench; the Commission's file is served by the test)
 
