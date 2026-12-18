@@ -314,6 +314,9 @@ def test_a_credit_note_with_a_negative_net_total_waits() -> None:
     with pytest.raises(MappingError) as refused:
         to_draft(negative, PRECISIONS)
     assert refused.value.term == "BT-109"
+    # Naming its type code and net total.
+    assert "381" in str(refused.value)
+    assert "-300.00" in str(refused.value)
 
 
 def test_an_e_invoice_without_a_type_code_gives_an_invoice() -> None:
