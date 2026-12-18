@@ -544,6 +544,20 @@ class TestSizeLimit(IntakeTestCase):
         self.assertEqual(doc.status, "Waiting")
         self.assertIn("too large", self.results(doc)["anlage.pdf"])
 
+    def test_several_files_failing_give_the_first_ones_problem(self):
+        refused = ("kaputt.xml", b"<Rechnung/>")
+        large = ("gross.xml", padded(ubl_invoice(), 20 * MB + 1))
+        doc = self.read(self.received(refused, large))
+        self.assertEqual(doc.status, "Failed")
+        self.assertTrue(doc.reason.startswith("kaputt.xml: "), doc.reason)
+        results = self.results(doc)
+        self.assertTrue(results["kaputt.xml"].startswith("refused: "), results)
+        self.assertEqual(results["gross.xml"], "not read: too large")
+        # The other order: the file too large fails first.
+        doc = self.read(self.received(large, refused))
+        self.assertEqual((doc.status, doc.reason), ("Failed", "too large"))
+        self.assertTrue(self.results(doc)["kaputt.xml"].startswith("refused: "))
+
 
 class TestTimeLimit(IntakeTestCase):
     def test_reading_time_limit(self):
@@ -3978,6 +3992,35 @@ class TestTaxes(DraftTestCase):
         self.assertFalse(self.draft(doc).taxes_and_charges)
         for name in (holding.name, other):
             self.assertIn(name, doc.draft_warnings)
+
+    def test_outside_s_the_default_is_taken_whatever_its_rates(self):
+        # The rate decides only within `S`: of two templates linked to `AE`, the default, though
+        # it holds the 19 % the buyer owes and deducts, beside one at 0 %.
+        owed = frappe.get_doc(
+            {
+                "doctype": PURCHASE,
+                "title": self.unique("Example Steuerschuldnerschaft"),
+                "company": COMPANY,
+                "is_default": 1,
+                "taxes": [
+                    {
+                        "charge_type": "On Net Total",
+                        "account_head": "1520 - Abziehbare Vorsteuer 19 % - EX",
+                        "description": "Vorsteuer 19 %",
+                        "rate": 19,
+                    },
+                    {
+                        "charge_type": "On Net Total",
+                        "account_head": "2320 - Umsatzsteuer 19 % - EX",
+                        "description": "Umsatzsteuer 19 %",
+                        "rate": -19,
+                    },
+                ],
+            }
+        ).insert()
+        self.link({"AE": [(PURCHASE, BUILDING), (PURCHASE, owed.name)]})
+        draft = self.draft(self.intake_of(number=self.unique("R"), vat=("AE", "0")))
+        self.assertEqual(draft.taxes_and_charges, owed.name)
 
     def test_reverse_charge_gets_the_template_linked_to_its_category(self):
         # `K`, a supply from another EU country, as `AE`: the buyer owes the VAT.
