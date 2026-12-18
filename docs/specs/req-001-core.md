@@ -142,7 +142,9 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 #### REQ-001-PRS-F002: Codes
 
-**Description**: The mapping SHALL take these codes from these records, in each direction a spec maps the term:
+**Description**:
+
+- **Codes**: The mapping SHALL take these codes from these records, in each direction a spec maps the term:
 
 | Code | Business terms | Taken from |
 | :- | :- | :- |
@@ -152,27 +154,78 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 | VAT category, UNTDID 5305 | BT-95, BT-102, BT-118, BT-151 | REQ-001-PRS-F003 |
 | Payment means, UNTDID 4461 | BT-81 | The code linked to the mode of payment in the code list of payment means |
 
-A record without its code SHALL stop the mapping with a refusal naming the record (unit of measure "Kiste" has no code in the list of units nor in its Common Code field), and naming a code in its own field that the list doesn't hold, and so SHALL a record with several codes in the list, naming the record and its codes. Where a code from the model, compared exactly, is the code of no enabled record, or of several enabled records, the mapping SHALL report it, naming the code; what happens next is for the owning spec to say.
+- **Refusal**: A record without its code SHALL stop the mapping with a refusal naming the record (unit of measure "Kiste" has no code in the list of units nor in its Common Code field), and naming a code in its own field that the list doesn't hold, and so SHALL a record with several codes in the list, naming the record and its codes.
+- **Report**: Where a code from the model, compared exactly, is the code of no enabled record, or of several enabled records, the mapping SHALL report it, naming the code; what happens next is for the owning spec to say.
 
 **Related URS**: REQ-001-URS-F002 | **Rationale**: The code lists are ERPNext's own mechanism: the operator picks a code from the official list rather than typing it, and a company that has set up European e-Invoice, which also reads its codes from these lists, already has its codes in place. ERPNext fills the unit of measure's own Common Code field for its standard units, such as `C62` for Nos and `HUR` for Hour, so that outgoing invoices need no setup for them. ERPNext gives `C62` to both Nos and Unit, though, so an incoming `C62` belongs to both, and the intake asks which one for each line whose item doesn't settle it (REQ-003-PRS-F027), until `C62` is linked in the code list of units to one of them; but a few of its codes, such as `BX` for Box, aren't in the list, and an XRechnung invoice would only be warned about them (`BR-CL-23`). A code linked in the list wins, for the unit and for the code, so that a company that links its codes keeps them in one place.
 
-**Definition of Done**: tests map each code in each direction a spec maps it, for a record that has it; a unit of measure without a code gets the refusal naming it, and so does one linked to two codes; one whose code is only in its own Common Code field gets that code, both ways, and one linked to a code keeps the linked one beside another in its own field; a code in the own field that the list doesn't hold is refused, naming it; a code linked to one unit of measure isn't carried by another's own field; a unit code from the model is reported, naming the code, where two units of measure carry it, where none carries it, where it is in small letters, where only a disabled unit of measure carries it, and where an older version of the list links it to a unit of measure whose code is now another (tests).
+**Definition of Done**:
+
+- Codes: tests map each code in each direction a spec maps it, for a record that has it
+- Refusal: a unit of measure without a code gets the refusal naming it
+- Refusal: a unit of measure linked to two codes gets the refusal naming it
+- Codes: a unit of measure whose code is only in its own Common Code field gets that code, both ways
+- Codes: a unit of measure linked to a code keeps the linked one beside another in its own field
+- Refusal: a code in the own field that the list doesn't hold is refused, naming it
+- Codes: a code linked to one unit of measure isn't carried by another's own field
+- Report: a unit code from the model is reported, naming the code, where two units of measure carry it
+- Report: a unit code from the model is reported, naming the code, where none carries it
+- Report: a unit code from the model is reported, naming the code, where it is in small letters
+- Report: a unit code from the model is reported, naming the code, where only a disabled unit of measure carries it
+- Report: a unit code from the model is reported, naming the code, where an older version of the list links it to a unit of measure whose code is now another
+
+(tests)
 
 #### REQ-001-PRS-F003: VAT category from the tax setup
 
-**Description**: A System Manager, the only role ERPNext lets edit a Common Code, SHALL be able to link to each sales and purchase taxes and charges template and each item tax template a VAT category code from the code list of VAT categories and, where the category requires one, an exemption reason code from the code list of exemption reasons (BT-121, with its name in the list as BT-120, unless the invoice states its own text, REQ-002-PRS-F010). A line's VAT category (BT-151) SHALL come from its item tax template where one of that template's tax accounts is among the invoice's tax rows, as ERPNext then charges the template's rate, or where the invoice has no taxes and charges template; else from the invoice's taxes and charges template; the categories of the VAT breakdown (BT-118) and of an allowance or charge (BT-95, BT-102) from the same setup. A template without a category, and a line with no item tax template on an invoice with no taxes and charges template, SHALL stop the mapping with a refusal naming the template or the invoice's taxes field. The rate SHALL NOT decide the category.
+**Description**:
+
+- **Link**: A System Manager, the only role ERPNext lets edit a Common Code, SHALL be able to link to each sales and purchase taxes and charges template and each item tax template a VAT category code from the code list of VAT categories and, where the category requires one, an exemption reason code from the code list of exemption reasons (BT-121, with its name in the list as BT-120, unless the invoice states its own text, REQ-002-PRS-F010).
+- **Category**: A line's VAT category (BT-151) SHALL come from its item tax template where one of that template's tax accounts is among the invoice's tax rows, as ERPNext then charges the template's rate, or where the invoice has no taxes and charges template; else from the invoice's taxes and charges template. The categories of the VAT breakdown (BT-118) and of an allowance or charge (BT-95, BT-102) SHALL come from the same setup.
+- **Refusal**: A template without a category, and a line with no item tax template on an invoice with no taxes and charges template, SHALL stop the mapping with a refusal naming the template or the invoice's taxes field.
+- **Rate**: The rate SHALL NOT decide the category.
 
 **Related URS**: REQ-001-URS-F002
 
-**Definition of Done**: tests with templates linked to categories `S`, `Z`, `E`, `AE` and `K` map each line to its template's category, with the exemption reason where one is assigned; two templates of 0 % with different categories give different categories; a line at 19 % by its item tax template on an invoice whose tax rows hold none of that template's accounts, as an intra-community supply under a template without rows, takes the invoice template's category, and on an invoice without a taxes and charges template its item tax template's (`test_an_item_tax_template_the_invoice_doesnt_apply`); a template without a category gets the refusal naming it, and so does an invoice without a template whose line has none (tests).
+**Definition of Done**:
+
+- Link, Category: tests with templates linked to categories `S`, `Z`, `E`, `AE` and `K` map each line to its template's category, with the exemption reason where one is assigned
+- Rate: two templates of 0 % with different categories give different categories
+- Category: a line at 19 % by its item tax template on an invoice whose tax rows hold none of that template's accounts, as an intra-community supply under a template without rows, takes the invoice template's category, and on an invoice without a taxes and charges template its item tax template's (`test_an_item_tax_template_the_invoice_doesnt_apply`)
+- Refusal: a template without a category gets the refusal naming it
+- Refusal: an invoice without a template whose line has none gets the refusal naming it
+
+(tests)
 
 #### REQ-001-PRS-F004: Problems on the document
 
-**Description**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings on the form of the ERPNext document concerned (for an incoming e-invoice, the intake of REQ-003) as a message holding the rule ID or business term, the finding's severity, Haflinger's text and, for an outgoing invoice, where the mapping knows them, the label of the ERPNext field and, for a line, the row number; for an incoming e-invoice, the business terms Haflinger names, the labels of the draft's fields that may hold each, where one does, and its location in the e-invoice. The mapping knows the field's label and the row for its own refusals. For a finding of Haflinger's, it knows them from the business terms Haflinger names the finding as concerning (HAFL-REQ-002-PRS-F016), where the mapping filled one of those terms from a field; where a term is empty because ERPNext proposes no record for it, as no bank account, the message names where ERPNext looks for one. The app SHALL show the findings of Haflinger's German VAT check separately from those of the official rules, as on an XRechnung invoice both report the same KoSIT rules. Haflinger's summary of a refusal, in English, SHALL be shown only where no findings follow, as they name the same rules. The app SHALL NOT show a traceback in place of a message. The operator SHALL be able to see the messages of the last attempt until the next one; a draft sales invoice shows the draft's check instead (REQ-002-PRS-F018). A message that names a step on another record, such as linking a code in the code list, SHALL name it as the user's own only to a user who may take it, and otherwise name who may, by role; a refusal, which the app may store and show to whoever opens the record, SHALL name the role, as a System Manager for the code list. Exception, for REQ-002: on an outgoing invoice whose CII passes the official rules, their findings that don't block aren't shown, as Haflinger's `write_cii` hands out findings only with a refusal (REQ-002-PRS-F003). Exception, for REQ-002: a draft's check gives one line per field, says where a field is empty, and shows no severity (REQ-002-PRS-F018). Exception, for REQ-003: an intake's list shows at most the number of findings REQ-003-PRS-F006 names, with one row counting the others, flagged as the most severe of them; the draft's count and the check before submit count them all.
+**Description**:
+
+- **Shown**: The app SHALL show each refusal, Haflinger's and its own, and each of Haflinger's findings on the form of the ERPNext document concerned (for an incoming e-invoice, the intake of REQ-003) as a message holding the rule ID or business term, the finding's severity, Haflinger's text and, for an outgoing invoice, where the mapping knows them, the label of the ERPNext field and, for a line, the row number; for an incoming e-invoice, the business terms Haflinger names, the labels of the draft's fields that may hold each, where one does, and its location in the e-invoice.
+- **Field**: The mapping knows the field's label and the row for its own refusals. For a finding of Haflinger's, it knows them from the business terms Haflinger names the finding as concerning (HAFL-REQ-002-PRS-F016), where the mapping filled one of those terms from a field; where a term is empty because ERPNext proposes no record for it, as no bank account, the message names where ERPNext looks for one.
+- **Separate**: The app SHALL show the findings of Haflinger's German VAT check separately from those of the official rules, as on an XRechnung invoice both report the same KoSIT rules.
+- **Summary**: Haflinger's summary of a refusal, in English, SHALL be shown only where no findings follow, as they name the same rules.
+- **Traceback**: The app SHALL NOT show a traceback in place of a message.
+- **Last attempt**: The operator SHALL be able to see the messages of the last attempt until the next one; a draft sales invoice shows the draft's check instead (REQ-002-PRS-F018).
+- **Role**: A message that names a step on another record, such as linking a code in the code list, SHALL name it as the user's own only to a user who may take it, and otherwise name who may, by role; a refusal, which the app may store and show to whoever opens the record, SHALL name the role, as a System Manager for the code list.
+- **Exception, for REQ-002**: on an outgoing invoice whose CII passes the official rules, their findings that don't block aren't shown, as Haflinger's `write_cii` hands out findings only with a refusal (REQ-002-PRS-F003).
+- **Exception, for REQ-002**: a draft's check gives one line per field, says where a field is empty, and shows no severity (REQ-002-PRS-F018).
+- **Exception, for REQ-003**: an intake's list shows at most the number of findings REQ-003-PRS-F006 names, with one row counting the others, flagged as the most severe of them; the draft's count and the check before submit count them all.
 
 **Related URS**: REQ-001-URS-F003
 
-**Definition of Done**: a finding of Haflinger's, as `BR-CO-15`, is shown with its rule, severity and text; a test with a missing unit code on the second line finds the field's label and row 2; a finding for which Haflinger names BT-110 is shown with the label of the field the mapping filled BT-110 from; a refusal or finding from Haflinger without a term the mapping filled is shown with Haflinger's text alone; on an XRechnung invoice whose Customer Address has no e-mail address and whose customer has no primary contact, the finding of `PEPPOL-EN16931-R010`, for which Haflinger names BT-49 (HAFL-ITEM-020), names Email Address (Customer Address), without Haflinger's summary above the findings, and on one whose company has none, that of `PEPPOL-EN16931-R020` (BT-34) names Email (Company); on an incoming XRechnung invoice without a delivery date, `BR-DE-TMP-32` appears once in the official rules' list and once in the German check's, each with its severity; the messages are still shown after the form is reloaded, and a new attempt replaces them, also a submit without validation; the refusal of a unit without a code names a System Manager as who links one, and an Item Manager as who corrects the unit's own code (tests in a bench).
+**Definition of Done**:
+
+- Shown: a finding of Haflinger's, as `BR-CO-15`, is shown with its rule, severity and text
+- Shown, Field: a test with a missing unit code on the second line finds the field's label and row 2
+- Shown, Field: a finding for which Haflinger names BT-110 is shown with the label of the field the mapping filled BT-110 from
+- Shown, Field: a refusal or finding from Haflinger without a term the mapping filled is shown with Haflinger's text alone
+- Shown, Field, Summary: on an XRechnung invoice whose Customer Address has no e-mail address and whose customer has no primary contact, the finding of `PEPPOL-EN16931-R010`, for which Haflinger names BT-49 (HAFL-ITEM-020), names Email Address (Customer Address), without Haflinger's summary above the findings, and on one whose company has none, that of `PEPPOL-EN16931-R020` (BT-34) names Email (Company)
+- Shown, Separate: on an incoming XRechnung invoice without a delivery date, `BR-DE-TMP-32` appears once in the official rules' list and once in the German check's, each with its severity
+- Last attempt: the messages are still shown after the form is reloaded, and a new attempt replaces them, also a submit without validation
+- Role: the refusal of a unit without a code names a System Manager as who links one, and an Item Manager as who corrects the unit's own code
+
+(tests in a bench)
 
 #### REQ-001-PRS-F005: The e-invoice kept
 
@@ -200,11 +253,25 @@ A record without its code SHALL stop the mapping with a refusal naming the recor
 
 #### REQ-001-PRS-F008: The code lists fetched at install
 
-**Description**: Installing the app SHALL import into ERPNext the code lists that REQ-001-PRS-F002 and REQ-001-PRS-F003 read (units, VAT categories, exemption reasons, payment means), each list only where ERPNext has no version of it yet, from the European Commission's genericode files of the release the app names, fetched from the Commission and imported only when their SHA-256 is the one the app holds for them. The app SHALL NOT ship the lists. Where the lists can't be fetched or their SHA-256 differs, the install SHALL complete, and the app's settings SHALL show which lists are missing and why and offer to import them under the same check, either fetched again or from the Commission's file uploaded by the administrator. Uninstalling the app SHALL leave the lists and their links in place. Fetching SHALL wait at most 10 seconds for each of the Commission's addresses to take the connection, so that an install on a site without access to the internet isn't held up for minutes.
+**Description**:
+
+- **Import**: Installing the app SHALL import into ERPNext the code lists that REQ-001-PRS-F002 and REQ-001-PRS-F003 read (units, VAT categories, exemption reasons, payment means), each list only where ERPNext has no version of it yet, from the European Commission's genericode files of the release the app names, fetched from the Commission and imported only when their SHA-256 is the one the app holds for them.
+- **Not shipped**: The app SHALL NOT ship the lists.
+- **Missing**: Where the lists can't be fetched or their SHA-256 differs, the install SHALL complete, and the app's settings SHALL show which lists are missing and why and offer to import them under the same check, either fetched again or from the Commission's file uploaded by the administrator.
+- **Uninstall**: Uninstalling the app SHALL leave the lists and their links in place.
+- **Timeout**: Fetching SHALL wait at most 10 seconds for each of the Commission's addresses to take the connection, so that an install on a site without access to the internet isn't held up for minutes.
 
 **Related URS**: REQ-001-URS-F002, REQ-001-URS-NF003 | **Rationale**: Without the lists the operator has nothing to pick a code from; importing them by hand is a step the administrator can be spared. The United Nations' terms allow no redistribution of their lists, so the app doesn't ship them ([ADR-003](../arc42/adr/ADR-003-licences-and-name.md)); the checksum makes the imported lists the ones the app was tested with. A list already there, from European e-Invoice or imported by hand, keeps its version and its links.
 
-**Definition of Done**: on a new site with ERPNext, installing the app imports the four lists with their codes and names from the release's file; on a site that already has a version of the list of units with links, installing leaves that version and its links as they were and imports the other three; with the Commission unreachable, and with a file whose SHA-256 differs, the install completes, imports nothing, and the settings name the missing lists and the cause; importing from the settings then imports them, fetched and uploaded alike; after uninstalling, the lists and links are still there; a fetch waits 10 seconds for a connection (tests in a bench; the Commission's file is served by the test).
+**Definition of Done**:
+
+- Import: on a new site with ERPNext, installing the app imports the four lists with their codes and names from the release's file
+- Import: on a site that already has a version of the list of units with links, installing leaves that version and its links as they were and imports the other three
+- Import, Missing: with the Commission unreachable, and with a file whose SHA-256 differs, the install completes, imports nothing, and the settings name the missing lists and the cause; importing from the settings then imports them, fetched and uploaded alike
+- Uninstall: after uninstalling, the lists and links are still there
+- Timeout: a fetch waits 10 seconds for a connection
+
+(tests in a bench; the Commission's file is served by the test)
 
 #### REQ-001-PRS-F009: Where the German VAT check runs
 
