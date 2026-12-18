@@ -395,7 +395,7 @@ def templates_for(doctype: str, category: str) -> list[str]:
 
 def uoms_for(code: str) -> list[str]:
     """BT-130: the enabled units of measure that carry the code, linked in the code list of units
-    or in their own Common Code field, in their names' order (REQ-003-PRS-F015)."""
+    or in their own Common Code field, in their names' order (REQ-003-PRS-F027)."""
     return _records(UNITS, "UOM", code)
 
 
