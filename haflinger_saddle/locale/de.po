@@ -100,7 +100,7 @@ msgctxt "E-Invoice Intake"
 msgid "Address line 3"
 msgstr "Adresszeile 3"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "Allocated amount (Sales Invoice Advance)"
 msgstr "Zugewiesener Betrag (Anzahlung auf Ausgangsrechnung)"
 
@@ -119,7 +119,7 @@ msgctxt "E-Invoice Intake"
 msgid "Amount"
 msgstr "Betrag"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "Amount (Sales Invoice Payment)"
 msgstr "Betrag (Ausgangsrechnung-Zahlungen)"
 
@@ -216,7 +216,8 @@ msgctxt "E-Invoice Intake"
 msgid "Buyer item ID"
 msgstr "Artikelkennung des Käufers"
 
-#: haflinger_saddle/invoice_fields.py haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/invoice_fields.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "Buyer reference"
 msgstr "Käuferreferenz"
 
@@ -343,7 +344,7 @@ msgstr "Code-Listen nicht importiert"
 msgid "Commission's file"
 msgstr "Datei der Kommission"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/sources.py
 msgid "Company Bank Account (Customer) or Is Default Account and Is Company Account (Bank Account)"
 msgstr "Firmenkonto (Kunde) oder Ist Standardkonto und Ist Unternehmenskonto (Bankkonto)"
 
@@ -362,11 +363,11 @@ msgctxt "E-Invoice Intake"
 msgid "Contact"
 msgstr "Kontakt"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Contact Numbers (Contact Person)"
 msgstr "Kontaktnummern (Kontaktperson)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Contact Numbers (Contact)"
 msgstr "Kontaktnummern (Kontakt)"
 
@@ -442,7 +443,8 @@ msgctxt "E-Invoice Intake"
 msgid "Debited account ID"
 msgstr "Belastetes Konto"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/invoice.py
+#: haflinger_saddle/mapping/sales_invoice/sources.py
 msgid "Default Currency (Company)"
 msgstr "Standardwährung (Unternehmen)"
 
@@ -458,7 +460,7 @@ msgstr "Standard-E-Rechnungsprofil"
 msgid "Default mode of payment"
 msgstr "Standard-Zahlungsweise"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "Default mode of payment (Haflinger Saddle Settings)"
 msgstr "Standard-Zahlungsweise (Einstellungen für Haflinger Saddle)"
 
@@ -467,7 +469,8 @@ msgctxt "E-Invoice Intake"
 msgid "Delivery"
 msgstr "Lieferung"
 
-#: haflinger_saddle/invoice_fields.py haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/invoice_fields.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "Delivery date"
 msgstr "Lieferdatum"
 
@@ -500,15 +503,15 @@ msgctxt "E-Invoice Intake"
 msgid "Discount"
 msgstr "Rabatt"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "Discount (Payment Schedule)"
 msgstr "Rabatt (Zahlungsplan)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "Discount Date (Payment Schedule)"
 msgstr "Rabattdatum (Zahlungsplan)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "Discount Type (Payment Schedule)"
 msgstr "Rabattart (Zahlungsplan)"
 
@@ -594,7 +597,8 @@ msgstr "E-Rechnungseingang: {0}"
 msgid "E-invoice made, with messages"
 msgstr "E-Rechnung erstellt, mit Meldungen"
 
-#: haflinger_saddle/invoice_fields.py haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/invoice_fields.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "E-invoice profile"
 msgstr "E-Rechnungsprofil"
 
@@ -663,27 +667,28 @@ msgctxt "E-Invoice Intake"
 msgid "Email"
 msgstr "E-Mail"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Email (Company)"
 msgstr "E-Mail (Unternehmen)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
+#: haflinger_saddle/mapping/sales_invoice/sources.py
 msgid "Email Address (Contact)"
 msgstr "E-Mail-Adresse (Kontakt)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Email Address (Customer Address)"
 msgstr "E-Mail-Adresse (Kundenadresse)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Email IDs (Contact Person)"
 msgstr "E-Mail-Adressen (Kontaktperson)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Email IDs (Customer Primary Contact)"
 msgstr "E-Mail-Adressen (Hauptkontakt des Kunden)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Email Id (Customer)"
 msgstr "E-Mail-Adresse (Kunde)"
 
@@ -781,15 +786,16 @@ msgstr "Kennzeichen"
 msgid "For a public buyer, its Leitweg-ID, which XRechnung requires."
 msgstr "Bei einem öffentlichen Auftraggeber seine Leitweg-ID, die XRechnung verlangt."
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Full Name (Contact Person)"
 msgstr "Vollständiger Name (Kontaktperson)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
+#: haflinger_saddle/mapping/sales_invoice/sources.py
 msgid "Full Name (Contact)"
 msgstr "Vollständiger Name (Kontakt)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Full Name (User)"
 msgstr "Vollständiger Name (Benutzer)"
 
@@ -856,7 +862,8 @@ msgctxt "E-Invoice Intake"
 msgid "Holder name"
 msgstr "Name des Inhabers"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/payment.py
+#: haflinger_saddle/mapping/sales_invoice/sources.py
 msgid "IBAN (Bank Account)"
 msgstr "IBAN (Bankkonto)"
 
@@ -997,7 +1004,7 @@ msgctxt "E-Invoice Intake"
 msgid "Line net total"
 msgstr "Nettobetrag der Position"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/lines.py
 #, python-brace-format
 msgid "Line {0} has the quantity 0 and the amount {1}, which an e-invoice can't state: enter the quantity whose rate it changes"
 msgstr "Position {0} hat die Menge 0 und den Betrag {1}, was eine E-Rechnung nicht angeben kann: Geben Sie die Menge ein, deren Einzelpreis sie ändert"
@@ -1048,19 +1055,20 @@ msgstr "Medientyp"
 msgid "Missing code lists"
 msgstr "Fehlende Code-Listen"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Mobile No (Contact Person)"
 msgstr "Mobilfunknummer (Kontaktperson)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
+#: haflinger_saddle/mapping/sales_invoice/sources.py
 msgid "Mobile No (Contact)"
 msgstr "Mobilfunknummer (Kontakt)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "Mode of Payment (Payment Schedule)"
 msgstr "Zahlungsweise (Zahlungsplan)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/labels.py
 msgid "Mode of Payment (Sales Invoice Payment)"
 msgstr "Zahlungsweise (Ausgangsrechnung-Zahlungen)"
 
@@ -1236,7 +1244,7 @@ msgctxt "E-Invoice Intake"
 msgid "Payment means"
 msgstr "Zahlungsart"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/payment.py
 msgid "Payment means code"
 msgstr "Code der Zahlungsart"
 
@@ -1270,15 +1278,16 @@ msgctxt "E-Invoice Intake"
 msgid "Period"
 msgstr "Zeitraum"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Phone (Contact Person)"
 msgstr "Telefon (Kontaktperson)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
+#: haflinger_saddle/mapping/sales_invoice/sources.py
 msgid "Phone (Contact)"
 msgstr "Telefon (Kontakt)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Phone No (Company)"
 msgstr "Telefonnummer (Unternehmen)"
 
@@ -1461,11 +1470,12 @@ msgstr "Bezieht sich auf {0}"
 msgid "Refuse the submit without the ZUGFeRD PDF"
 msgstr "Buchung ohne ZUGFeRD-PDF ablehnen"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Register Number (Company)"
 msgstr "Registernummer (Unternehmen)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
+#: haflinger_saddle/mapping/sales_invoice/sources.py
 msgid "Register Type (Company)"
 msgstr "Registerart (Unternehmen)"
 
@@ -1503,7 +1513,8 @@ msgstr "SHA-256"
 msgid "SHA-256 of the e-invoice file"
 msgstr "SHA-256 der E-Rechnungsdatei"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/payment.py
+#: haflinger_saddle/mapping/sales_invoice/sources.py
 msgid "SWIFT number (Bank)"
 msgstr "SWIFT-Nummer (Bank)"
 
@@ -1576,7 +1587,7 @@ msgctxt "E-Invoice Intake"
 msgid "Subject code"
 msgstr "Betreffcode"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Supplier Numbers (Customer)"
 msgstr "Lieferantennummern (Kunde)"
 
@@ -1633,7 +1644,7 @@ msgstr "Steuerbetrag"
 msgid "Tax number"
 msgstr "Steuernummer (Finanzamt)"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 msgid "Tax number (Company)"
 msgstr "Steuernummer (Finanzamt) (Unternehmen)"
 
@@ -1692,7 +1703,7 @@ msgstr "Die Datei der Kommission zum Release oben, von Hand heruntergeladen"
 msgid "The Steuernummer, such as 12/345/67890. The e-invoice states it beside the VAT ID in Tax ID, and instead of it on an invoice not subject to VAT."
 msgstr "Die Steuernummer des Finanzamts, etwa 12/345/67890. Die E-Rechnung nennt sie neben der USt-IdNr. aus dem Feld „Steuernummer“, und statt dieser auf einer nicht umsatzsteuerbaren Rechnung."
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/lines.py
 #, python-brace-format
 msgid "The VAT category of line {0} is {1} and of line 1 {2}: an invoice not subject to VAT ({3}) has no line of another category (BR-O-12)"
 msgstr "Die Umsatzsteuerkategorie von Position {0} ist {1} und von Position 1 {2}: Eine nicht umsatzsteuerbare Rechnung ({3}) hat keine Position einer anderen Kategorie (BR-O-12)"
@@ -1826,7 +1837,7 @@ msgstr "Die E-Rechnung nennt den Käufer {0}; sie wurde {1} zugeordnet, dem einz
 msgid "The e-invoice profile of a company customer whose own is empty; an individual gets None."
 msgstr "Das E-Rechnungsprofil eines Firmenkunden, dessen eigenes leer ist; eine Einzelperson erhält Keine."
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/invoice.py
 #, python-brace-format
 msgid "The e-invoice profile {0} makes no e-invoice"
 msgstr "Das E-Rechnungsprofil {0} erstellt keine E-Rechnung"
@@ -1994,7 +2005,7 @@ msgstr "Die Basismenge der Position ist {0}"
 msgid "The line's quantity is 0"
 msgstr "Die Menge der Position ist 0"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/totals.py
 #, python-brace-format
 msgid "The lines {0} have the VAT category {1} and rate {2}, but different exemption reasons"
 msgstr "Die Positionen {0} haben die Umsatzsteuerkategorie {1} und den Satz {2}, aber verschiedene Befreiungsgründe"
@@ -2712,7 +2723,7 @@ msgstr "{0} % Skonto innerhalb von {1} Tagen, bis {2} (BT-20)"
 msgid "{0} Country records have the code \"{1}\": {2}"
 msgstr "{0} Länder haben den Code „{1}“: {2}"
 
-#: haflinger_saddle/mapping/sales_invoice.py tests/test_refusals.py
+#: haflinger_saddle/mapping/sales_invoice/payment.py tests/test_refusals.py
 #, python-brace-format
 msgid "{0} can't be stated: {1}"
 msgstr "{0} lässt sich nicht angeben: {1}"
@@ -2737,7 +2748,7 @@ msgstr "{0} weitere"
 msgid "{0} further findings"
 msgstr "{0} weitere Befunde"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/payment.py
 #, python-brace-format
 msgid "{0} grants Skonto on a schedule of several rows, which XRechnung can't state as ERPNext takes it: of the grand total for each row still in time"
 msgstr "{0} gewährt Skonto auf einen Plan mit mehreren Zeilen, was XRechnung nicht so angeben kann, wie ERPNext es abzieht: vom Gesamtbetrag für jede noch fristgerechte Zeile"
@@ -2762,12 +2773,12 @@ msgstr "{0} hat mehr als {1} Stellen vor dem Komma ({2})"
 msgid "{0} holds more than {1} significant digits ({2})"
 msgstr "{0} hat mehr als {1} signifikante Stellen ({2})"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/records.py
 #, python-brace-format
 msgid "{0} holds neither 0 nor 1 ({1})"
 msgstr "{0} enthält weder 0 noch 1 ({1})"
 
-#: haflinger_saddle/mapping/sales_invoice.py tests/test_refusals.py
+#: haflinger_saddle/mapping/sales_invoice/records.py tests/test_refusals.py
 #, python-brace-format
 msgid "{0} holds no date ({1})"
 msgstr "{0} enthält kein Datum ({1})"
@@ -2777,28 +2788,28 @@ msgstr "{0} enthält kein Datum ({1})"
 msgid "{0} holds no number ({1})"
 msgstr "{0} enthält keine Zahl ({1})"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/lines.py
 #, python-brace-format
 msgid "{0} holds no rates ({1})"
 msgstr "{0} enthält keine Sätze ({1})"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/records.py
 #, python-brace-format
 msgid "{0} holds no rows"
 msgstr "{0} enthält keine Zeilen"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/records.py
 #, python-brace-format
 msgid "{0} holds {1}, not a number"
 msgstr "{0} enthält {1}, keine Zahl"
 
 #: haflinger_saddle/mapping/addresses.py
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/records.py
 #, python-brace-format
 msgid "{0} holds {1}, not text"
 msgstr "{0} enthält {1}, keinen Text"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 #, python-brace-format
 msgid "{0} holds {1}, which is neither a VAT identifier nor the {2}: an Accounts Manager enters the VAT identifier as the company's Tax ID, or clears it"
 msgstr "{0} enthält {1}, was weder eine USt-IdNr. noch die {2} ist: Jemand mit der Rolle „Leitung Buchhaltung“ trägt die USt-IdNr. im Feld „Steuernummer“ des Unternehmens ein oder leert es"
@@ -2808,7 +2819,7 @@ msgstr "{0} enthält {1}, was weder eine USt-IdNr. noch die {2} ist: Jemand mit 
 msgid "{0} is empty and the line has no item tax template"
 msgstr "{0} ist leer und die Position hat keine Artikelsteuervorlage"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/payment.py
 #, python-brace-format
 msgid "{0} is empty, so Skonto's days can't be counted"
 msgstr "{0} ist leer, daher lassen sich die Tage des Skontos nicht zählen"
@@ -2818,32 +2829,32 @@ msgstr "{0} ist leer, daher lassen sich die Tage des Skontos nicht zählen"
 msgid "{0} is empty."
 msgstr "{0} ist leer."
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/payment.py
 #, python-brace-format
 msgid "{0} is empty: XRechnung states Skonto as a percentage only"
 msgstr "{0} ist leer: XRechnung gibt Skonto nur als Prozentsatz an"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/invoice.py
 #, python-brace-format
 msgid "{0} is empty: a debit note names the invoice it adjusts"
 msgstr "{0} ist leer: Eine Lastschrift nennt die Rechnung, die sie anpasst"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 #, python-brace-format
 msgid "{0} is empty: an invoice not subject to VAT states no VAT identifier, and German law then asks for the tax number"
 msgstr "{0} ist leer: Eine nicht umsatzsteuerbare Rechnung nennt keine USt-IdNr., und das deutsche Recht verlangt dann die Steuernummer"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 #, python-brace-format
 msgid "{0} is empty: an invoice not subject to VAT states no VAT identifier, and names the company by its register number, ERPNext Germany's, or by a seller identifier another app adds"
 msgstr "{0} ist leer: Eine nicht umsatzsteuerbare Rechnung nennt keine USt-IdNr. und nennt das Unternehmen bei seiner Registernummer, der von ERPNext Germany, oder bei einer Verkäuferkennung, die eine andere App hinzufügt"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/invoice.py
 #, python-brace-format
 msgid "{0} is empty: the e-invoice states VAT {1} only"
 msgstr "{0} ist leer: Die E-Rechnung gibt Umsatzsteuer nur {1} an"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/invoice.py
 #, python-brace-format
 msgid "{0} is negative: a surcharge, which the discount's allowances can't state"
 msgstr "{0} ist negativ: ein Zuschlag, den die Nachlässe des Rabatts nicht angeben können"
@@ -2853,47 +2864,47 @@ msgstr "{0} ist negativ: ein Zuschlag, den die Nachlässe des Rabatts nicht ange
 msgid "{0} is no kept e-invoice of {1}"
 msgstr "{0} ist keine aufbewahrte E-Rechnung von {1}"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/invoice.py
 #, python-brace-format
 msgid "{0} is set: the amount due would differ from the totals"
 msgstr "{0} ist gesetzt: Der fällige Zahlungsbetrag wiche von den Summen ab"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/invoice.py
 #, python-brace-format
 msgid "{0} is ticked: the discount changes the grand total apart from the lines"
 msgstr "{0} ist angehakt: Der Rabatt ändert den Gesamtbetrag unabhängig von den Positionen"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/invoice.py
 #, python-brace-format
 msgid "{0} is ticked: the e-invoice states prices without VAT"
 msgstr "{0} ist angehakt: Die E-Rechnung gibt Preise ohne Umsatzsteuer an"
 
-#: haflinger_saddle/mapping/sales_invoice.py tests/test_refusals.py
+#: haflinger_saddle/mapping/sales_invoice/totals.py tests/test_refusals.py
 #, python-brace-format
 msgid "{0} is zero"
 msgstr "{0} ist null"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/totals.py
 #, python-brace-format
 msgid "{0} is {1} {2}, which an e-invoice can't state with {3} decimal places"
 msgstr "{0} ist {1} {2}, was eine E-Rechnung mit {3} Nachkommastellen nicht angeben kann"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/payment.py
 #, python-brace-format
 msgid "{0} is {1}, before the {2} {3}: the Skonto's last day has passed, so enter a later discount date"
 msgstr "{0} ist {1}, vor dem {2} {3}: Der letzte Tag des Skontos ist vorbei, geben Sie daher ein späteres Rabattdatum ein"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/totals.py
 #, python-brace-format
 msgid "{0} is {1}, but no line has a VAT rate above zero"
 msgstr "{0} ist {1}, aber keine Position hat einen Umsatzsteuersatz über null"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/payment.py
 #, python-brace-format
 msgid "{0} is {1}: XRechnung states Skonto as a percentage only"
 msgstr "{0} ist {1}: XRechnung gibt Skonto nur als Prozentsatz an"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/invoice.py
 #, python-brace-format
 msgid "{0} is {2}: the e-invoice states VAT {1} only"
 msgstr "{0} ist {2}: Die E-Rechnung gibt Umsatzsteuer nur {1} an"
@@ -2903,17 +2914,17 @@ msgstr "{0} ist {2}: Die E-Rechnung gibt Umsatzsteuer nur {1} an"
 msgid "{0} lines at {1} %: the reviewer chooses the item tax template for the VAT the buyer owes"
 msgstr "{0} Zeilen zu {1} %: Wer prüft, wählt die Artikelsteuervorlage für die Umsatzsteuer, die der Käufer schuldet"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/lines.py
 #, python-brace-format
 msgid "{0} lines' codes were looked up for {1} items"
 msgstr "Die Codes von {0} Positionen wurden für {1} Artikel nachgeschlagen"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/parties.py
 #, python-brace-format
 msgid "{0} names no contact"
 msgstr "{0} nennt keinen Kontakt"
 
-#: haflinger_saddle/mapping/sales_invoice.py
+#: haflinger_saddle/mapping/sales_invoice/payment.py
 #, python-brace-format
 msgid "{0} of row {1} is {2}, of row {3} {4}: an e-invoice states one"
 msgstr "{0} von Zeile {1} ist {2}, von Zeile {3} {4}: Eine E-Rechnung nennt nur eine"
