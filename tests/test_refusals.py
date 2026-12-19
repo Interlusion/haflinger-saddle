@@ -17,7 +17,7 @@ from haflinger import Invoice, LogisticsCharge, PrecedingInvoice
 from haflinger_saddle.mapping import purchase_invoice, sales_invoice
 from haflinger_saddle.mapping.errors import MappingError, Said, Text
 from haflinger_saddle.texts import N_
-from tests.test_mapping import VAT_19, records, tax
+from tests.sales_records import VAT_19, records, tax
 from tests.test_purchase_invoice import PRECISIONS, invoice, scheduled, term
 
 PACKAGE = Path(__file__).parents[1] / "haflinger_saddle"
