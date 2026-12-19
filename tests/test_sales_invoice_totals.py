@@ -55,7 +55,6 @@ def two_rates(**changes: Any) -> Records:
     return records(invoice=invoice, **changes)
 
 
-# REQ-001-D001
 # REQ-002-D065
 def test_the_vat_breakdown_has_one_group_per_category_and_rate() -> None:
     breakdown = {
@@ -351,7 +350,6 @@ def test_a_discount_on_the_grand_total_leaves_its_cent_in_the_rounding_amount() 
 # The totals
 
 
-# REQ-001-D001
 # REQ-002-D065, REQ-002-D068
 def test_the_totals() -> None:
     totals = to_invoice(records()).totals

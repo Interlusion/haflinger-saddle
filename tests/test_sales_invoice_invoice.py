@@ -175,7 +175,6 @@ def test_a_returned_invoice_without_a_date_is_refused_naming_its_date() -> None:
     assert (refused.value.term, refused.value.field) == ("BT-26", "Posting Date")
 
 
-# REQ-001-D001
 # REQ-002-D041, REQ-002-D042, REQ-002-D046
 def test_the_buyer_reference_and_purchase_order() -> None:
     invoice = to_invoice(records())

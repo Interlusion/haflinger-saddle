@@ -56,6 +56,7 @@ def test_an_empty_field_gives_an_empty_term() -> None:
     assert terms["country_code"] is None
 
 
+# REQ-001-D001
 def test_a_value_is_taken_as_stored() -> None:
     terms = address_terms({"address_line1": " Musterstraße 1 ", "city": "Berlin"}, "de")
     assert terms["address_line_1"] == " Musterstraße 1 "
