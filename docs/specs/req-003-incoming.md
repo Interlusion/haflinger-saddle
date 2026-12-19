@@ -4,7 +4,8 @@
 | :- | :- |
 | **Status** | Draft |
 | **Version** | 0.1 |
-| **Date** | 2026-12-15 |
+| **Date** | 2026-12-19 |
+| **Next case key** | D277 |
 | **Author** | loxy (drafted with Claude) |
 
 ## Intended Use
@@ -31,6 +32,7 @@ The personas are REQ-001's.
 - SHALL = mandatory · SHOULD = recommended · MAY = optional
 - Every SHALL verifiable (test / benchmark / inspection / analysis)
 - One requirement = one idea
+- A test proves each case of a Definition of Done and cites its key (`REQ-003-D001`), except a case marked "(inspection)"
 
 ## Terms
 
@@ -157,25 +159,24 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Statuses: each status, and each reason of Waiting and cause of Failed, is reached through its cause and shows its reason, in the cases of the requirement that names the cause
-- Shown: an e-invoice with a payment term, a delivery period and a prepaid amount shows each on the intake
-- Shown: an intake from an e-mail shows the e-mail's sender and subject
-- Shown: an e-invoice holding a file shows it among the intake's files, linked for download (`test_the_intake_links_its_files_for_download`)
-- What to do next: an intake waiting for its supplier, one Not an e-invoice, one Duplicate and one with its draft each say what to do next, a waiting one after the reason it waits for
-- What to do next: an intake whose units are all picked says to click "Create draft"
-- Shown: what was read shows the VAT ID, the payment means `58` and the VAT category `S` by their names, and the issue date as the site shows dates, a date of 0001-01-01 as stated and a value that is no date as it came
-- What to do next: an intake whose purchase invoice is submitted says nothing
-- List of intakes: an intake whose purchase invoice is submitted is listed as booked
-- What to do next: an intake whose purchase invoice is cancelled says to amend it or close the intake
-- What to do next: an intake Not an e-invoice says to enter an invoice with its files attached, or close the intake
-- What to do next: an intake Failed, "reading stopped", says to tell the administrator
-- What to do next: an intake waiting for its company says to choose it and to enter the company's VAT identifier as its tax ID
-- What to do next: an intake whose PDF and XML file differ says to compare them (`test_a_pdf_holding_another_xml_than_the_one_beside_it_waits`)
-- What to do next: an intake waiting for a unit no unit carries says to link the code
-- Steps the user may not take: a user who may not create suppliers isn't told to, nor one who may not delete the draft to delete it; one who may not enter the company's tax ID, link a code or create a supplier is asked to ask someone who may, by role: an Accounts Manager, a System Manager or a Purchase Master Manager; an Accounts User is asked for all three, while an Accounts Manager enters the tax ID and is asked for the code (`test_a_user_is_asked_to_ask_for_steps_they_may_not_take`)
-- Steps the user may not take: a user who may only read the intake is told nothing to do on it
-- Shown: a list of 501 notes shows 500 and names 1 further
-- `test_a_long_list_is_shown_in_part`, `test_intake`, `test_what_was_read_is_readable`, `test_what_was_read_shows_each_value_as_stated`, `test_each_intake_says_what_to_do_next`, `test_a_unit_several_units_carry_waits_for_the_operators_pick`, `test_the_next_step_follows_the_purchase_invoice`, `test_an_intake_whose_invoice_is_submitted_is_booked`, `test_a_user_who_may_not_delete_the_draft_is_not_told_to`, `test_the_intake_offers_only_what_its_user_may_do`, `test_a_user_who_may_only_read_an_intake_changes_nothing`, in a bench
+- D001 Statuses: each status, and each reason of Waiting and cause of Failed, is reached through its cause and shows its reason, in the cases of the requirement that names the cause
+- D002 Shown: an e-invoice with a payment term, a delivery period and a prepaid amount shows each on the intake
+- D003 Shown: an intake from an e-mail shows the e-mail's sender and subject
+- D004 Shown: an e-invoice holding a file shows it among the intake's files, linked for download
+- D005 What to do next: an intake waiting for its supplier, one Not an e-invoice, one Duplicate and one with its draft each say what to do next, a waiting one after the reason it waits for
+- D006 What to do next: an intake whose units are all picked says to click "Create draft"
+- D007 Shown: what was read shows the VAT ID, the payment means `58` and the VAT category `S` by their names, and the issue date as the site shows dates, a date of 0001-01-01 as stated and a value that is no date as it came
+- D008 What to do next: an intake whose purchase invoice is submitted says nothing
+- D009 List of intakes: an intake whose purchase invoice is submitted is listed as booked
+- D010 What to do next: an intake whose purchase invoice is cancelled says to amend it or close the intake
+- D011 What to do next: an intake Not an e-invoice says to enter an invoice with its files attached, or close the intake
+- D012 What to do next: an intake Failed, "reading stopped", says to tell the administrator
+- D013 What to do next: an intake waiting for its company says to choose it and to enter the company's VAT identifier as its tax ID
+- D014 What to do next: an intake whose PDF and XML file differ says to compare them
+- D015 What to do next: an intake waiting for a unit no unit carries says to link the code
+- D016 Steps the user may not take: a user who may not create suppliers isn't told to, nor one who may not delete the draft to delete it; one who may not enter the company's tax ID, link a code or create a supplier is asked to ask someone who may, by role: an Accounts Manager, a System Manager or a Purchase Master Manager; an Accounts User is asked for all three, while an Accounts Manager enters the tax ID and is asked for the code
+- D017 Steps the user may not take: a user who may only read the intake is told nothing to do on it
+- D018 Shown: a list of 501 notes shows 500 and names 1 further
 
 #### REQ-003-PRS-F002: No intake stuck
 
@@ -196,24 +197,23 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Close: an intake in Waiting, Failed and Not an e-invoice can each be closed, with a reason it then shows with the user who closed it, and not without one (`test_closing_needs_a_reason`)
-- Close: an intake closed and read again keeps the reason in its timeline (`test_a_closed_intake_with_its_e_invoice_stays`)
-- Close, Cancelled invoice: an intake in Draft made can't be closed, unless its purchase invoice is cancelled, and then it isn't read again, and stays closed when that invoice is deleted, and is Draft made again once an amendment of it is submitted (`test_an_intake_with_a_cancelled_invoice_is_closed`, `test_a_closed_intake_whose_invoice_is_booked_after_all`)
-- Several at once: closing three intakes from the list with one reason, one of them with its draft, closes two, which show the reason, and names the third with why, as it does one the user may not change, and closes none without a reason (`test_several_intakes_are_closed_at_once`)
-- Read again: reading a Failed intake again with the cause removed reaches Draft made
-- Read again: an intake read again keeps the supplier and the company the operator chose (`test_reading_again_keeps_the_supplier_chosen`, `test_reading_again_keeps_the_company_chosen`)
-- Read again: the form asks before reading a closed intake again (inspection)
-- Draft deleted: deleting a draft gives Waiting, "draft deleted", and "Create draft" makes a new one
-- Close, Read again, Busy: an intake in Received can be closed and read again, but not while it is being read, nor while the taking of its e-mail waits or runs, when the form offers neither (`test_an_email_being_taken_is_neither_closed_nor_read_again`)
-- Reading stopped: an intake marked as reading 16 minutes ago with no job running gets Failed, "reading stopped", and one marked a minute ago stays as it is
-- Reading not started: an intake Received 11 minutes ago and never marked has its reading queued again, an e-mail's whose attachments weren't taken the taking of them, and one whose attachments were taken its reading
-- Reading not started: an intake queued again 11 minutes ago gets Failed, "reading not started", but not where its job still waits in the queue, nor where its attachments were taken since
-- Reading stopped, Reading not started: a check that fails for one intake is logged and leaves the scheduler's checks of the others to run (`test_one_failing_check_leaves_the_others`)
-- Error: a deadlock, and the end of the job's time, while the draft is made leave the intake Waiting with what was read, and no file of the draft on disk, also where the time ends before the file has a hash of its own
-- Error: a deadlock in the second draft of an e-mail leaves the first, and the end of the job's time in the first leaves the second waiting, saying the time was up, without its draft tried
-- Busy: while the draft is made at once, the intake can't be closed, read again or have its draft made
-- Busy: an intake whose reading started 16 minutes ago can be closed without waiting for the scheduler (`test_an_intake_whose_reading_stopped_can_be_closed_without_the_scheduler`, `test_a_reading_counts_as_stopped_once_its_job_is_surely_ended`)
-- `test_intake_lifecycle`, `TestDraft`, `test_a_reading_never_started_is_queued_again`, `test_a_job_still_queued_is_left_to_run`, `test_a_deadlock_in_the_draft_step_keeps_the_reading`, `test_a_deadlock_in_one_draft_keeps_the_others`, in a bench
+- D019 Close: an intake in Waiting, Failed and Not an e-invoice can each be closed, with a reason it then shows with the user who closed it, and not without one
+- D020 Close: an intake closed and read again keeps the reason in its timeline
+- D021 Close, Cancelled invoice: an intake in Draft made can't be closed, unless its purchase invoice is cancelled, and then it isn't read again, and stays closed when that invoice is deleted, and is Draft made again once an amendment of it is submitted
+- D022 Several at once: closing three intakes from the list with one reason, one of them with its draft, closes two, which show the reason, and names the third with why, as it does one the user may not change, and closes none without a reason
+- D023 Read again: reading a Failed intake again with the cause removed reaches Draft made
+- D024 Read again: an intake read again keeps the supplier and the company the operator chose
+- D025 Read again: the form asks before reading a closed intake again (inspection)
+- D026 Draft deleted: deleting a draft gives Waiting, "draft deleted", and "Create draft" makes a new one
+- D027 Close, Read again, Busy: an intake in Received can be closed and read again, but not while it is being read, nor while the taking of its e-mail waits or runs, when the form offers neither
+- D028 Reading stopped: an intake marked as reading 16 minutes ago with no job running gets Failed, "reading stopped", and one marked a minute ago stays as it is
+- D029 Reading not started: an intake Received 11 minutes ago and never marked has its reading queued again, an e-mail's whose attachments weren't taken the taking of them, and one whose attachments were taken its reading
+- D030 Reading not started: an intake queued again 11 minutes ago gets Failed, "reading not started", but not where its job still waits in the queue, nor where its attachments were taken since
+- D031 Reading stopped, Reading not started: a check that fails for one intake is logged and leaves the scheduler's checks of the others to run
+- D032 Error: a deadlock, and the end of the job's time, while the draft is made leave the intake Waiting with what was read, and no file of the draft on disk, also where the time ends before the file has a hash of its own
+- D033 Error: a deadlock in the second draft of an e-mail leaves the first, and the end of the job's time in the first leaves the second waiting, saying the time was up, without its draft tried
+- D034 Busy: while the draft is made at once, the intake can't be closed, read again or have its draft made
+- D035 Busy: an intake whose reading started 16 minutes ago can be closed without waiting for the scheduler
 
 #### REQ-003-PRS-F003: Upload
 
@@ -226,11 +226,10 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Upload: an uploaded CII, UBL and ZUGFeRD PDF each reach Draft made or Waiting
-- Upload: an uploaded plain PDF reaches Not an e-invoice
-- Upload: each uploaded file is private
-- Purchase invoice list: the purchase invoice list has a button to the intakes
-- `test_upload`, `test_the_purchase_invoice_list_leads_to_the_intakes`, in a bench
+- D036 Upload: an uploaded CII, UBL and ZUGFeRD PDF each reach Draft made or Waiting
+- D037 Upload: an uploaded plain PDF reaches Not an e-invoice
+- D038 Upload: each uploaded file is private
+- D039 Purchase invoice list: the purchase invoice list has a button to the intakes
 
 #### REQ-003-PRS-F004: E-mail
 
@@ -251,25 +250,24 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Append To: an e-mail to an account that appends to the intake gives an intake holding its attachments as private files
-- Append To: an e-mail to an account of which only an IMAP folder appends to the intake, received in a folder that appends to none, gives an intake (`test_an_account_whose_imap_folder_appends_to_the_intake_gives_intakes`)
-- Split: an e-mail with two XML invoices gives two intakes
-- Split: an e-mail with a ZUGFeRD PDF and its XML gives one intake holding both
-- PDF and XML differ: an e-mail whose PDF holds an XML other than the attached one gives Waiting, "PDF and XML differ", and "Create draft" then makes the draft from the XML file
-- Other attachments: an e-mail with a plain PDF gives one intake Not an e-invoice
-- Other attachments: an e-mail with an XML and a terms-and-conditions PDF gives one intake holding both
-- Other attachments: an e-mail with an XML invoice and an XML Haflinger refuses gives one intake, Draft made or Waiting, naming the refused file with Haflinger's reason (`test_other_attachments_stay_on_the_first_intake`)
-- Other attachments: an `ATT00001.htm` beside an invoice stays unread
-- Replies: a reply to an earlier e-mail, with a new invoice attached, gives a new intake, which the e-mail is shown on, and leaves the earlier one as it was (`test_a_reply_gives_intakes_of_its_own`)
-- Replies: a reply Frappe files under another document, as a purchase order, gives an intake, and the e-mail stays with that document (`test_a_reply_frappe_files_under_another_document_gives_an_intake`)
-- Split: two XML files with one number give two intakes
-- Failed taking, Read again: an intake whose taking of the e-mail failed is Failed, with none of the files it wrote left on disk, and reading it again takes the e-mail
-- Limit: with the limit lowered to two in a test, an e-mail with an empty attachment and three others gives an intake of the first two others, whose timeline names the third in a note of the app's (`test_an_email_with_more_attachments_than_the_limit`)
-- Limit: the limit is 50 attachments (inspection)
-- One intake: reading an e-mail's intake again before its attachments were taken gives one intake, whichever taking runs first
-- Retry: a taking the database stops for a deadlock or a wait for a lock is left to Frappe to retry, and its intake stays as it was
-- `test_email`, `test_an_email_taken_twice_gives_one_intake`, `test_a_taking_the_database_stops_is_retried`, in a bench
-- One intake: two takings of one e-mail running at once give one intake, and lock no intake of another e-mail or upload (inspection; `test_records_are_found_by_an_index`)
+- D040 Append To: an e-mail to an account that appends to the intake gives an intake holding its attachments as private files
+- D041 Append To: an e-mail to an account of which only an IMAP folder appends to the intake, received in a folder that appends to none, gives an intake
+- D042 Split: an e-mail with two XML invoices gives two intakes
+- D043 Split: an e-mail with a ZUGFeRD PDF and its XML gives one intake holding both
+- D044 PDF and XML differ: an e-mail whose PDF holds an XML other than the attached one gives Waiting, "PDF and XML differ", and "Create draft" then makes the draft from the XML file
+- D045 Other attachments: an e-mail with a plain PDF gives one intake Not an e-invoice
+- D046 Other attachments: an e-mail with an XML and a terms-and-conditions PDF gives one intake holding both
+- D047 Other attachments: an e-mail with an XML invoice and an XML Haflinger refuses gives one intake, Draft made or Waiting, naming the refused file with Haflinger's reason
+- D048 Other attachments: an `ATT00001.htm` beside an invoice stays unread
+- D049 Replies: a reply to an earlier e-mail, with a new invoice attached, gives a new intake, which the e-mail is shown on, and leaves the earlier one as it was
+- D050 Replies: a reply Frappe files under another document, as a purchase order, gives an intake, and the e-mail stays with that document
+- D051 Split: two XML files with one number give two intakes
+- D052 Failed taking, Read again: an intake whose taking of the e-mail failed is Failed, with none of the files it wrote left on disk, and reading it again takes the e-mail
+- D053 Limit: with the limit lowered to two in a test, an e-mail with an empty attachment and three others gives an intake of the first two others, whose timeline names the third in a note of the app's
+- D054 Limit: the limit is 50 attachments (inspection)
+- D055 One intake: reading an e-mail's intake again before its attachments were taken gives one intake, whichever taking runs first
+- D056 Retry: a taking the database stops for a deadlock or a wait for a lock is left to Frappe to retry, and its intake stays as it was
+- D057 One intake: two takings of one e-mail running at once give one intake, and lock no intake of another e-mail or upload (inspection)
 
 #### REQ-003-PRS-F005: Reading in the background
 
@@ -284,13 +282,12 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Background job: with the queue not run, an uploaded intake stays Received, and after the job ran it is Draft made or Waiting, holding what was read and its findings (`test_intake`, `test_findings`)
-- XML files and PDFs: a `.docx` attached beside an XML invoice stays unread on its intake
-- Time: with the job's limit lowered in a test, an e-mail with four XML files ends with the unread files named, and where the time ends after the first, the first is read and the three others are named unread
-- `test_reading`, `test_files_the_job_has_no_time_left_for_are_named_unread`, `test_files_after_the_jobs_time_are_named_unread_beside_the_one_read`, in a bench
-- XML files and PDFs: the app's code opens no received file with an XML or PDF parser of its own (inspection)
-- Memory: the process that reads a file, and the one it starts, are the first the system ends for memory (`test_the_reading_is_ended_first_for_memory`)
-- Time: the job's limit is 7 minutes, and its reading's 6 (inspection)
+- D058 Background job: with the queue not run, an uploaded intake stays Received, and after the job ran it is Draft made or Waiting, holding what was read and its findings
+- D059 XML files and PDFs: a `.docx` attached beside an XML invoice stays unread on its intake
+- D060 Time: with the job's limit lowered in a test, an e-mail with four XML files ends with the unread files named, and where the time ends after the first, the first is read and the three others are named unread
+- D061 XML files and PDFs: the app's code opens no received file with an XML or PDF parser of its own (inspection)
+- D062 Memory: the process that reads a file, and the one it starts, are the first the system ends for memory
+- D063 Time: the job's limit is 7 minutes, and its reading's 6 (inspection)
 
 #### REQ-003-PRS-F006: The findings
 
@@ -305,12 +302,11 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Lists: a German supplier's invoice (BT-3 `380`) above 250 EUR without a delivery date shows `BR-DE-TMP-32` in the German check's list; one with a value Haflinger drops shows its `HAFL-DROPPED` finding in the reading list, with the business term and the location in the e-invoice Haflinger gives
-- No verdict: with the rules' time limit lowered in a test, the rules' list and the German check's list each say "no verdict" (`test_rules_without_a_verdict_say_so`), and the draft counts it as blocking
-- Draft: the draft shows the count and the link
-- At most 500: a list of 499 warnings and 100 errors shows 500 findings and, before the next list, a row of 99 further findings flagged as an error, and the draft counts 600 findings, 100 of them blocking
-- Lists: a finding naming BT-109 and BT-131 names the draft's Net Total and the Amount of its lines, and one naming BT-151 both templates that may hold a line's VAT category
-- `test_findings`, `test_a_finding_names_the_drafts_field`, in a bench
+- D064 Lists: a German supplier's invoice (BT-3 `380`) above 250 EUR without a delivery date shows `BR-DE-TMP-32` in the German check's list; one with a value Haflinger drops shows its `HAFL-DROPPED` finding in the reading list, with the business term and the location in the e-invoice Haflinger gives
+- D065 No verdict: with the rules' time limit lowered in a test, the rules' list and the German check's list each say "no verdict", and the draft counts it as blocking
+- D066 Draft: the draft shows the count and the link
+- D067 At most 500: a list of 499 warnings and 100 errors shows 500 findings and, before the next list, a row of 99 further findings flagged as an error, and the draft counts 600 findings, 100 of them blocking
+- D068 Lists: a finding naming BT-109 and BT-131 names the draft's Net Total and the Amount of its lines, and one naming BT-151 both templates that may hold a line's VAT category
 
 #### REQ-003-PRS-F007: Size limit
 
@@ -325,13 +321,12 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- 20 MB: an XML file of 20 MB and one byte gets Failed, "too large", and Haflinger isn't called; one of 20 MB is passed to it
-- Too large: a PDF of 21 MB beside an XML invoice is named as too large on that intake
-- Too large: a PDF alone whose invoice unpacks beyond the limit gives Failed, "too large", naming the invoice on its file (`test_a_pdf_too_large_once_unpacked_fails_too_large`)
-- `test_size_limit`, in a bench
-- 20 MB: a PDF under the limit whose invoice unpacks beyond it is too large, with Haflinger's reason (`test_a_file_haflinger_finds_too_large_is_too_large`)
-- 6 MB: with the limit lowered in a test, an XML invoice of which more was read is too large (`test_what_was_read_beyond_the_limit_is_too_large`)
-- Several files fail: an XML file Haflinger refuses and then one over 20 MB give Failed with the refusal as the reason, the other order gives Failed, "too large", and each file names its own problem (`test_several_files_failing_give_the_first_ones_problem`)
+- D069 20 MB: an XML file of 20 MB and one byte gets Failed, "too large", and Haflinger isn't called; one of 20 MB is passed to it
+- D070 Too large: a PDF of 21 MB beside an XML invoice is named as too large on that intake
+- D071 Too large: a PDF alone whose invoice unpacks beyond the limit gives Failed, "too large", naming the invoice on its file
+- D072 20 MB: a PDF under the limit whose invoice unpacks beyond it is too large, with Haflinger's reason
+- D073 6 MB: with the limit lowered in a test, an XML invoice of which more was read is too large
+- D074 Several files fail: an XML file Haflinger refuses and then one over 20 MB give Failed with the refusal as the reason, the other order gives Failed, "too large", and each file names its own problem
 
 #### REQ-003-PRS-F008: Time limit
 
@@ -345,9 +340,9 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Limits, Failed: with the reading's limit lowered to a fraction of a second in a test, the intake gets Failed, "time limit", without read values (`test_reading_time_limit`, in a bench)
-- Failed: a PDF Haflinger stops looking in for its time gives "time limit", with Haflinger's reason on its file (`test_a_pdf_haflinger_stops_looking_in_for_its_time_is_out_of_time`; `TestTimeLimit`, in a bench)
-- Limits, No verdict: checks out of time give "no verdict", and where the 2 minutes end during a check, what was read is kept and the checks not done give "no verdict" (`test_checks_out_of_time_give_no_verdict`, `test_what_was_read_is_kept_where_the_time_ends_during_a_check`)
+- D075 Limits, Failed: with the reading's limit lowered to a fraction of a second in a test, the intake gets Failed, "time limit", without read values
+- D076 Failed: a PDF Haflinger stops looking in for its time gives "time limit", with Haflinger's reason on its file
+- D077 Limits, No verdict: checks out of time give "no verdict", and where the 2 minutes end during a check, what was read is kept and the checks not done give "no verdict"
 
 #### REQ-003-PRS-F009: Files only for download
 
@@ -366,21 +361,19 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Download: fetching a received PDF and a held HTML file through the intake's links gives `Content-Disposition: attachment` and `application/octet-stream`
-- Private, Extensions: a held file named `../../evil<script>.html` is stored as `evil_script_.html.bin`, private, a held `Scan.PNG` as `Scan.PNG`, and a received `invoice.rdf` as `invoice.rdf.bin`, and an XML invoice received as `invoice.rdf` is kept with its draft under a name ending in `.bin`
-- File of its own: an `invoice.rdf` whose bytes Frappe holds already under that name is stored with a URL ending in `.bin`
-- Names: a received name of 143 characters is cut to 134
-- Names: a received name with a line break is stored with `_` in its place, and downloads, and so does a file an earlier version stored under such a name (`test_a_name_with_a_line_break_is_stored_without_it`)
-- File of its own: a draft's kept file leaves the disk with the draft, beside the intake's file of the same bytes (`test_a_drafts_kept_file_goes_from_disk_with_the_draft`), and so does one an earlier version of the app stored, once the site is migrated
-- File of its own: a received file and a held file an earlier version stored on the file of an e-mail's attachment of the same bytes get a file of their own on disk once the site is migrated, a kept e-invoice's row then links to its own file, and a new File of those bytes is attached to another record
-- File of its own: a file whose copy fails stays as it was, logged, and the migration goes on
-- `test_files_stored_before_get_a_hash_of_their_own`
-- Not kept: a held PDF with JavaScript, and one cut off after 100 bytes, is listed as not kept, and the intake is Waiting
-- Reading ended: a database error, and the end of the job's time, as a held file is stored give Failed, "reading stopped"
-- At most 100: of 101 held files, 100 are kept and one row lists 1 further file as not kept
-- At most 100: with the 6 minutes for reading up, no held file is kept, and one row lists the 2 as not kept, the time being up (`test_no_held_file_is_kept_once_the_jobs_time_is_up`)
-- Private: the app has no page that shows a received or held file (inspection)
-- `test_files`, in a bench
+- D078 Download: fetching a received PDF and a held HTML file through the intake's links gives `Content-Disposition: attachment` and `application/octet-stream`
+- D079 Private, Extensions: a held file named `../../evil<script>.html` is stored as `evil_script_.html.bin`, private, a held `Scan.PNG` as `Scan.PNG`, and a received `invoice.rdf` as `invoice.rdf.bin`, and an XML invoice received as `invoice.rdf` is kept with its draft under a name ending in `.bin`
+- D080 File of its own: an `invoice.rdf` whose bytes Frappe holds already under that name is stored with a URL ending in `.bin`
+- D081 Names: a received name of 143 characters is cut to 134
+- D082 Names: a received name with a line break is stored with `_` in its place, and downloads, and so does a file an earlier version stored under such a name
+- D083 File of its own: a draft's kept file leaves the disk with the draft, beside the intake's file of the same bytes, and so does one an earlier version of the app stored, once the site is migrated
+- D084 File of its own: a received file and a held file an earlier version stored on the file of an e-mail's attachment of the same bytes get a file of their own on disk once the site is migrated, a kept e-invoice's row then links to its own file, and a new File of those bytes is attached to another record
+- D085 File of its own: a file whose copy fails stays as it was, logged, and the migration goes on
+- D086 Not kept: a held PDF with JavaScript, and one cut off after 100 bytes, is listed as not kept, and the intake is Waiting
+- D087 Reading ended: a database error, and the end of the job's time, as a held file is stored give Failed, "reading stopped"
+- D088 At most 100: of 101 held files, 100 are kept and one row lists 1 further file as not kept
+- D089 At most 100: with the 6 minutes for reading up, no held file is kept, and one row lists the 2 as not kept, the time being up
+- D090 Private: the app has no page that shows a received or held file (inspection)
 
 #### REQ-003-PRS-F010: Our company recognized
 
@@ -394,12 +387,11 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- BT-48: on a site with two companies, a BT-48 recognizes its company
-- Wait: on a site with two companies, a BT-48 that matches none gives Waiting even where the buyer's name matches
-- No BT-48: on a site with one company, an e-invoice without BT-48 and with an unknown buyer name gets that company and the warning
-- No BT-48: on a site with two companies, an e-invoice without BT-48 gets the company its buyer's name names, and one naming neither waits (`test_two_companies_are_told_apart_by_name`)
-- Wait: on a site with one company, an e-invoice with another company's BT-48 gives Waiting
-- `test_company`, in a bench
+- D091 BT-48: on a site with two companies, a BT-48 recognizes its company
+- D092 Wait: on a site with two companies, a BT-48 that matches none gives Waiting even where the buyer's name matches
+- D093 No BT-48: on a site with one company, an e-invoice without BT-48 and with an unknown buyer name gets that company and the warning
+- D094 No BT-48: on a site with two companies, an e-invoice without BT-48 gets the company its buyer's name names, and one naming neither waits
+- D095 Wait: on a site with one company, an e-invoice with another company's BT-48 gives Waiting
 
 #### REQ-003-PRS-F011: The supplier recognized
 
@@ -422,19 +414,18 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Steps: BT-31, BT-32, the name and the account, as IBAN or as account number, each recognize their supplier (`test_an_account_number_recognizes_its_supplier`)
-- Steps: a VAT identifier stored with spaces matches one stated without
-- Wait: two suppliers with the same name give Waiting
-- Steps: the IBAN of a disabled bank account, or of an e-invoice naming another payee, recognizes none
-- Wait: a supplier found by name whose tax ID differs from BT-31 gives Waiting with both named
-- Tax ID: a supplier found by name whose tax ID is empty is recognized and offered BT-31, also once its draft is made, but not once the draft names another supplier, is cancelled or deleted, nor on a closed intake, nor where another supplier holds it
-- Steps: a disabled supplier isn't recognized
-- Choose: the operator's choice of a supplier on a waiting intake lets it make the draft
-- Tax ID: the tax ID is offered only to a user who may change the supplier
-- Tax ID: once the draft is cancelled the tax ID isn't offered, and it is offered again for its amendment
-- Tax ID: a supplier found by name without a tax ID, from an e-invoice that states a tax number (BT-32) and no BT-31, is offered the tax number, and recording it gives the supplier that tax ID (`test_the_tax_number_is_offered_where_no_vat_identifier_is_stated`)
-- Sender: an e-invoice whose seller no step finds stays without a supplier, also where a supplier holds the e-mail's sender address (`test_the_e_mails_sender_does_not_count`)
-- `test_supplier`, `test_the_intake_offers_only_what_its_user_may_do`, `test_the_tax_id_is_offered_also_once_the_draft_is_made`, `test_no_tax_id_is_offered_for_another_supplier_or_a_closed_intake`, `test_no_tax_id_is_offered_for_a_cancelled_draft_or_that_another_supplier_holds`, in a bench
+- D096 Steps: BT-31, BT-32, the name and the account, as IBAN or as account number, each recognize their supplier
+- D097 Steps: a VAT identifier stored with spaces matches one stated without
+- D098 Wait: two suppliers with the same name give Waiting
+- D099 Steps: the IBAN of a disabled bank account, or of an e-invoice naming another payee, recognizes none
+- D100 Wait: a supplier found by name whose tax ID differs from BT-31 gives Waiting with both named
+- D101 Tax ID: a supplier found by name whose tax ID is empty is recognized and offered BT-31, also once its draft is made, but not once the draft names another supplier, is cancelled or deleted, nor on a closed intake, nor where another supplier holds it
+- D102 Steps: a disabled supplier isn't recognized
+- D103 Choose: the operator's choice of a supplier on a waiting intake lets it make the draft
+- D104 Tax ID: the tax ID is offered only to a user who may change the supplier
+- D105 Tax ID: once the draft is cancelled the tax ID isn't offered, and it is offered again for its amendment
+- D106 Tax ID: a supplier found by name without a tax ID, from an e-invoice that states a tax number (BT-32) and no BT-31, is offered the tax number, and recording it gives the supplier that tax ID
+- D107 Sender: an e-invoice whose seller no step finds stays without a supplier, also where a supplier holds the e-mail's sender address
 
 #### REQ-003-PRS-F012: A supplier created by the operator
 
@@ -448,12 +439,11 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Not by the app: no intake ends with a supplier the operator didn't save
-- Offer, Address: the supplier created from an intake has its name, address and tax ID and no bank account, and is the intake's supplier; one whose e-invoice has no seller city (BT-37), or no street (BT-35), is created without an address, and the intake names the missing part, as it does a country code in lower case, which no code list holds
-- Offer: the intake's "Create draft" then makes the draft
-- Offer: creating the supplier is offered only to a user who may create suppliers, and not for an e-invoice without the seller's name
-- Offer: an intake whose supplier is recognized offers no supplier to create, and creating one is refused (`test_a_supplier_is_created_only_for_an_intake_waiting_for_one`)
-- `test_no_supplier_is_offered_without_the_sellers_name`, `test_supplier_from_intake`, `test_a_supplier_without_a_city_or_street_is_created_without_an_address`, `test_the_intake_offers_only_what_its_user_may_do`, in a bench
+- D108 Not by the app: no intake ends with a supplier the operator didn't save
+- D109 Offer, Address: the supplier created from an intake has its name, address and tax ID and no bank account, and is the intake's supplier; one whose e-invoice has no seller city (BT-37), or no street (BT-35), is created without an address, and the intake names the missing part, as it does a country code in lower case, which no code list holds
+- D110 Offer: the intake's "Create draft" then makes the draft
+- D111 Offer: creating the supplier is offered only to a user who may create suppliers, and not for an e-invoice without the seller's name
+- D112 Offer: an intake whose supplier is recognized offers no supplier to create, and creating one is refused
 
 #### REQ-003-PRS-F013: The same file again
 
@@ -466,11 +456,10 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Duplicate: the same XML uploaded twice, with the first intake Waiting, gives Duplicate, linked
-- Duplicate: the same XML uploaded again once the first intake's draft is made gives Duplicate, linked to it, and no draft (`test_a_duplicate_of_an_intake_with_its_draft_makes_no_draft`)
-- Duplicate: after the first intake is closed, the same XML is read as a new one
-- Other files: two e-mails with different invoices and the same terms-and-conditions PDF give two drafts
-- `test_duplicates`, in a bench
+- D113 Duplicate: the same XML uploaded twice, with the first intake Waiting, gives Duplicate, linked
+- D114 Duplicate: the same XML uploaded again once the first intake's draft is made gives Duplicate, linked to it, and no draft
+- D115 Duplicate: after the first intake is closed, the same XML is read as a new one
+- D116 Other files: two e-mails with different invoices and the same terms-and-conditions PDF give two drafts
 
 #### REQ-003-PRS-F014: A known invoice number
 
@@ -480,11 +469,10 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- a second file with the same number and supplier gives Waiting with the link, and the operator's "Create draft" makes the draft; with ERPNext's check switched on, that "Create draft" gives Waiting with ERPNext's message
-- an intake doesn't name one read after it, and an older one read again names the newer one (`test_an_older_intake_read_again_names_a_newer_one`)
-- a known number is found also once the operator chooses the supplier of both intakes (`test_a_number_is_known_once_the_operator_chooses_the_supplier`)
-- a purchase invoice of the supplier with the number makes it known, and once cancelled no longer does (`test_a_purchase_invoice_with_the_number_makes_it_known`)
-- `test_known_number`, `TestERPNextRefuses`, in a bench
+- D117: a second file with the same number and supplier gives Waiting with the link, and the operator's "Create draft" makes the draft; with ERPNext's check switched on, that "Create draft" gives Waiting with ERPNext's message
+- D118: an intake doesn't name one read after it, and an older one read again names the newer one
+- D119: a known number is found also once the operator chooses the supplier of both intakes
+- D120: a purchase invoice of the supplier with the number makes it known, and once cancelled no longer does
 
 #### REQ-003-PRS-F015: The draft
 
@@ -524,29 +512,25 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Values: for each row, a test reads an e-invoice that states the term and finds it on the draft, and with the term absent finds what the third column says.
-- Values: a line of quantity 0 and net amount 0 beside a priced one is left out, with the note naming it
-- Values: an e-invoice of lines of quantity 0 and net amount 0 alone waits
-- Values: seven lines of quantity 0 and net amount 0 are named as five and 2 further
-- `test_a_line_of_text_is_left_out`, `test_a_line_of_text_is_left_out_with_a_note`, `test_a_long_list_of_lines_left_out_is_named_in_part`, in a bench
-- Values: a line without an item gives a note naming its row and the cost of goods sold account
-- `test_a_line_without_an_item_is_noted`, in a bench
-- Other codes: an e-invoice in a currency that isn't enabled waits, naming it, and no draft is made (`test_a_disabled_currency_waits`, in a bench)
-- Values: two payment terms, each with its due date and a partial amount, adding up to the grand total, give two schedule rows with their due dates, amounts and terms, and no discount
-- Values: terms whose amounts don't add up give ERPNext's schedule and a warning naming them, and so do rows ERPNext refuses and rows a cent off the draft's grand total
-- Values: a single term with a Skonto and no partial amount gives no rows and no warning
-- `test_payment_terms_give_the_payment_schedule`, `test_payment_terms_that_dont_add_up_leave_erpnexts_schedule`, `test_a_schedule_erpnext_refuses_leaves_erpnexts_own`, `test_a_schedule_a_cent_off_leaves_erpnexts_own`, in a bench
-- Values: an e-invoice naming its purchase order and the supplier's sales order, with their dates, gives remarks starting with ERPNext's "Against Supplier Invoice" and naming both
-- Values: a line's delivery note gives its reference and date on the line
-- Values: an EXTENDED invoice's freight charge gives a line with the freight's amount and the item tax template of its VAT category, and the draft's totals match the e-invoice's
-- `test_orders_delivery_notes_and_logistics_charges_reach_the_draft`, in a bench
-- Values: a due date later than the supplier's payment terms allow gives ERPNext's due date and the warning naming BT-9
-- Values: a freight charge gives a line named after its reason, in the Default Stock UOM, with the company's Default Cost of Goods Sold Account
-- Notes: the draft's notes, as a line without an item, and the intake's warnings show at the top of the draft until it is submitted, as stated, and not on its amendment (`test_the_drafts_notes_show_at_its_top`, in a bench)
-- Draft: an e-invoice whose company and supplier are recognized is Draft made once read, without "Create draft"
-- Values: the draft has the e-invoice attached
-- Submit: no draft is ever submitted by the app
-- `test_draft`, in a bench
+- D121 Values: for each row, a test reads an e-invoice that states the term and finds it on the draft, and with the term absent finds what the third column says.
+- D122 Values: a line of quantity 0 and net amount 0 beside a priced one is left out, with the note naming it
+- D123 Values: an e-invoice of lines of quantity 0 and net amount 0 alone waits
+- D124 Values: seven lines of quantity 0 and net amount 0 are named as five and 2 further
+- D125 Values: a line without an item gives a note naming its row and the cost of goods sold account
+- D126 Other codes: an e-invoice in a currency that isn't enabled waits, naming it, and no draft is made
+- D127 Values: two payment terms, each with its due date and a partial amount, adding up to the grand total, give two schedule rows with their due dates, amounts and terms, and no discount
+- D128 Values: terms whose amounts don't add up give ERPNext's schedule and a warning naming them, and so do rows ERPNext refuses and rows a cent off the draft's grand total
+- D129 Values: a single term with a Skonto and no partial amount gives no rows and no warning
+- D130 Values: an e-invoice naming its purchase order and the supplier's sales order, with their dates, gives remarks starting with ERPNext's "Against Supplier Invoice" and naming both
+- D131 Values: a line's delivery note gives its reference and date on the line
+- D132 Values: an EXTENDED invoice's freight charge gives a line with the freight's amount and the item tax template of its VAT category, and the draft's totals match the e-invoice's
+- D133 Values: a due date later than the supplier's payment terms allow gives ERPNext's due date and the warning naming BT-9
+- D276 Values: a due date before the invoice date gives ERPNext's due date and the warning naming BT-9
+- D134 Values: a freight charge gives a line named after its reason, in the Default Stock UOM, with the company's Default Cost of Goods Sold Account
+- D135 Notes: the draft's notes, as a line without an item, and the intake's warnings show at the top of the draft until it is submitted, as stated, and not on its amendment
+- D136 Draft: an e-invoice whose company and supplier are recognized is Draft made once read, without "Create draft"
+- D137 Values: the draft has the e-invoice attached
+- D138 Submit: no draft is ever submitted by the app
 
 #### REQ-003-PRS-F027: Units and rates of the lines
 
@@ -563,25 +547,22 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Rate: a line of 3 at a net price of 250.00 per 100, net amount 7.50, gives the rate 2.50
-- Rate: a line of 3 at 3.33, net amount 10.00, gives the rate 3.33 and the report naming BT-131 and the field
-- Rate: a line of 0.25 at 85.50, net amount 21.38, gives the rate 85.50 and no report
-- Rate: a line of 0.25 at 85.50, net amount 21.38, gives on a credit note the rate 85.52, its net amount per the quantity, as ERPNext's default rounding rounds the negative half cent toward 0
-- Rate: with Banker's Rounding, which Frappe's setup wizard sets, a line of 0.5 at 85.25, net amount 42.63, gives the rate 85.26, its net amount per the quantity
-- Rate: with Banker's Rounding, a line of 1.75 at 85.50, net amount 149.63, gives the rate rounded with the report naming BT-131
-- Rate: with Banker's Rounding, a credit note of 0.25 at 85.50, net amount 21.38, gives the rate 85.50
-- Rate: with Banker's Rounding, an invoice of −0.25 at 85.50 with a net total of −21.38 gives the rate 85.50
-- Rate: with Commercial Rounding, the credit note of 0.25 at 85.50, net amount 21.38, gives the rate 85.50 too
-- `test_a_price_times_a_fraction_keeps_the_price`, `test_the_sites_rounding_decides_the_rate`
-- Rate: with Banker's Rounding set on the site, a line of 0.5 at 85.25, net amount 42.63, gives the draft the rate 85.26
-- Rate, ERPNext's amount: with Commercial Rounding, a line of 0.7 at 10.45, net amount 7.32, keeps the rate 10.45, and ERPNext's amount of 7.31 gives the note naming the line and both amounts
-- `test_the_sites_rounding_decides_the_draft_rate`, `test_a_line_erpnext_computes_otherwise_is_noted`, in a bench
-- Rows: an e-invoice whose second line, after a line of quantity 0 and net amount 0, has no unit code waits naming row 2
-- `test_a_line_of_text_is_left_out`
-- Unit: with "Nos" and "Stk" both carrying `H87`, a line of an item whose stock unit is "Stk" gets "Stk", and a line without an item gives Waiting, naming `H87` by its name in the reason and the row to pick in; the operator's pick of "Nos" then makes the draft (`test_the_unit_to_pick_is_named`, in a bench)
-- Unit: a line whose code no unit carries waits, and the operator's pick of a unit makes the draft (`test_a_unit_code_from_the_file_is_escaped_and_cut`, in a bench)
-- Stock unit: a line of 1.5 `HUR` without an item gives a line of 1.5 hours whose stock unit is the hour, at a conversion factor of 1
-- No conversion: a line of hours of a recognized service item whose stock unit is "Nos" and that has no conversion for the hour gives the note naming the line, the hour and "Nos" (`test_a_unit_the_item_has_no_conversion_for_is_noted`, in a bench)
+- D139 Rate: a line of 3 at a net price of 250.00 per 100, net amount 7.50, gives the rate 2.50
+- D140 Rate: a line of 3 at 3.33, net amount 10.00, gives the rate 3.33 and the report naming BT-131 and the field
+- D141 Rate: a line of 0.25 at 85.50, net amount 21.38, gives the rate 85.50 and no report
+- D142 Rate: a line of 0.25 at 85.50, net amount 21.38, gives on a credit note the rate 85.52, its net amount per the quantity, as ERPNext's default rounding rounds the negative half cent toward 0
+- D143 Rate: with Banker's Rounding, which Frappe's setup wizard sets, a line of 0.5 at 85.25, net amount 42.63, gives the rate 85.26, its net amount per the quantity
+- D144 Rate: with Banker's Rounding, a line of 1.75 at 85.50, net amount 149.63, gives the rate rounded with the report naming BT-131
+- D145 Rate: with Banker's Rounding, a credit note of 0.25 at 85.50, net amount 21.38, gives the rate 85.50
+- D146 Rate: with Banker's Rounding, an invoice of −0.25 at 85.50 with a net total of −21.38 gives the rate 85.50
+- D147 Rate: with Commercial Rounding, the credit note of 0.25 at 85.50, net amount 21.38, gives the rate 85.50 too
+- D148 Rate: with Banker's Rounding set on the site, a line of 0.5 at 85.25, net amount 42.63, gives the draft the rate 85.26
+- D149 Rate, ERPNext's amount: with Commercial Rounding, a line of 0.7 at 10.45, net amount 7.32, keeps the rate 10.45, and ERPNext's amount of 7.31 gives the note naming the line and both amounts
+- D150 Rows: an e-invoice whose second line, after a line of quantity 0 and net amount 0, has no unit code waits naming row 2
+- D151 Unit: with "Nos" and "Stk" both carrying `H87`, a line of an item whose stock unit is "Stk" gets "Stk", and a line without an item gives Waiting, naming `H87` by its name in the reason and the row to pick in; the operator's pick of "Nos" then makes the draft
+- D152 Unit: a line whose code no unit carries waits, and the operator's pick of a unit makes the draft
+- D153 Stock unit: a line of 1.5 `HUR` without an item gives a line of 1.5 hours whose stock unit is the hour, at a conversion factor of 1
+- D154 No conversion: a line of hours of a recognized service item whose stock unit is "Nos" and that has no conversion for the hour gives the note naming the line, the hour and "Nos"
 
 #### REQ-003-PRS-F028: Type of document
 
@@ -596,15 +577,14 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Negative credit note: a credit note with a negative net total waits, naming its type code and net total (`test_a_credit_note_with_a_negative_net_total_waits`)
-- Other type code: a corrected invoice (`384`) correcting R-1 waits, naming R-1 and "Create draft", whose draft's remarks name R-1
-- `test_a_corrected_invoice_names_what_it_corrects`, in a bench
-- Other type code: a corrected invoice (`384`) correcting R-1 from a supplier not recognized, with the supplier then chosen, waits at the operator's first "Create draft", naming `384` and R-1, and saying to check the type code, and the next makes an invoice of it; once that draft is deleted, the next "Create draft" names them again, and the one after makes the invoice anew (`test_create_draft_names_the_type_code_first`, in a bench)
-- Other type code: an e-invoice of type `389` waits naming `389`, and "Create draft" makes an invoice of it (`test_another_type_code_waits_and_the_operator_makes_the_draft`, in a bench)
-- Return: a credit note `381` naming invoice `RE-1001` gives a return against no purchase invoice, with negative quantities, an allowance of 20.00 as an additional discount of −20.00, and `RE-1001` in its remarks (the mapping's `test_a_credit_note_gives_a_return_with_negative_quantities_naming_what_it_corrects`)
-- Invoice: an invoice `380` naming `RE-1001` gives an invoice that refers to `RE-1001` in its remarks
-- Return: an invoice `384` with a negative net total gives a return
-- Other type code: an invoice `384` with a positive net total gives Waiting naming the code
+- D155 Negative credit note: a credit note with a negative net total waits, naming its type code and net total
+- D156 Other type code: a corrected invoice (`384`) correcting R-1 waits, naming R-1 and "Create draft", whose draft's remarks name R-1
+- D157 Other type code: a corrected invoice (`384`) correcting R-1 from a supplier not recognized, with the supplier then chosen, waits at the operator's first "Create draft", naming `384` and R-1, and saying to check the type code, and the next makes an invoice of it; once that draft is deleted, the next "Create draft" names them again, and the one after makes the invoice anew
+- D158 Other type code: an e-invoice of type `389` waits naming `389`, and "Create draft" makes an invoice of it
+- D159 Return: a credit note `381` naming invoice `RE-1001` gives a return against no purchase invoice, with negative quantities, an allowance of 20.00 as an additional discount of −20.00, and `RE-1001` in its remarks
+- D160 Invoice: an invoice `380` naming `RE-1001` gives an invoice that refers to `RE-1001` in its remarks
+- D161 Return: an invoice `384` with a negative net total gives a return
+- D162 Other type code: an invoice `384` with a positive net total gives Waiting naming the code
 
 #### REQ-003-PRS-F029: E-invoice without lines
 
@@ -614,13 +594,12 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- an e-invoice without lines whose VAT breakdown holds `S` at 19 % on 200.00 and `S` at 7 % on 100.00, with a document allowance, gives two lines of 200.00 and 100.00 named after the invoice number, the category and the rate, with the item tax template of their rate, no additional discount, the note that the e-invoice states no lines, and the draft's totals matching the e-invoice's
-- an e-invoice without lines and without a breakdown gives one line at its total without VAT
-- a credit note without lines gives a return of −1
-- an e-invoice with neither lines nor a total without VAT waits, naming both, and one with a group without its taxable amount waits, naming the group and no row
-- an invoice number holding `<` is written into the line's name and description as their fields keep text, once
-- a finding naming BT-116 names the Rate of the draft's lines where the e-invoice states no lines, and no field where it does (the mapping's `test_a_finding_on_a_groups_taxable_amount_names_the_rate_without_lines`)
-- `test_an_e_invoice_without_lines_gives_a_draft_of_its_totals`, in a bench; the mapping's, `tests/test_purchase_invoice.py`
+- D163: an e-invoice without lines whose VAT breakdown holds `S` at 19 % on 200.00 and `S` at 7 % on 100.00, with a document allowance, gives two lines of 200.00 and 100.00 named after the invoice number, the category and the rate, with the item tax template of their rate, no additional discount, the note that the e-invoice states no lines, and the draft's totals matching the e-invoice's
+- D164: an e-invoice without lines and without a breakdown gives one line at its total without VAT
+- D165: a credit note without lines gives a return of −1
+- D166: an e-invoice with neither lines nor a total without VAT waits, naming both, and one with a group without its taxable amount waits, naming the group and no row
+- D167: an invoice number holding `<` is written into the line's name and description as their fields keep text, once
+- D168: a finding naming BT-116 names the Rate of the draft's lines where the e-invoice states no lines, and no field where it does
 
 #### REQ-003-PRS-F016: What ERPNext refuses
 
@@ -633,10 +612,9 @@ The personas are REQ-001's.
 
 **Definition of Done**: each of these gives Waiting with ERPNext's message and no draft:
 
-- Refused: a line without an item for a company without a Default Cost of Goods Sold Account
-- Refused: with ERPNext's check of supplier invoice numbers switched on, a known invoice number the operator makes the draft of
-- Permissions: a draft a user may not make for its supplier names the supplier and the user, not only that permission is refused
-- `test_erpnext_refuses`, `test_a_draft_refused_for_permissions_says_why_and_whose`, in a bench
+- D169 Refused: a line without an item for a company without a Default Cost of Goods Sold Account
+- D170 Refused: with ERPNext's check of supplier invoice numbers switched on, a known invoice number the operator makes the draft of
+- D171 Permissions: a draft a user may not make for its supplier names the supplier and the user, not only that permission is refused
 
 #### REQ-003-PRS-F017: The items recognized
 
@@ -652,16 +630,15 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Steps: each of the three identifiers recognizes its item
-- Steps: an item code, and a supplier part number, in another letter case recognize no item (`test_an_item_erpnext_does_not_buy_or_a_code_in_other_case_is_not_recognized`, `test_a_part_number_another_item_has_in_other_case_is_learnt`)
-- None recognized: an unknown one leaves the line without an item
-- Several: a supplier part number two items carry leaves the line without an item
-- Items that count: the barcode of a disabled item leaves the line without an item
-- Items that count: the code of an item that isn't a purchase item leaves the line without an item
-- Items that count: the code of an item that has variants leaves the line without an item (`test_an_item_that_has_variants_is_not_recognized`)
-- Items that count: a supplier part number of a disabled item, with the line's barcode on another item, gives that item
-- Rate: a recognized item with a buying price of its own keeps the e-invoice's rate
-- `test_items`, in a bench
+- D172 Steps: each of the three identifiers recognizes its item
+- D173 Steps: an item code, and a supplier part number, in another letter case recognize no item
+- D174 None recognized: an unknown one leaves the line without an item
+- D175 Several: a supplier part number two items carry leaves the line without an item
+- D176 Items that count: the barcode of a disabled item leaves the line without an item
+- D177 Items that count: the code of an item that isn't a purchase item leaves the line without an item
+- D178 Items that count: the code of an item that has variants leaves the line without an item
+- D179 Items that count: a supplier part number of a disabled item, with the line's barcode on another item, gives that item
+- D180 Rate: a recognized item with a buying price of its own keeps the e-invoice's rate
 
 #### REQ-003-PRS-F018: Supplier part numbers learnt
 
@@ -677,12 +654,11 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Record, Note: after the reviewer sets an item on a line without one and submits, the next e-invoice with that identifier recognizes it, and the item notes the purchase invoice
-- Record: an item with a part number for the supplier keeps it
-- Record: a number another item has for the supplier stays with that item alone, unless that item is disabled, also where that item, or the line, holds it as received, with a `<` before a letter (REQ-003-PRS-NF004)
-- Record: a number another item holds only in another case, which doesn't recognize it, is learnt (`test_a_part_number_another_item_has_in_other_case_is_learnt`)
-- Record: a user who may not edit the item submits without the number recorded
-- `test_part_numbers`, in a bench
+- D181 Record, Note: after the reviewer sets an item on a line without one and submits, the next e-invoice with that identifier recognizes it, and the item notes the purchase invoice
+- D182 Record: an item with a part number for the supplier keeps it
+- D183 Record: a number another item has for the supplier stays with that item alone, unless that item is disabled, also where that item, or the line, holds it as received, with a `<` before a letter (REQ-003-PRS-NF004)
+- D184 Record: a number another item holds only in another case, which doesn't recognize it, is learnt
+- D185 Record: a user who may not edit the item submits without the number recorded
 
 #### REQ-003-PRS-F019: The IBAN warning
 
@@ -696,23 +672,21 @@ The personas are REQ-001's.
 
 **Definition of Done**:
 
-- Warning: an e-invoice with an IBAN the supplier has shows no warning
-- Warning: one with another IBAN shows it on intake and draft
-- Warning: one whose IBAN is only on a disabled bank account shows it on intake and draft
-- Warning: one for a supplier without bank accounts shows it on intake and draft
-- Warning: one with two accounts, one unknown, names that one
-- Warning: a credit note with an unknown IBAN shows none, nor does an invoice with an amount due of 0 (the mapping's `test_a_credit_note_asks_for_no_payment`)
-- Warning: one paid to a payee other than the seller names the payee on the intake (`test_the_warning_names_another_payee`)
-- Warning: one with the payment means `59` warns of the direct debit alone, not of the IBAN (`test_an_invoice_collected_warns_only_of_that`)
-- Add: after the operator adds the account from the warning, on the intake or the draft, the next e-invoice with it shows none
-- Add: adding the account is offered only to a user who may create bank accounts
-- Add: it is offered on an intake in Draft made, but not once its draft names another supplier, nor on a closed intake, nor on a cancelled draft or an amendment of it while the intake is closed, while the warning stays
-- Add: it is offered on a waiting intake, but not once it is closed or its draft deleted
-- Add: on an intake whose draft is cancelled, it is offered again once an amendment of the draft names the supplier
-- `test_no_bank_account_is_offered_for_another_supplier_or_a_rejected_invoice`, `test_a_waiting_intake_offers_the_account_until_rejected`, in a bench
-- Add, Bank: the dialog says why an account changed by an invoice is to be checked with the supplier by other means, and, without the bank of the BIC, to choose the bank, which a System Manager adds (inspection)
-- Bank: the account comes with the bank of its BIC, also written in 8 characters, and none where no bank has it
-- `test_the_bank_of_the_bic_is_offered`, `test_iban_warning`, `test_the_intake_offers_only_what_its_user_may_do`, in a bench; the mapping's `test_accounts_the_supplier_doesnt_hold_are_named_with_another_payee`
+- D186 Warning: an e-invoice with an IBAN the supplier has shows no warning
+- D187 Warning: one with another IBAN shows it on intake and draft
+- D188 Warning: one whose IBAN is only on a disabled bank account shows it on intake and draft
+- D189 Warning: one for a supplier without bank accounts shows it on intake and draft
+- D190 Warning: one with two accounts, one unknown, names that one
+- D191 Warning: a credit note with an unknown IBAN shows none, nor does an invoice with an amount due of 0
+- D192 Warning: one paid to a payee other than the seller names the payee on the intake
+- D193 Warning: one with the payment means `59` warns of the direct debit alone, not of the IBAN
+- D194 Add: after the operator adds the account from the warning, on the intake or the draft, the next e-invoice with it shows none
+- D195 Add: adding the account is offered only to a user who may create bank accounts
+- D196 Add: it is offered on an intake in Draft made, but not once its draft names another supplier, nor on a closed intake, nor on a cancelled draft or an amendment of it while the intake is closed, while the warning stays
+- D197 Add: it is offered on a waiting intake, but not once it is closed or its draft deleted
+- D198 Add: on an intake whose draft is cancelled, it is offered again once an amendment of the draft names the supplier
+- D199 Add, Bank: the dialog says why an account changed by an invoice is to be checked with the supplier by other means, and, without the bank of the BIC, to choose the bank, which a System Manager adds (inspection)
+- D200 Bank: the account comes with the bank of its BIC, also written in 8 characters, and none where no bank has it
 
 #### REQ-003-PRS-F020: The taxes
 
@@ -733,21 +707,20 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- Purchase template, Item tax templates: with ERPNext's German setup, an e-invoice at 19 % `S` gets the purchase template linked to `S` and on its line the item tax template linked to `S` holding 19 %, and ERPNext computes its VAT
-- Item tax templates: with a purchase template holding 19 %, one with lines at 19 % and 7 % gets that template, and only the 7 % line and a 7 % charge get the item tax template holding 7 %
-- `AE` or `K`: one at 0 % `AE`, and one at 0 % `K`, gets the template linked to its category and, with ERPNext's German setup, the note that the reviewer chooses the item tax template (`test_reverse_charge_gets_the_template_linked_to_its_category`)
-- Other categories: an `AE` line beside lines at 19 % `S` gets the note that the reviewer checks each line, whatever templates are linked
-- Other categories: an `S` line beside lines in `AE` gets the note that the reviewer checks each line, whatever templates are linked
-- Item's own template: an item whose own template is the one for 19 %, on a line at 7 %, gets the note naming its row
-- Setting: with the setting on, ERPNext's German setup's 133 % makes the intake and the draft name the setting (`test_taxes_erpnext_adds_from_the_item_templates_are_named`), and with it off they don't; with it on and a purchase template per rate, a draft whose VAT agrees with the e-invoice's doesn't name it, also where the e-invoice has a rounding amount (BT-114) the draft doesn't make (`test_a_template_per_rate_leaves_only_other_rates_to_item_templates`)
-- No template: one at `Z` with no linked template gets none and the reason, naming `Z` by its name, on the intake and the draft
-- No template: a disabled purchase template linked to `AE` doesn't count, and the intake says why (`test_a_disabled_template_does_not_count`)
-- Purchase template: of two groups of equal taxable amount, the first in the e-invoice's order gives the template (the mapping's `test_the_main_vat_group_has_the_largest_taxable_amount`)
-- Default: of two purchase templates linked to `S`, both at 0 %, the default one
-- No template: of two purchase templates linked to `S`, both at 0 %, without a default neither, naming both
-- Default: at 16 %, neither of a default one holding 19 % and one at 0 %
-- Default: of two purchase templates linked to `AE`, the default holding 19 % and −19 % and the other at 0 %, the default (`test_outside_s_the_default_is_taken_whatever_its_rates`)
-- `test_taxes`, `test_a_category_without_a_template_says_so`, `test_of_several_templates_the_default`, in a bench
+- D201 Purchase template, Item tax templates: with ERPNext's German setup, an e-invoice at 19 % `S` gets the purchase template linked to `S` and on its line the item tax template linked to `S` holding 19 %, and ERPNext computes its VAT
+- D202 Item tax templates: with a purchase template holding 19 %, one with lines at 19 % and 7 % gets that template, and only the 7 % line and a 7 % charge get the item tax template holding 7 %
+- D203 `AE` or `K`: one at 0 % `AE`, and one at 0 % `K`, gets the template linked to its category and, with ERPNext's German setup, the note that the reviewer chooses the item tax template
+- D204 Other categories: an `AE` line beside lines at 19 % `S` gets the note that the reviewer checks each line, whatever templates are linked
+- D205 Other categories: an `S` line beside lines in `AE` gets the note that the reviewer checks each line, whatever templates are linked
+- D206 Item's own template: an item whose own template is the one for 19 %, on a line at 7 %, gets the note naming its row
+- D207 Setting: with the setting on, ERPNext's German setup's 133 % makes the intake and the draft name the setting, and with it off they don't; with it on and a purchase template per rate, a draft whose VAT agrees with the e-invoice's doesn't name it, also where the e-invoice has a rounding amount (BT-114) the draft doesn't make
+- D208 No template: one at `Z` with no linked template gets none and the reason, naming `Z` by its name, on the intake and the draft
+- D209 No template: a disabled purchase template linked to `AE` doesn't count, and the intake says why
+- D210 Purchase template: of two groups of equal taxable amount, the first in the e-invoice's order gives the template
+- D211 Default: of two purchase templates linked to `S`, both at 0 %, the default one
+- D212 No template: of two purchase templates linked to `S`, both at 0 %, without a default neither, naming both
+- D213 Default: at 16 %, neither of a default one holding 19 % and one at 0 %
+- D214 Default: of two purchase templates linked to `AE`, the default holding 19 % and −19 % and the other at 0 %, the default
 
 #### REQ-003-PRS-F021: The totals check
 
@@ -761,14 +734,13 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- a draft that matches shows no difference
-- one whose tax template the reviewer changes to another rate shows the differing totals with both values
-- a USD invoice whose BT-111 differs from ERPNext's converted tax shows that difference
-- one with a rounding amount of 0.40 that ERPNext doesn't round shows the rounding adjustment with both values
-- a credit note that matches shows no difference, its totals compared in ERPNext's signs (`test_a_credit_notes_totals_are_compared_in_erpnexts_signs`)
-- once submitted, a draft whose totals differ shows no difference (`test_the_totals_that_differ_show_only_until_the_draft_is_submitted`)
-- an amount due without a rounding amount is compared with a rounding adjustment of 0, and none is compared without an amount due (the mapping's `test_the_rounding_is_checked_where_the_amount_due_is_stated`)
-- `test_totals`, `test_a_rounding_erpnext_doesnt_make_is_shown`, in a bench
+- D215: a draft that matches shows no difference
+- D216: one whose tax template the reviewer changes to another rate shows the differing totals with both values
+- D217: a USD invoice whose BT-111 differs from ERPNext's converted tax shows that difference
+- D218: one with a rounding amount of 0.40 that ERPNext doesn't round shows the rounding adjustment with both values
+- D219: a credit note that matches shows no difference, its totals compared in ERPNext's signs
+- D220: once submitted, a draft whose totals differ shows no difference
+- D221: an amount due without a rounding amount is compared with a rounding adjustment of 0, and none is compared without an amount due
 
 #### REQ-003-PRS-F022: Findings confirmed before submit
 
@@ -782,13 +754,12 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- Tick: submitting such a draft without the tick is refused with the reason, naming the tab, which the draft's top names too
-- Tick, Record: with it, the submit completes and shows the user and time, in fields that are read-only
-- Record: a user and time a save sends are replaced by the app's, and clearing the tick clears them (`test_the_user_and_time_are_the_apps_to_record`)
-- Tick: a draft from an e-invoice with only warnings submits without the tick
-- Tick: one with a `HAFL-VALUE` error, or with "no verdict", needs it
-- Amendment: the amendment of a cancelled one needs it anew
-- `test_findings_checked`, in a bench
+- D222 Tick: submitting such a draft without the tick is refused with the reason, naming the tab, which the draft's top names too
+- D223 Tick, Record: with it, the submit completes and shows the user and time, in fields that are read-only
+- D224 Record: a user and time a save sends are replaced by the app's, and clearing the tick clears them
+- D225 Tick: a draft from an e-invoice with only warnings submits without the tick
+- D226 Tick: one with a `HAFL-VALUE` error, or with "no verdict", needs it
+- D227 Amendment: the amendment of a cancelled one needs it anew
 
 #### REQ-003-PRS-F023: Submitted with its e-invoice
 
@@ -802,11 +773,10 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- Submit: a draft whose e-invoice went missing outside Frappe is refused at submit, saying it is missing, and one whose file was changed on disk, saying it changed since it was kept
-- Attach: the amendment of a cancelled one has the e-invoice attached and submits
-- Attach: one whose intake's e-invoice is gone, as its record or its bytes on disk, or is no longer the intake's own private file, is made without it and refused at submit (`test_an_amendment_without_the_intakes_e_invoice_is_refused_at_submit`, in a bench)
-- Amend another: an amendment, made through Frappe's API, of another company's cancelled purchase invoice, or of one of the same company the user may not read, is refused and keeps no e-invoice, and so is a saved draft made to amend one later, and an amendment whose company is changed
-- `test_submit_with_einvoice`, `test_an_amendment_of_an_invoice_elsewhere_is_refused`, in a bench
+- D228 Submit: a draft whose e-invoice went missing outside Frappe is refused at submit, saying it is missing, and one whose file was changed on disk, saying it changed since it was kept
+- D229 Attach: the amendment of a cancelled one has the e-invoice attached and submits
+- D230 Attach: one whose intake's e-invoice is gone, as its record or its bytes on disk, or is no longer the intake's own private file, is made without it and refused at submit
+- D231 Amend another: an amendment, made through Frappe's API, of another company's cancelled purchase invoice, or of one of the same company the user may not read, is refused and keeps no e-invoice, and so is a saved draft made to amend one later, and an amendment whose company is changed
 
 #### REQ-003-PRS-F024: Paid or collected already
 
@@ -816,12 +786,11 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- an e-invoice with a prepaid amount, and one with the means `59`, each show the warning on intake and draft, the latter naming `59` by its name
-- one with the means `58` and nothing prepaid shows none
-- one with the means `10` warns to check whether it was paid in cash
-- one with a card's means, `48`, `54` or `55`, warns that the supplier collects it, and of no account to pay to (the mapping's `test_a_card_payment_is_collected_already`)
-- a credit note with the means `59` shows none
-- `test_paid_warning`, `test_a_credit_note_asks_for_no_payment`, in a bench
+- D232: an e-invoice with a prepaid amount, and one with the means `59`, each show the warning on intake and draft, the latter naming `59` by its name
+- D233: one with the means `58` and nothing prepaid shows none
+- D234: one with the means `10` warns to check whether it was paid in cash
+- D235: one with a card's means, `48`, `54` or `55`, warns that the supplier collects it, and of no account to pay to
+- D236: a credit note with the means `59` shows none
 
 #### REQ-003-PRS-F025: Skonto
 
@@ -840,18 +809,18 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- Discounts, Warning, What to enter: An e-invoice dated 2026-11-02, due 2026-12-02, with `#SKONTO#TAGE=10#PROZENT=2.00#` shows 2 %, 10 days and 2026-11-12 on the intake and the draft; the draft's schedule has no discount, and the draft shows the warning naming BT-20, 2 % and 2026-11-12, as the discount and the discount date to enter; once the reviewer enters "Percentage", 2 and 2026-11-12 on the row, the warning is gone, and the submitted purchase invoice and its amendment show the Skonto; with `#BASISBETRAG=` set to the amount due, the same.
-- Warning: With the supplier's payment terms template, once the schedule is replaced by the template's rows, as ERPNext's form does on a change of the posting date, the warning is back, unless the template's rows give 2 % and 2026-11-12; where they give 3 %, the warning shows.
-- What to enter: One dated today, without BT-9, from a supplier without payment terms, shows the warning saying to move the due date.
-- Discounts, Warning: One with `#SKONTO#TAGE=8#PROZENT=3.00#` and `#SKONTO#TAGE=14#PROZENT=2.00#` shows both, and the warning names 3 % and the eighth day; after the eighth day, 2 % and the fourteenth; after that, none (`test_a_past_skonto_gives_no_warning`, `test_a_past_skonto_shows_without_a_warning`, in a bench).
-- Discounts, Warning: Each of these shows its discounts and no warning:
+- D237 Discounts, Warning, What to enter: An e-invoice dated 2026-11-02, due 2026-12-02, with `#SKONTO#TAGE=10#PROZENT=2.00#` shows 2 %, 10 days and 2026-11-12 on the intake and the draft; the draft's schedule has no discount, and the draft shows the warning naming BT-20, 2 % and 2026-11-12, as the discount and the discount date to enter; once the reviewer enters "Percentage", 2 and 2026-11-12 on the row, the warning is gone, and the submitted purchase invoice and its amendment show the Skonto; with `#BASISBETRAG=` set to the amount due, the same.
+- D238 Warning: With the supplier's payment terms template, once the schedule is replaced by the template's rows, as ERPNext's form does on a change of the posting date, the warning is back, unless the template's rows give 2 % and 2026-11-12; where they give 3 %, the warning shows.
+- D239 What to enter: One dated today, without BT-9, from a supplier without payment terms, shows the warning saying to move the due date.
+- D240 Discounts, Warning: One with `#SKONTO#TAGE=8#PROZENT=3.00#` and `#SKONTO#TAGE=14#PROZENT=2.00#` shows both, and the warning names 3 % and the eighth day; after the eighth day, 2 % and the fourteenth; after that, none.
+- D241 Discounts, Warning: Each of these shows its discounts and no warning:
   - a base amount less than the amount due;
   - an amount paid in advance;
   - a credit note;
   - a draft marked as paid;
   - `TAGE=999999999`, shown without a last day.
-- Discounts, Warning: One without such a line shows no Skonto and no warning, even where the supplier's payment terms give a discount (`test_skonto`, in a bench).
-- Warning: The amendment of a cancelled one shows the warning again once its row's discount is cleared (`test_skonto`, in a bench).
+- D242 Discounts, Warning: One without such a line shows no Skonto and no warning, even where the supplier's payment terms give a discount.
+- D243 Warning: The amendment of a cancelled one shows the warning again once its row's discount is cleared.
 
 #### REQ-003-PRS-F026: The purchase invoice's box
 
@@ -872,16 +841,15 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- Field lines: a draft whose tax template the reviewer changes to another rate shows Total Taxes and Charges and Grand Total, each leading to its field of the draft
-- Field lines: a draft from an e-invoice with a blocking finding names "Findings checked", leading to it
-- Field lines: the Skonto's warning leads to the payment schedule
-- Box, Field lines: for a Purchase User, who may read the draft but neither change it nor read the intake, each such line names the role Accounts User, the tick and the Skonto's warning say what is missing without the step, and the intake has no link
-- Field lines: a field the site lacks gives the line without a link
-- Field lines: a matching draft from an e-invoice without findings shows no line about a field, only the green line
-- Box: a draft shows its findings and the note to tick "Findings checked", its notes, the warnings of the IBAN and of what was paid already, the Skonto and its warning, the totals that differ and the intake (`test_the_drafts_notes_show_at_its_top`, `test_iban_warning`, `test_paid_warning`)
-- Box: the amendment of a cancelled one shows its totals that differ and its Skonto (`test_an_amendment_is_checked_against_its_intake`)
-- `test_a_total_that_differs_leads_to_its_field`, `test_findings_checked`, `test_skonto`, `test_a_reader_who_may_not_change_the_draft_is_told_who_may`, `test_a_reader_is_told_who_may_tick_findings_checked`, `test_a_reader_is_told_who_may_enter_the_skonto`, `test_a_field_the_site_lacks_gives_a_line_without_a_link`, `test_totals`, in a bench
-- Box, Colours, Green line, Field lines: one box, its colours, the green line, no box on a submitted or cancelled one with none of these, and a hidden total leading to its section (inspection)
+- D244 Field lines: a draft whose tax template the reviewer changes to another rate shows Total Taxes and Charges and Grand Total, each leading to its field of the draft
+- D245 Field lines: a draft from an e-invoice with a blocking finding names "Findings checked", leading to it
+- D246 Field lines: the Skonto's warning leads to the payment schedule
+- D247 Box, Field lines: for a Purchase User, who may read the draft but neither change it nor read the intake, each such line names the role Accounts User, the tick and the Skonto's warning say what is missing without the step, and the intake has no link
+- D248 Field lines: a field the site lacks gives the line without a link
+- D249 Field lines: a matching draft from an e-invoice without findings shows no line about a field, only the green line
+- D250 Box: a draft shows its findings and the note to tick "Findings checked", its notes, the warnings of the IBAN and of what was paid already, the Skonto and its warning, the totals that differ and the intake
+- D251 Box: the amendment of a cancelled one shows its totals that differ and its Skonto
+- D252 Box, Colours, Green line, Field lines: one box, its colours, the green line, no box on a submitted or cancelled one with none of these, and a hidden total leading to its section (inspection)
 
 ## PRS — Non-Functional
 
@@ -898,14 +866,13 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- Visible: a user without that permission can neither list nor open an intake nor download its files
-- Visible: an intake without a company is listed for a user who may create purchase invoices for one company, and not for one who may for none (`test_a_user_who_may_not_create_purchase_invoices_sees_no_intake`)
-- Deletable: a user who may delete purchase invoices of one company may delete its intakes but not another company's, and one who may delete none may delete none (`test_an_intake_is_deleted_only_by_who_may_delete_purchase_invoices_of_its_company`)
-- Deletable: deleting an intake whose purchase invoice exists is refused, for the Administrator too, and so is deleting a closed one that holds an e-invoice, also once it is read again, which keeps the reason in its timeline, while one closed without an e-invoice can be deleted (`test_a_closed_intake_with_its_e_invoice_stays`)
-- Deletable: one an earlier version closed holding an e-invoice stays too once the site is migrated, also once it is read again (`test_an_intake_closed_before_stays`)
-- Company: a user who changes the company of another company's intake to their own, or clears it, is refused, and the intake keeps its company, while the same user may choose the company of an intake that has none and change the supplier of their own (`test_no_user_takes_over_another_companys_intake`)
-- Permission to change: a user who may only read it can neither close it, read it again, create its supplier, record its tax ID nor make its draft
-- `test_intake_permissions`, `TestDraft`, `test_a_user_who_may_only_read_an_intake_changes_nothing`, in a bench
+- D253 Visible: a user without that permission can neither list nor open an intake nor download its files
+- D254 Visible: an intake without a company is listed for a user who may create purchase invoices for one company, and not for one who may for none
+- D255 Deletable: a user who may delete purchase invoices of one company may delete its intakes but not another company's, and one who may delete none may delete none
+- D256 Deletable: deleting an intake whose purchase invoice exists is refused, for the Administrator too, and so is deleting a closed one that holds an e-invoice, also once it is read again, which keeps the reason in its timeline, while one closed without an e-invoice can be deleted
+- D257 Deletable: one an earlier version closed holding an e-invoice stays too once the site is migrated, also once it is read again
+- D258 Company: a user who changes the company of another company's intake to their own, or clears it, is refused, and the intake keeps its company, while the same user may choose the company of an intake that has none and change the supplier of their own
+- D259 Permission to change: a user who may only read it can neither close it, read it again, create its supplier, record its tax ID nor make its draft
 
 #### REQ-003-PRS-NF002: What was received, as the app recorded it
 
@@ -922,15 +889,14 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- The app alone, While it waits, Files, Refused: saving an intake with its findings cleared, its purchase invoice, status or what was read changed, or a unit's code changed, is refused, naming the field; so are changing a unit's pick once the intake doesn't wait, and deleting one of the files its rows name, other than with the intake, or attaching such a file to another record
-- While it waits: changing its company, supplier or a unit's pick while it waits saves, as the form sends it, and the timeline shows the change and its user, while a save of the app's keeps none
-- Amend, rename, merge, discard: clearing, or changing to another purchase invoice, what an amendment of a purchase invoice made from an intake amends is refused (`test_what_an_amendment_amends_stays`)
-- Files: a file a user attached to the intake beside them can be deleted
-- Files: pointing another File at one of their files on disk is refused (`test_no_other_file_takes_a_held_files_file_on_disk`)
-- Amend, rename, merge, discard: renaming an intake, its purchase invoice draft, a file it received or a purchase invoice it names as earlier, also forced, merging another purchase invoice into the draft, and discarding an intake are refused
-- Checking: a File stored with bytes that other Files hold, such as a logo in every e-mail's signature, is checked without reading those Files, so that the check takes no longer however many there are (`test_a_file_is_checked_without_the_files_of_its_bytes`)
-- Refused: these tests run as the Administrator, for whom each of the refusals holds
-- `test_what_was_received_is_the_apps`, `test_a_change_of_company_or_supplier_is_kept`, `test_files_are_deleted_only_with_their_record`, `test_intakes_and_their_drafts_keep_their_names`, in a bench
+- D260 The app alone, While it waits, Files, Refused: saving an intake with its findings cleared, its purchase invoice, status or what was read changed, or a unit's code changed, is refused, naming the field; so are changing a unit's pick once the intake doesn't wait, and deleting one of the files its rows name, other than with the intake, or attaching such a file to another record
+- D261 While it waits: changing its company, supplier or a unit's pick while it waits saves, as the form sends it, and the timeline shows the change and its user, while a save of the app's keeps none
+- D262 Amend, rename, merge, discard: clearing, or changing to another purchase invoice, what an amendment of a purchase invoice made from an intake amends is refused
+- D263 Files: a file a user attached to the intake beside them can be deleted
+- D264 Files: pointing another File at one of their files on disk is refused
+- D265 Amend, rename, merge, discard: renaming an intake, its purchase invoice draft, a file it received or a purchase invoice it names as earlier, also forced, merging another purchase invoice into the draft, and discarding an intake are refused
+- D266 Checking: a File stored with bytes that other Files hold, such as a logo in every e-mail's signature, is checked without reading those Files, so that the check takes no longer however many there are
+- D267 Refused: these tests run as the Administrator, for whom each of the refusals holds
 
 #### REQ-003-PRS-NF003: Intakes made only by upload and e-mail
 
@@ -940,8 +906,7 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- inserting an intake through the API is refused, and so is inserting one as an e-mail account does that holds a value other than the sender and the subject
-- `test_what_was_received_is_the_apps`, in a bench
+- D268: inserting an intake through the API is refused, and so is inserting one as an e-mail account does that holds a value other than the sender and the subject
 
 #### REQ-003-PRS-NF004: Text from an e-invoice as text
 
@@ -956,14 +921,13 @@ Disabled templates SHALL NOT count.
 
 **Definition of Done**:
 
-- Tags: an e-invoice whose invoice number is `"<img src=x onerror=alert(1)>"` and whose item name is `Kabel <b>rot</b>` gives a draft with the bill number `"&lt;img src=x onerror=alert(1)>"` and the item name `Kabel &lt;b>rot&lt;/b>`
-- Tags: an item name `Kabel < 2 m` stays as it is
-- Tags, Record names: a supplier created from a seller named `"<svg onload=alert(1)>"` is named `"&lt;svg onload=alert(1)>"`, with its address, whose record name holds no `<` or `>`
-- Saved before: a purchase invoice whose bill number is `R<B` makes an e-invoice numbered `R<B` known
-- Tags: a sales order numbered `AB-<b>9` is named in the remarks as `AB-&lt;b>9` (the mapping's `test_the_orders_are_named_in_the_remarks`)
-- Tags: a supplier created from a seller whose tax number is `12<b>/345` and whose street is `<img src=x onerror=alert(1)>` gets the tax ID `12&lt;b>/345` and the address line `&lt;img src=x onerror=alert(1)>`, and the tax number recorded for a supplier found is written so too (`test_a_suppliers_tax_id_and_address_are_written_as_text`)
-- `test_text_as_text`, `test_a_supplier_is_created_with_its_name_as_text`, `test_a_purchase_invoice_saved_with_markup_in_its_number_makes_it_known`, in a bench
-- Cut: a long item name is cut, kept whole in the description, and an invoice number of 141 characters is one the draft can't take, naming BT-1, so the intake waits as REQ-003-PRS-F001 says (`test_a_long_item_name_is_cut_and_kept_whole_in_the_description`)
+- D269 Tags: an e-invoice whose invoice number is `"<img src=x onerror=alert(1)>"` and whose item name is `Kabel <b>rot</b>` gives a draft with the bill number `"&lt;img src=x onerror=alert(1)>"` and the item name `Kabel &lt;b>rot&lt;/b>`
+- D270 Tags: an item name `Kabel < 2 m` stays as it is
+- D271 Tags, Record names: a supplier created from a seller named `"<svg onload=alert(1)>"` is named `"&lt;svg onload=alert(1)>"`, with its address, whose record name holds no `<` or `>`
+- D272 Saved before: a purchase invoice whose bill number is `R<B` makes an e-invoice numbered `R<B` known
+- D273 Tags: a sales order numbered `AB-<b>9` is named in the remarks as `AB-&lt;b>9`
+- D274 Tags: a supplier created from a seller whose tax number is `12<b>/345` and whose street is `<img src=x onerror=alert(1)>` gets the tax ID `12&lt;b>/345` and the address line `&lt;img src=x onerror=alert(1)>`, and the tax number recorded for a supplier found is written so too
+- D275 Cut: a long item name is cut, kept whole in the description, and an invoice number of 141 characters is one the draft can't take, naming BT-1, so the intake waits as REQ-003-PRS-F001 says
 
 ## Acceptance Criteria
 

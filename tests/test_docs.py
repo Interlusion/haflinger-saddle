@@ -1,5 +1,5 @@
-"""The indexes of the ADRs and the specs match the documents they list, and every requirement
-the repository cites exists."""
+"""The indexes of the ADRs and the specs match the documents they list, every requirement and
+every case of a Definition of Done the repository cites exists, and a test cites each case."""
 
 import re
 import subprocess
@@ -41,6 +41,27 @@ def tracked_text() -> dict[str, str]:
         except UnicodeDecodeError, FileNotFoundError:
             continue  # binary, or deleted but not yet committed
     return texts
+
+
+def keyed_specs() -> dict[str, tuple[int, list[str]]]:
+    """The specs whose cases have keys, by their ID (`REQ-003`): the number of the header's next
+    case key, and the cases of their Definitions of Done, each as its line."""
+    found: dict[str, tuple[int, list[str]]] = {}
+    for spec in SPECS.glob("req-*.md"):
+        text = spec.read_text(encoding="utf-8")
+        following = re.search(r"^\| \*\*Next case key\*\* \| D(\d{3,}) \|$", text, re.M)
+        if following is None:
+            continue
+        done = re.findall(r"^\*\*Definition of Done\*\*(.+?)(?=^#|^\*\*|\Z)", text, re.M | re.S)
+        cases = [line for part in done for line in part.splitlines() if line.startswith("- ")]
+        found[spec.name[:7].upper()] = (int(following[1]), cases)
+    return found
+
+
+def case_keys(cases: list[str]) -> list[str]:
+    """The key each case starts with, or "" where it has none."""
+    keys = [re.match(r"- (D\d{3,})(?=:? )", case) for case in cases]
+    return [key[1] if key else "" for key in keys]
 
 
 def test_the_adr_index_lists_every_adr_with_its_title_status_and_last_change() -> None:
@@ -114,3 +135,47 @@ def test_every_test_a_definition_of_done_names_exists() -> None:
         if name not in known
     }
     assert missing == set()
+
+
+def test_each_case_of_a_keyed_spec_has_a_key_of_its_own_and_names_no_test() -> None:
+    specs = keyed_specs()
+    assert specs
+    for spec, (following, cases) in specs.items():
+        keys = case_keys(cases)
+        assert [case for case, key in zip(cases, keys, strict=True) if not key] == [], spec
+        assert len(set(keys)) == len(keys), f"{spec}: a key given twice"
+        assert max(int(key[1:]) for key in keys) < following, f"{spec}: Next case key"
+        assert [case for case in cases if re.search(r"`(?:test_|Test)\w+`", case)] == [], spec
+
+
+def test_every_case_key_the_repository_cites_exists() -> None:
+    """Keys as they are written outside their spec (`REQ-003-D001`), in any tracked file."""
+    given = {
+        f"{spec}-{key}" for spec, (_, cases) in keyed_specs().items() for key in case_keys(cases)
+    }
+    cited = {
+        f"{name}: {match}"
+        for name, text in tracked_text().items()
+        for match in re.findall(r"(?<![\w-])REQ-\d{3}-D\d{3,}\b", text)
+        if match not in given
+    }
+    assert cited == set()
+
+
+def test_a_test_cites_each_case_of_a_keyed_spec() -> None:
+    """In a comment above it, except a case marked "(inspection)"."""
+    comments = "\n".join(
+        line
+        for name, text in tracked_text().items()
+        if "tests/" in name and name.endswith(".py")
+        for line in text.splitlines()
+        if re.match(r"\s*# REQ-\d{3}-D\d", line)
+    )
+    cited = set(re.findall(r"REQ-\d{3}-D\d{3,}\b", comments))
+    uncited = [
+        f"{spec}: {case}"
+        for spec, (_, cases) in keyed_specs().items()
+        for case, key in zip(cases, case_keys(cases), strict=True)
+        if not case.endswith("(inspection)") and f"{spec}-{key}" not in cited
+    ]
+    assert uncited == []

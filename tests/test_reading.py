@@ -61,6 +61,7 @@ def test_the_german_check_runs_for_a_seller_in_germany_only() -> None:
     assert {finding["list"] for finding in read.findings} <= {"Reading", "Official rules"}
 
 
+# REQ-003-D077
 def test_checks_out_of_time_give_no_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reading, "CHECK_TIME_LIMIT", 0.001)
     read = reading.read_file(ubl_invoice(), timeout=60)
@@ -100,6 +101,7 @@ def test_a_pdf_haflinger_can_not_read_is_refused() -> None:
         reading.read_file(b"%PDF-1.7\n broken", timeout=60)
 
 
+# REQ-003-D072
 def test_a_file_haflinger_finds_too_large_is_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
     """A PDF under the limit whose invoice unpacks beyond it, and an XML file beyond it, the limit
     lowered (REQ-003-PRS-F007, HAFL-ITEM-014)."""
@@ -178,6 +180,7 @@ def test_the_xml_read_is_named_by_its_checksum() -> None:
     assert len(from_xml.xml_sha256) == 64
 
 
+# REQ-003-D077
 def test_what_was_read_is_kept_where_the_time_ends_during_a_check() -> None:
     read_line = {
         "outcome": "read",
@@ -254,6 +257,7 @@ def test_what_was_read_in_an_older_form_is_refused_to_be_read_again() -> None:
         invoice_of_read({"supporting_documents": [{"attachment": {"content": "3 bytes"}}]})
 
 
+# REQ-003-D076
 def test_a_pdf_haflinger_stops_looking_in_for_its_time_is_out_of_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -291,12 +295,14 @@ def test_the_child_names_each_check_it_did() -> None:
     assert [line.get("list") for line in lines[1:]] == ["Official rules", "German VAT check"]
 
 
+# REQ-003-D073
 def test_what_was_read_beyond_the_limit_is_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reading, "MAX_VALUES", 100)
     with pytest.raises(reading.TooLarge, match="what was read"):
         reading.read_file(ubl_invoice(), timeout=60)
 
 
+# REQ-003-D062
 @pytest.mark.skipif(not Path("/proc/self/oom_score_adj").exists(), reason="Linux only")
 def test_the_reading_is_ended_first_for_memory() -> None:
     # The child, and a process it starts, as Saxon's worker.

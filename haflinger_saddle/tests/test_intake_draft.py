@@ -78,6 +78,7 @@ class TestDraft(DraftTestCase):
     def by_number(self, number: str):
         return frappe.get_doc(DOCTYPE, {"invoice_number": number})
 
+    # REQ-003-D032
     def test_a_deadlock_in_the_draft_step_keeps_the_reading(self):
         keep = kept.keep
         written: list[str] = []
@@ -97,6 +98,7 @@ class TestDraft(DraftTestCase):
         (path,) = written
         self.assertFalse(os.path.exists(path))
 
+    # REQ-003-D033
     def test_a_deadlock_in_one_draft_keeps_the_others(self):
         first, second = self.unique("R"), self.unique("R")
         doc = self.received(
@@ -115,6 +117,7 @@ class TestDraft(DraftTestCase):
         self.assertTrue(frappe.db.exists(PURCHASE_INVOICE, self.by_number(first).purchase_invoice))
         self.assertIn("Error Log", self.by_number(second).draft_reason)
 
+    # REQ-003-D033
     def test_the_jobs_time_ending_in_one_draft_leaves_the_others_waiting(self):
         numbers = self.unique("R"), self.unique("R")
         doc = self.received(
@@ -143,6 +146,7 @@ class TestDraft(DraftTestCase):
             self.assertEqual(each.status, "Waiting")
             self.assertIsNone(each.reading_started)
 
+    # REQ-003-D034
     def test_the_intake_is_being_read_while_its_draft_is_made(self):
         doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"))))
         make_draft = intake_draft.make_draft
@@ -164,6 +168,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual(doc.status, DRAFT_MADE)
         self.assertIsNone(doc.reading_started)
 
+    # REQ-003-D083, REQ-003-D084
     def test_files_stored_before_get_a_hash_of_their_own(self):
         drafts = [self.draft(self.intake_of(number=self.unique("R"))) for _ in range(2)]
         rows = [draft.get(kept.TABLE)[0] for draft in drafts]
@@ -237,6 +242,7 @@ class TestDraft(DraftTestCase):
                 }
             ).insert()
 
+    # REQ-003-D085
     def test_a_file_the_upgrade_can_not_copy_stays_as_it_was(self):
         drafts = [self.draft(self.intake_of(number=self.unique("R"))) for _ in range(2)]
         rows = sorted((draft.get(kept.TABLE)[0] for draft in drafts), key=lambda row: row.file)
@@ -270,6 +276,7 @@ class TestDraft(DraftTestCase):
         hashes = [frappe.db.get_value("File", row.file, "content_hash") for row in rows]
         self.assertEqual(hashes, [rows[0].sha256, f"{rows[1].sha256}-{rows[1].file}"])
 
+    # REQ-003-D266
     def test_a_file_is_checked_without_the_files_of_its_bytes(self):
         # A logo in every e-mail's signature: thousands of Files of the same bytes.
         file = frappe.get_doc(
@@ -292,6 +299,7 @@ class TestDraft(DraftTestCase):
         (query,) = [str(call.args[0]) for call in sql.call_args_list if "tabFile" in call.args[0]]
         self.assertIn("limit 3", query.lower())
 
+    # REQ-003-D264, REQ-003-D267
     def test_no_other_file_takes_a_held_files_file_on_disk(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         doc = frappe.get_doc(DOCTYPE, {"purchase_invoice": draft.name})
@@ -337,6 +345,7 @@ class TestDraft(DraftTestCase):
         copy._delete_file_on_disk()
         self.assertEqual(frappe.get_doc("File", row.file).get_content(encodings=()), content)
 
+    # REQ-003-D083
     def test_a_drafts_kept_file_goes_from_disk_with_the_draft(self):
         # The intake keeps the same bytes; Frappe keeps a file on disk that another record's
         # hash names.
@@ -348,6 +357,7 @@ class TestDraft(DraftTestCase):
         file._delete_file_on_disk()
         self.assertFalse(os.path.exists(file.get_full_path()))
 
+    # REQ-003-D032
     def test_the_jobs_time_ending_in_the_draft_step_keeps_the_reading(self):
         keep = kept.keep
         written: list[str] = []
@@ -375,6 +385,7 @@ class TestDraft(DraftTestCase):
         (path,) = written
         self.assertFalse(os.path.exists(path))
 
+    # REQ-003-D127
     def test_payment_terms_give_the_payment_schedule(self):
         half = Decimal("150.00")
         terms = (
@@ -395,6 +406,7 @@ class TestDraft(DraftTestCase):
         )
         self.assertEqual(str(draft.due_date), "2099-02-15")
 
+    # REQ-003-D128
     def test_payment_terms_that_dont_add_up_leave_erpnexts_schedule(self):
         terms = (
             term(None, date(2099, 1, 15), Decimal("100.00")),
@@ -404,6 +416,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual(len(draft.payment_schedule), 1)
         self.assertIn("BT-X-275", doc.draft_warnings)
 
+    # REQ-003-D128
     def test_a_schedule_erpnext_refuses_leaves_erpnexts_own(self):
         # The terms add up to the e-invoice's 357.00, the draft without VAT to 300.00.
         half = Decimal("178.50")
@@ -423,6 +436,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual(len(draft.payment_schedule), 1)
         self.assertIn("payment schedule", doc.draft_warnings)
 
+    # REQ-003-D128
     def test_a_schedule_a_cent_off_leaves_erpnexts_own(self):
         # ERPNext lets rows 0.10 off its grand total through; the draft totals 300.00.
         totals = dataclasses.replace(
@@ -441,6 +455,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual([row.payment_amount for row in draft.payment_schedule], [300])
         self.assertIn("payment schedule", doc.draft_warnings)
 
+    # REQ-003-D130, REQ-003-D131, REQ-003-D132
     def test_orders_delivery_notes_and_logistics_charges_reach_the_draft(self):
         model = purchase_invoice.invoice_of_read(
             json.loads(self.read(self.received(("r.xml", ubl_invoice()))).read_values)
@@ -496,6 +511,7 @@ class TestDraft(DraftTestCase):
         # The totals check finds nothing that differs (REQ-003-PRS-F021).
         self.assertNotIn("BT-109", self.notes(draft))
 
+    # REQ-003-D156
     def test_a_corrected_invoice_names_what_it_corrects(self):
         doc = self.intake_of(number=self.unique("R"), type_code="384", corrects="R-1")
         self.assertEqual(doc.status, "Waiting")
@@ -504,6 +520,7 @@ class TestDraft(DraftTestCase):
         draft = self.draft(self.create_draft(doc))
         self.assertIn("R-1", draft.remarks)
 
+    # REQ-003-D103, REQ-003-D157
     def test_create_draft_names_the_type_code_first(self):
         doc = self.intake_of(
             number=self.unique("R"),
@@ -532,6 +549,7 @@ class TestDraft(DraftTestCase):
         doc.db_set("differ", 1)
         self.assertIn("type code", self.next_step(doc))
 
+    # REQ-003-D101
     def test_the_tax_id_is_offered_also_once_the_draft_is_made(self):
         # A supplier found by name with no tax ID: nothing to wait for, so the draft is made.
         seller = self.unique("Example Werkstatt")
@@ -546,6 +564,7 @@ class TestDraft(DraftTestCase):
         intake.record_tax_id(doc.name)
         self.assertEqual(frappe.db.get_value("Supplier", name, "tax_id"), THIRD_VAT)
 
+    # REQ-003-D101
     def test_no_tax_id_is_offered_for_another_supplier_or_a_closed_intake(self):
         seller = self.unique("Example Werkstatt")
         name = self.supplier(seller)
@@ -571,6 +590,7 @@ class TestDraft(DraftTestCase):
         self.assertIsNone(intake.tax_id_offer(doc))
         self.assertIsNone(frappe.db.get_value("Supplier", name, "tax_id"))
 
+    # REQ-003-D101, REQ-003-D105
     def test_no_tax_id_is_offered_for_a_cancelled_draft_or_that_another_supplier_holds(self):
         seller = self.unique("Example Werkstatt")
         name = self.supplier(seller)
@@ -594,6 +614,7 @@ class TestDraft(DraftTestCase):
             intake.record_tax_id(doc.name)
         self.assertIsNone(frappe.db.get_value("Supplier", name, "tax_id"))
 
+    # REQ-003-D125
     def test_a_line_without_an_item_is_noted(self):
         doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"))
         self.assertFalse(self.draft(doc).items[0].item_code)
@@ -601,6 +622,7 @@ class TestDraft(DraftTestCase):
         for named in ("line 1", account):
             self.assertIn(named, doc.draft_warnings)
 
+    # REQ-003-D148
     def test_the_sites_rounding_decides_the_draft_rate(self):
         # 0.5 at 85.25 is 42.625, which Banker's Rounding rounds to 42.62: the rate from 42.63.
         set_for_the_test(self, "System Settings", "rounding_method", "Banker's Rounding")
@@ -608,6 +630,7 @@ class TestDraft(DraftTestCase):
         draft = self.draft(self.intake_of(number=self.unique("R"), **invoice))
         self.assertEqual((draft.items[0].rate, draft.items[0].amount), (85.26, 42.63))
 
+    # REQ-003-D149
     def test_a_line_erpnext_computes_otherwise_is_noted(self):
         # 0.7 at 10.45 is 7.315, which ERPNext's floats round to 7.31 with Commercial Rounding.
         set_for_the_test(self, "System Settings", "rounding_method", "Commercial Rounding")
@@ -622,6 +645,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual(self.draft(doc).items[0].amount, 300)
         self.assertNotIn("BT-131", doc.draft_warnings or "")
 
+    # REQ-003-D122
     def test_a_line_of_text_is_left_out_with_a_note(self):
         text = b"""
   <cac:InvoiceLine>
@@ -644,6 +668,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual([row.item_name for row in self.draft(doc).items], ["Sattelpflege"])
         self.assertIn("Lieferung frei Haus", doc.draft_warnings)
 
+    # REQ-003-D124
     def test_a_long_list_of_lines_left_out_is_named_in_part(self):
         names = tuple(f"Lieferschein {number}" for number in range(1, 8))
         (note,) = intake_draft.left_out_notes(names)
@@ -652,6 +677,7 @@ class TestDraft(DraftTestCase):
         self.assertIn("2 further", note)
         self.assertEqual(intake_draft.left_out_notes(()), [])
 
+    # REQ-003-D154
     def test_a_unit_the_item_has_no_conversion_for_is_noted(self):
         code = item(self.unique("Example Beratung"), "Nos")
         invoice = {"part_no": self.unique("SP"), "buyer_item_id": code, "unit_code": "HUR"}
@@ -667,6 +693,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual(self.draft(doc).items[0].conversion_factor, 8)
         self.assertNotIn("Hour", doc.draft_warnings or "")
 
+    # REQ-003-D135, REQ-003-D250
     def test_the_drafts_notes_show_at_its_top(self):
         doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"))
         doc.db_set("warnings", "Example &lt;b&gt;warning&lt;/b&gt; Kabel&notes &amp;amp;")
@@ -690,6 +717,7 @@ class TestDraft(DraftTestCase):
         amended.amended_from = draft.name
         return amended.insert()
 
+    # REQ-003-D001, REQ-003-D121, REQ-003-D136, REQ-003-D137, REQ-003-D138
     def test_draft(self):
         xml = ubl_invoice(number=self.unique("R"), due_date="2099-01-31")
         doc = self.intake_of_bytes(xml)
@@ -714,6 +742,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual(frappe.get_doc("File", kept.file).get_content(encodings=()), xml)
         self.assertIn(draft.name, intake.draft_html(doc))
 
+    # REQ-003-D269
     def test_text_as_text(self):
         number = '"<img src=x onerror=alert(1)>"'
         xml = ubl_invoice(number=escape(number)).replace(
@@ -724,6 +753,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual(draft.bill_no, '"&lt;img src=x onerror=alert(1)>"')
         self.assertEqual(draft.items[0].item_name, "Kabel &lt;b>rot&lt;/b>")
 
+    # REQ-003-D079
     def test_an_e_invoice_received_under_a_name_frappe_would_show_is_kept_with_bin_added(self):
         xml = ubl_invoice(number=self.unique("R"))
         draft = self.draft(self.read(self.received(("invoice.rdf", xml))))
@@ -733,6 +763,7 @@ class TestDraft(DraftTestCase):
         self.assertTrue(file.file_name.endswith(".bin"), file.file_name)
         self.assertEqual(file.get_content(encodings=()), xml)
 
+    # REQ-003-D270
     def test_a_less_than_sign_that_starts_no_tag_stays(self):
         xml = ubl_invoice(number=self.unique("R")).replace(
             b"<cbc:Name>Sattelpflege</cbc:Name>", b"<cbc:Name>Kabel &lt; 2 m</cbc:Name>"
@@ -740,12 +771,14 @@ class TestDraft(DraftTestCase):
         draft = self.draft(self.intake_of_bytes(xml))
         self.assertEqual(draft.items[0].item_name, "Kabel < 2 m")
 
+    # REQ-003-D276
     def test_a_due_date_erpnext_refuses_gives_erpnexts_with_a_warning(self):
         doc = self.intake_of(number=self.unique("R"), due_date="2020-01-31")
         draft = self.draft(doc)
         self.assertNotEqual(str(draft.due_date), "2020-01-31")
         self.assertIn("BT-9", doc.draft_warnings)
 
+    # REQ-003-D153
     def test_a_line_without_an_item_takes_a_part_of_its_unit(self):
         # Its unit is its stock unit, which "Nos", whole numbers only, would refuse.
         doc = self.intake_of(
@@ -757,6 +790,7 @@ class TestDraft(DraftTestCase):
             (None, 1.5, "Hour", "Hour", 1),
         )
 
+    # REQ-003-D134
     def test_a_charge_gives_a_line_in_the_default_stock_uom(self):
         doc = self.intake_of(number=self.unique("R"), charge=("Fracht", "12.50"))
         _, freight = self.draft(doc).items
@@ -768,23 +802,27 @@ class TestDraft(DraftTestCase):
         )
         self.assertEqual((freight.stock_uom, freight.conversion_factor), (stock_uom, 1))
 
+    # REQ-003-D159
     def test_a_credit_note_gives_a_return_naming_what_it_corrects(self):
         doc = self.intake_of(number=self.unique("G"), type_code="381", corrects="RE-1001")
         draft = self.draft(doc)
         self.assertEqual((draft.is_return, draft.return_against, draft.items[0].qty), (1, None, -3))
         self.assertIn("RE-1001", draft.remarks)
 
+    # REQ-003-D140
     def test_a_rate_that_had_to_be_rounded_is_reported(self):
         doc = self.intake_of(number=self.unique("R"), price="3.33", line_amount="10.00")
         self.assertEqual(self.draft(doc).items[0].rate, 3.33)
         self.assertIn("BT-131", doc.draft_warnings)
 
+    # REQ-003-D158
     def test_another_type_code_waits_and_the_operator_makes_the_draft(self):
         doc = self.intake_of(number=self.unique("R"), type_code="389")
         self.assertEqual(doc.status, "Waiting")
         self.assertIn("389", doc.reason)
         self.assertFalse(self.draft(self.create_draft(doc)).is_return)
 
+    # REQ-003-D006
     def test_a_unit_several_units_carry_waits_for_the_operators_pick(self):
         if not frappe.db.exists("UOM", "Stk"):
             frappe.get_doc({"doctype": "UOM", "uom_name": "Stk"}).insert()
@@ -799,6 +837,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual(self.next_step(doc), "The units are picked: click Create draft.")
         self.assertEqual(self.draft(self.create_draft(doc)).items[0].uom, "Stk")
 
+    # REQ-003-D151
     def test_the_unit_to_pick_is_named(self):
         if not frappe.db.exists("UOM", "Stk"):
             frappe.get_doc({"doctype": "UOM", "uom_name": "Stk"}).insert()
@@ -816,6 +855,7 @@ class TestDraft(DraftTestCase):
         doc = self.create_draft(frappe.get_doc(DOCTYPE, doc.name))
         self.assertEqual(doc.units[0].unit_name, "Name of H87")
 
+    # REQ-003-D117
     def test_a_known_number_waits_and_the_operator_makes_the_draft(self):
         number = self.unique("R")
         first = self.intake_of(number=number)
@@ -824,6 +864,7 @@ class TestDraft(DraftTestCase):
         self.assertIn(KNOWN, doc.reason)
         self.draft(self.create_draft(doc))
 
+    # REQ-003-D110
     def test_a_supplier_created_from_the_intake_lets_it_make_the_draft(self):
         doc = self.intake_of(
             number=self.unique("R"), seller=self.unique("Example Werkstatt"), seller_vat=OTHER_VAT
@@ -832,6 +873,7 @@ class TestDraft(DraftTestCase):
         intake.create_supplier(doc.name)
         self.draft(self.create_draft(doc))
 
+    # REQ-003-D023
     def test_a_failed_intake_read_again_with_its_cause_gone_makes_the_draft(self):
         doc = self.received(("rechnung.xml", ubl_invoice(number=self.unique("R"))))
         with patch.object(intake_job, "JOB_TIME_LIMIT", 0):
@@ -841,6 +883,7 @@ class TestDraft(DraftTestCase):
             intake.read_again(doc.name)
         self.draft(self.read(doc))
 
+    # REQ-003-D026
     def test_a_draft_deleted_returns_its_intake_to_waiting(self):
         doc = self.intake_of(number=self.unique("R"))
         frappe.delete_doc(PURCHASE_INVOICE, self.draft(doc).name)
@@ -850,6 +893,7 @@ class TestDraft(DraftTestCase):
         self.assertEqual(doc.reason, "draft deleted")
         self.draft(self.create_draft(doc))
 
+    # REQ-003-D265, REQ-003-D267
     def test_intakes_and_their_drafts_keep_their_names(self):
         doc = self.intake_of(number=self.unique("R"))
         draft = self.draft(doc)
@@ -883,6 +927,7 @@ class TestDraft(DraftTestCase):
         self.assertTrue(frappe.db.exists("File", received))
         self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "docstatus"), 0)
 
+    # REQ-003-D256
     def test_an_intake_with_its_purchase_invoice_can_not_be_deleted(self):
         doc = self.intake_of(number=self.unique("R"))
         self.draft(doc)
@@ -897,6 +942,7 @@ class TestDraft(DraftTestCase):
 
 
 class TestDuplicateDrafts(DraftTestCase):
+    # REQ-003-D114
     def test_a_duplicate_of_an_intake_with_its_draft_makes_no_draft(self):
         # The same invoice e-mailed twice: the second gives no second draft to pay.
         xml = ubl_invoice(number=self.unique("R"))
@@ -911,6 +957,7 @@ class TestDuplicateDrafts(DraftTestCase):
 
 
 class TestERPNextRefuses(DraftTestCase):
+    # REQ-003-D169
     def test_erpnext_refuses(self):
         frappe.db.set_value("Company", COMPANY, "default_expense_account", None)
         number = self.unique("R")
@@ -920,6 +967,7 @@ class TestERPNextRefuses(DraftTestCase):
         self.assertFalse(frappe.db.exists(PURCHASE_INVOICE, {"bill_no": number}))
         self.assertFalse(doc.purchase_invoice)
 
+    # REQ-003-D171
     def test_a_draft_refused_for_permissions_says_why_and_whose(self):
         doc = self.intake_of(
             number=self.unique("R"),
@@ -962,6 +1010,7 @@ class TestERPNextRefuses(DraftTestCase):
         self.assertIn(user, doc.draft_reason)
         self.assertNotIn("., with", doc.draft_reason)
 
+    # REQ-003-D117, REQ-003-D170
     def test_erpnexts_check_of_supplier_invoice_numbers_refuses_a_known_one(self):
         frappe.db.set_single_value("Accounts Settings", "check_supplier_invoice_uniqueness", 1)
         number = self.unique("R")
@@ -973,6 +1022,7 @@ class TestERPNextRefuses(DraftTestCase):
         self.assertIn("ERPNext", doc.reason)
         self.assertEqual(frappe.db.count(PURCHASE_INVOICE, {"bill_no": doc.invoice_number}), 1)
 
+    # REQ-003-D152
     def test_a_unit_code_from_the_file_is_escaped_and_cut(self):
         code = "<a href='https://example.com'>X</a>" + "X" * 200
         doc = self.intake_of(number=self.unique("R"), unit_code=code)
@@ -1033,6 +1083,7 @@ class TestERPNextRefuses(DraftTestCase):
         )
         self.assertTrue(any("Example Kunde AG" in comment for comment in comments), comments)
 
+    # REQ-003-D126
     def test_a_disabled_currency_waits(self):
         frappe.db.set_value("Currency", "PLN", "enabled", 0)
         number = self.unique("R")
@@ -1086,6 +1137,7 @@ class TestItems(DraftTestCase):
         doc.save()
         return code
 
+    # REQ-003-D172
     def test_items(self):
         part_no = self.unique("SP")
         code = self.an_item(
@@ -1105,17 +1157,20 @@ class TestItems(DraftTestCase):
         doc = self.intake_of(number=self.unique("R"), part_no=escape(part_no))
         self.assertEqual(self.draft(doc).items[0].item_code, code)
 
+    # REQ-003-D172
     def test_the_buyers_item_identifier_recognizes_its_item(self):
         code = self.an_item("Example Lederfett")
         doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"), buyer_item_id=code)
         self.assertEqual(self.draft(doc).items[0].item_code, code)
 
+    # REQ-003-D172
     def test_a_gtin_recognizes_its_item_by_its_barcode(self):
         gtin = GTIN[:-4] + frappe.generate_hash(length=4)
         code = self.an_item("Example Bürste", barcodes=[{"barcode": gtin}])
         doc = self.intake_of(number=self.unique("R"), part_no=self.unique("SP"), gtin=gtin)
         self.assertEqual(self.draft(doc).items[0].item_code, code)
 
+    # REQ-003-D174, REQ-003-D175, REQ-003-D176
     def test_an_unknown_ambiguous_or_disabled_item_leaves_the_line_without_one(self):
         part_no = self.unique("SP")
         rows = [{"supplier": self.seller(), "supplier_part_no": part_no}]
@@ -1129,6 +1184,7 @@ class TestItems(DraftTestCase):
                 doc = self.intake_of(number=self.unique("R"), **identifiers)
                 self.assertIsNone(self.draft(doc).items[0].item_code)
 
+    # REQ-003-D179
     def test_a_step_that_finds_only_a_disabled_item_goes_on_to_the_next(self):
         part_no = self.unique("SP")
         rows = [{"supplier": self.seller(), "supplier_part_no": part_no}]
@@ -1139,6 +1195,7 @@ class TestItems(DraftTestCase):
         doc = self.intake_of(number=self.unique("R"), part_no=part_no, gtin=gtin)
         self.assertEqual(self.draft(doc).items[0].item_code, code)
 
+    # REQ-003-D173, REQ-003-D177
     def test_an_item_erpnext_does_not_buy_or_a_code_in_other_case_is_not_recognized(self):
         sold = self.an_item("Example Verkauf")
         frappe.db.set_value("Item", sold, "is_purchase_item", 0)
@@ -1150,6 +1207,7 @@ class TestItems(DraftTestCase):
                 )
                 self.assertIsNone(self.draft(doc).items[0].item_code)
 
+    # REQ-003-D178
     def test_an_item_that_has_variants_is_not_recognized(self):
         template = self.an_item("Example Vorlage")
         frappe.db.set_value("Item", template, "has_variants", 1)
@@ -1158,6 +1216,7 @@ class TestItems(DraftTestCase):
         )
         self.assertIsNone(self.draft(doc).items[0].item_code)
 
+    # REQ-003-D180
     def test_a_recognized_item_keeps_the_e_invoices_rate(self):
         code = self.an_item("Example Preis")
         frappe.get_doc(
@@ -1172,6 +1231,7 @@ class TestItems(DraftTestCase):
         row = self.draft(doc).items[0]
         self.assertEqual((row.item_code, row.rate), (code, 100))
 
+    # REQ-003-D151
     def test_a_unit_picked_for_one_line_leaves_the_unit_an_item_settled(self):
         if not frappe.db.exists("UOM", "Stk"):
             frappe.get_doc({"doctype": "UOM", "uom_name": "Stk"}).insert()
@@ -1190,6 +1250,7 @@ class TestItems(DraftTestCase):
         draft = self.draft(self.create_draft(doc))
         self.assertEqual([row.uom for row in draft.items], ["Stk", "Nos"])
 
+    # REQ-003-D151
     def test_the_items_unit_is_taken_among_several_carrying_the_code(self):
         if not frappe.db.exists("UOM", "Stk"):
             frappe.get_doc({"doctype": "UOM", "uom_name": "Stk"}).insert()
@@ -1206,6 +1267,7 @@ class TestTaxes(DraftTestCase):
         make_list(codes.UNITS, "2026-12-01", {"H87": [("UOM", "Nos")]})
         make_list(codes.VAT_CATEGORIES, "2026-12-01", links)
 
+    # REQ-003-D201
     def test_taxes(self):
         self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)]})
         draft = self.draft(self.intake_of(number=self.unique("R")))
@@ -1213,6 +1275,7 @@ class TestTaxes(DraftTestCase):
         self.assertEqual(draft.items[0].item_tax_template, VAT_19)
         self.assertEqual(draft.total_taxes_and_charges, 57)
 
+    # REQ-003-D163
     def test_an_e_invoice_without_lines_gives_a_draft_of_its_totals(self):
         self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)]})
         # As Factur-X BASIC WL states it: the VAT breakdown, whose taxable amounts hold the
@@ -1268,6 +1331,7 @@ class TestTaxes(DraftTestCase):
             )
         )
 
+    # REQ-003-D202, REQ-003-D207
     def test_a_template_per_rate_leaves_only_other_rates_to_item_templates(self):
         frappe.db.set_single_value("Accounts Settings", "add_taxes_from_item_tax_template", 1)
         holding = frappe.get_doc(
@@ -1322,6 +1386,7 @@ class TestTaxes(DraftTestCase):
         self.assertEqual(draft.total_taxes_and_charges, 57)
         self.assertNotIn("Accounts Settings", doc.draft_warnings or "")
 
+    # REQ-003-D206
     def test_an_items_own_template_erpnext_sets_instead_is_named(self):
         self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19), (ITEM_TAX, VAT_7)]})
         code = item(self.unique("Example Futter"), "Nos")
@@ -1351,6 +1416,7 @@ class TestTaxes(DraftTestCase):
         self.assertEqual([row.item_tax_template for row in draft.items], [VAT_19, None])
         self.assertIn("7", doc.draft_warnings)
 
+    # REQ-003-D211, REQ-003-D212, REQ-003-D213
     def test_of_several_templates_the_default(self):
         # ERPNext's German setup: both at 0 %, the one for domestic supplies the default.
         other = "Sonstige Leistung aus dem Inland - EX"
@@ -1392,6 +1458,7 @@ class TestTaxes(DraftTestCase):
         for name in (holding.name, other):
             self.assertIn(name, doc.draft_warnings)
 
+    # REQ-003-D214
     def test_outside_s_the_default_is_taken_whatever_its_rates(self):
         # The rate decides only within `S`: of two templates linked to `AE`, the default, though
         # it holds the 19 % the buyer owes and deducts, beside one at 0 %.
@@ -1421,6 +1488,7 @@ class TestTaxes(DraftTestCase):
         draft = self.draft(self.intake_of(number=self.unique("R"), vat=("AE", "0")))
         self.assertEqual(draft.taxes_and_charges, owed.name)
 
+    # REQ-003-D203
     def test_reverse_charge_gets_the_template_linked_to_its_category(self):
         # `K`, a supply from another EU country, as `AE`: the buyer owes the VAT.
         for category in ("AE", "K"):
@@ -1434,6 +1502,7 @@ class TestTaxes(DraftTestCase):
                 self.assertIn("reviewer", doc.draft_warnings)
                 self.assertIn("reviewer", self.comments(draft))
 
+    # REQ-003-D204
     def test_a_reverse_charge_line_beside_others_is_named_for_the_reviewer(self):
         # The purchase template, for the 19 % lines, books no VAT the buyer owes.
         owed = frappe.get_doc(
@@ -1457,6 +1526,7 @@ class TestTaxes(DraftTestCase):
         self.assertEqual([row.item_tax_template for row in draft.items], [VAT_19, owed.name])
         self.assertIn("mixes VAT the buyer owes, in AE (Name of AE),", doc.draft_warnings)
 
+    # REQ-003-D205
     def test_a_line_beside_reverse_charge_ones_is_named_for_the_reviewer(self):
         self.link({"S": [(ITEM_TAX, VAT_19)], "AE": [(PURCHASE, BUILDING)]})
         doc = self.intake_of(
@@ -1467,6 +1537,7 @@ class TestTaxes(DraftTestCase):
         self.assertEqual(draft.items[1].item_tax_template, VAT_19)
         self.assertIn("mixes VAT the buyer owes, in AE (Name of AE),", doc.draft_warnings)
 
+    # REQ-003-D207
     def test_taxes_erpnext_adds_from_the_item_templates_are_named(self):
         # ERPNext's default: a row for each account the line's item tax template names.
         self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC), (ITEM_TAX, VAT_19)]})
@@ -1488,6 +1559,7 @@ class TestTaxes(DraftTestCase):
                     for text in said:
                         self.assertNotIn(setting, text)
 
+    # REQ-003-D209
     def test_a_disabled_template_does_not_count(self):
         self.link({"AE": [(PURCHASE, BUILDING)]})
         frappe.db.set_value(PURCHASE, BUILDING, "disabled", 1)
@@ -1495,6 +1567,7 @@ class TestTaxes(DraftTestCase):
         self.assertFalse(self.draft(doc).taxes_and_charges)
         self.assertIn("AE", doc.draft_warnings)
 
+    # REQ-003-D208
     def test_a_category_without_a_template_says_so(self):
         self.link({"S": [(PURCHASE, PURCHASE_DOMESTIC)]})
         doc = self.intake_of(number=self.unique("R"), vat=("Z", "0"))
@@ -1540,11 +1613,25 @@ class TestTotals(DraftTestCase):
         self.assertIn(f"ERPNext {fmt_money(erpnext, currency=currency)}", line)
         self.assertIn(f"({term}) {fmt_money(stated, currency=currency)}", line)
 
+    # REQ-003-D215
     def test_totals(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         self.assertEqual((draft.net_total, draft.total_taxes_and_charges), (300, 57))
         self.assertEqual(self.differences(draft), [])
 
+    # REQ-003-D249
+    def test_a_draft_that_agrees_without_findings_shows_no_line(self):
+        self.supplier_account(self.seller(), IBAN)
+        code = item(self.unique("Example Sattelpflege"), "Nos")
+        doc = self.intake_of(
+            number=self.unique("R"), period=True, part_no=self.unique("SP"), buyer_item_id=code
+        )
+        self.assertEqual(list(doc.findings), [])
+        shown = self.onload(self.draft(doc))
+        # Neither: the form then shows its green line alone.
+        self.assertEqual((shown["haflinger_notes"], shown["haflinger_totals"]), ([], []))
+
+    # REQ-003-D216, REQ-003-D250
     def test_a_tax_template_changed_by_the_reviewer_shows_the_totals_that_differ(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         row = draft.items[0]
@@ -1555,6 +1642,7 @@ class TestTotals(DraftTestCase):
         self.assert_shown(draft, "BT-112", 321, 357)
         self.assertNotIn("BT-109", " ".join(self.differences(draft)))
 
+    # REQ-003-D220
     def test_the_totals_that_differ_show_only_until_the_draft_is_submitted(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         row = draft.items[0]
@@ -1565,6 +1653,7 @@ class TestTotals(DraftTestCase):
         draft.submit()
         self.assertEqual(self.differences(draft), [])
 
+    # REQ-003-D218
     def test_a_rounding_erpnext_doesnt_make_is_shown(self):
         xml = ubl_invoice(number=self.unique("R")).replace(
             b'<cbc:PayableAmount currencyID="EUR">357.00</cbc:PayableAmount>',
@@ -1575,11 +1664,13 @@ class TestTotals(DraftTestCase):
         self.assertEqual(draft.rounding_adjustment, 0)
         self.assert_shown(draft, "BT-114", 0, 0.4)
 
+    # REQ-003-D219
     def test_a_credit_notes_totals_are_compared_in_erpnexts_signs(self):
         draft = self.draft(self.intake_of(number=self.unique("G"), type_code="381"))
         self.assertEqual(draft.grand_total, -357)
         self.assertEqual(self.differences(draft), [])
 
+    # REQ-003-D217
     def test_the_vat_in_the_companys_currency_is_compared_with_bt_111(self):
         frappe.db.set_value("Currency", "USD", "enabled", 1)
         frappe.get_doc(
@@ -1625,6 +1716,7 @@ class TestTotals(DraftTestCase):
         self.assert_shown(draft, "BT-111", 51.3, 50, currency="EUR")
         self.assertNotIn("BT-110", " ".join(self.differences(draft)))
 
+    # REQ-003-D244
     def test_a_total_that_differs_leads_to_its_field(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         self.taxed_at_seven_percent(draft)
@@ -1633,6 +1725,7 @@ class TestTotals(DraftTestCase):
         self.leads_to(lines["Grand Total"], draft, "grand_total")
         self.assertIsNone(lines["Grand Total"]["hint"])
 
+    # REQ-003-D247
     def test_a_reader_who_may_not_change_the_draft_is_told_who_may(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         self.taxed_at_seven_percent(draft)
@@ -1648,6 +1741,7 @@ class TestTotals(DraftTestCase):
         # The intake's name, without a link the reader can't follow.
         self.assertFalse(self.onload(draft)["haflinger_intake_readable"])
 
+    # REQ-003-D248
     def test_a_field_the_site_lacks_gives_a_line_without_a_link(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         self.taxed_at_seven_percent(draft)
@@ -1682,6 +1776,7 @@ class TestTotals(DraftTestCase):
         (line,) = self.differences(draft)
         self.assertIn("couldn't be checked", line)
 
+    # REQ-003-D251
     def test_an_amendment_is_checked_against_its_intake(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         draft.submit()
@@ -1699,6 +1794,7 @@ IBAN = "DE79000000001234567890"
 
 
 class TestWarnings(DraftTestCase):
+    # REQ-003-D196, REQ-003-D198
     def test_no_bank_account_is_offered_for_another_supplier_or_a_rejected_invoice(self):
         doc = self.intake_of(number=self.unique("R"))
         draft = self.draft(doc)
@@ -1735,6 +1831,7 @@ class TestWarnings(DraftTestCase):
         amended.insert()
         self.assertEqual(offered(amended), [])
 
+    # REQ-003-D197
     def test_a_waiting_intake_offers_the_account_until_rejected(self):
         def offered(doc) -> list[str]:
             doc = frappe.get_doc(DOCTYPE, doc.name)
@@ -1755,6 +1852,7 @@ class TestWarnings(DraftTestCase):
         frappe.delete_doc(PURCHASE_INVOICE, self.draft(drafted).name)
         self.assertEqual(offered(drafted), [])
 
+    # REQ-003-D186, REQ-003-D189, REQ-003-D194, REQ-003-D250
     def test_iban_warning(self):
         doc = self.intake_of(number=self.unique("R"))
         for shown in (self.notes(doc), self.notes(self.draft(doc))):
@@ -1767,6 +1865,7 @@ class TestWarnings(DraftTestCase):
         for shown in (self.notes(doc), self.notes(self.draft(doc))):
             self.assertNotIn(IBAN, shown)
 
+    # REQ-003-D187, REQ-003-D188
     def test_an_iban_only_on_a_disabled_account_or_another_one_warns(self):
         self.supplier_account(self.seller(), IBAN, disabled=1)
         self.supplier_account(self.seller(), OTHER_IBAN)
@@ -1774,6 +1873,7 @@ class TestWarnings(DraftTestCase):
         for shown in (self.notes(doc), self.notes(self.draft(doc))):
             self.assertIn(IBAN, shown)
 
+    # REQ-003-D192
     def test_the_warning_names_another_payee(self):
         doc = self.intake_of(number=self.unique("R"), payee="Example Factor AG")
         self.assertIn("Example Factor AG", self.notes(doc))
@@ -1794,6 +1894,7 @@ class TestWarnings(DraftTestCase):
         doc = self.intake_of(number=self.unique("R"), iban="12345678")
         self.assertNotIn("12345678", self.notes(doc))
 
+    # REQ-003-D200
     def test_the_bank_of_the_bic_is_offered(self):
         if not frappe.db.exists("Bank", "Example Bank"):
             frappe.get_doc({"doctype": "Bank", "bank_name": "Example Bank"}).insert()
@@ -1825,6 +1926,17 @@ class TestWarnings(DraftTestCase):
         draft.run_method("onload")
         self.assertEqual(draft.get_onload().get("haflinger_unknown_accounts"), [IBAN])
 
+    # REQ-003-D195
+    def test_the_account_is_offered_only_to_a_user_who_may_create_bank_accounts(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        self.assertEqual(self.onload(draft)["haflinger_unknown_accounts"], [IBAN])
+        as_reader(self)
+        self.assertFalse(frappe.has_permission("Bank Account", "create"))
+        self.assertEqual(self.onload(draft)["haflinger_unknown_accounts"], [])
+        # The warning stays.
+        self.assertIn(IBAN, self.notes(draft))
+
+    # REQ-003-D193
     def test_an_invoice_collected_warns_only_of_that(self):
         shown = self.notes(self.intake_of(number=self.unique("R"), means="59"))
         self.assertIn("59", shown)
@@ -1846,6 +1958,7 @@ class TestWarnings(DraftTestCase):
         verdicts = [row.flag for row in doc.findings if row.flag == "no verdict"]
         self.assertEqual(verdicts, [])
 
+    # REQ-003-D232, REQ-003-D233, REQ-003-D234, REQ-003-D250
     def test_paid_warning(self):
         # An amount the e-invoice states nowhere else.
         doc = self.intake_of(number=self.unique("R"), prepaid="12.34")
@@ -1864,6 +1977,7 @@ class TestWarnings(DraftTestCase):
             self.assertIn("10 (Name of 10)", shown)
             self.assertIn("paid already", shown)
 
+    # REQ-003-D191, REQ-003-D236
     def test_a_credit_note_asks_for_no_payment(self):
         for means in ("58", "59"):
             with self.subTest(means):
@@ -1879,6 +1993,7 @@ class TestWarnings(DraftTestCase):
         found = "1 finding" if len(doc.findings) == 1 else f"{len(doc.findings)} findings"
         return f"{found} ({blocking} blocking): intake {doc.name}"
 
+    # REQ-003-D065, REQ-003-D066, REQ-003-D250
     def test_findings(self):
         doc = self.intake_of(number=self.unique("R"), dropped=True)
         self.assertIn("HAFL-DROPPED", [row.rule for row in doc.findings])
@@ -1956,6 +2071,17 @@ class TestSkonto(DraftTestCase):
         frappe.db.set_value("Supplier", self.seller(), "payment_terms", template.name)
         return template.name
 
+    # REQ-003-D133
+    def test_a_due_date_later_than_the_suppliers_terms_gives_erpnexts_with_a_warning(self):
+        self.supplier_terms(2)
+        doc = self.intake_of(number=self.unique("R"), due_date="2099-01-31")
+        draft = self.draft(doc)
+        # 30 days after the invoice date, as the terms say.
+        self.assertEqual(str(draft.due_date), "2026-12-02")
+        for named in ("BT-9", "2099-01-31", str(draft.due_date)):
+            self.assertIn(named, doc.draft_warnings)
+
+    # REQ-003-D247
     def test_a_reader_is_told_who_may_enter_the_skonto(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), terms=TEN_DAYS))
         as_reader(self)
@@ -1966,6 +2092,7 @@ class TestSkonto(DraftTestCase):
         self.assertNotIn("enter the", warning["message"])
         self.assertIn("Accounts User", warning["hint"])
 
+    # REQ-003-D237, REQ-003-D243, REQ-003-D246, REQ-003-D250, REQ-003-D251
     def test_skonto(self):
         for terms in (TEN_DAYS, "#SKONTO#TAGE=10#PROZENT=2.00#BASISBETRAG=357.00#"):
             doc = self.intake_of(number=self.unique("R"), terms=terms)
@@ -1998,6 +2125,7 @@ class TestSkonto(DraftTestCase):
         amended.save()
         self.warns(amended, "2.00", "2026-11-12")
 
+    # REQ-003-D238
     def test_the_schedule_made_anew_from_the_supplier_terms(self):
         for percent in (2, 3):
             template = self.supplier_terms(percent)
@@ -2012,6 +2140,7 @@ class TestSkonto(DraftTestCase):
             else:
                 self.warns(draft, "2.00", "2026-11-12")
 
+    # REQ-003-D239
     def test_a_skonto_after_the_due_date_says_to_move_it(self):
         today = frappe.utils.getdate()
         issued = today.isoformat()
@@ -2021,6 +2150,7 @@ class TestSkonto(DraftTestCase):
         self.warns(draft, "2.00", last_day)
         self.assertIn("move", self.warning(draft))
 
+    # REQ-003-D240
     def test_of_two_the_one_ending_first(self):
         terms = "#SKONTO#TAGE=8#PROZENT=3.00#\n#SKONTO#TAGE=14#PROZENT=2.00#"
         draft = self.draft(self.intake_of(number=self.unique("R"), terms=terms))
@@ -2029,6 +2159,7 @@ class TestSkonto(DraftTestCase):
         self.warns(draft, "3.00", "2026-11-10")
         self.assertNotIn(formatdate("2026-11-16"), self.warning(draft))
 
+    # REQ-003-D240
     def test_a_past_skonto_shows_without_a_warning(self):
         terms = "#SKONTO#TAGE=8#PROZENT=3.00#\n#SKONTO#TAGE=14#PROZENT=2.00#"
         draft = self.draft(self.intake_of(number=self.unique("R"), terms=terms))
@@ -2038,6 +2169,7 @@ class TestSkonto(DraftTestCase):
             self.shows(draft, "3.00", 8, "2026-11-10")
             self.assertEqual(self.warning(draft), "")
 
+    # REQ-003-D241
     def test_a_skonto_the_schedule_cant_hold_shows_without_a_warning(self):
         cases = (
             ({"terms": "#SKONTO#TAGE=10#PROZENT=2.00#BASISBETRAG=300.00#"}, "2026-11-12"),
@@ -2061,6 +2193,7 @@ class TestSkonto(DraftTestCase):
         self.shows(draft, "2.00", 10, "2026-11-12")
         self.assertEqual(self.warning(draft), "")
 
+    # REQ-003-D242
     def test_without_a_skonto_none_shows(self):
         self.supplier_terms(2)
         doc = self.intake_of(number=self.unique("R"))

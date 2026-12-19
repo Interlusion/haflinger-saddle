@@ -49,6 +49,7 @@ class TestIntakePermissions(RecognitionTestCase):
         second_company_and_users()
         self.addCleanup(frappe.set_user, "Administrator")
 
+    # REQ-003-D016
     def test_a_user_is_asked_to_ask_for_steps_they_may_not_take(self):
         # Waiting for its company, for a unit no unit carries, and for a new supplier.
         no_company = self.intake_of(number=self.unique("R"))
@@ -102,6 +103,7 @@ class TestIntakePermissions(RecognitionTestCase):
     def listed(self) -> set[str]:
         return set(frappe.get_list(DOCTYPE, pluck="name"))
 
+    # REQ-003-D253, REQ-003-D254
     def test_intake_permissions(self):
         ours, theirs, none = self.intakes()
         frappe.set_user(BUYER)
@@ -113,6 +115,7 @@ class TestIntakePermissions(RecognitionTestCase):
         with self.assertRaises(frappe.PermissionError):
             frappe.get_doc(DOCTYPE, theirs.name).check_permission("read")
 
+    # REQ-003-D258
     def test_no_user_takes_over_another_companys_intake(self):
         ours, theirs, none = self.intakes()
         self.assertEqual(theirs.status, "Waiting")
@@ -135,6 +138,7 @@ class TestIntakePermissions(RecognitionTestCase):
         self.assertEqual(frappe.db.get_value(DOCTYPE, none.name, "company"), COMPANY)
         self.assertEqual(frappe.db.get_value(DOCTYPE, ours.name, "supplier"), other)
 
+    # REQ-003-D016, REQ-003-D104, REQ-003-D111, REQ-003-D112, REQ-003-D195
     def test_the_intake_offers_only_what_its_user_may_do(self):
         seller = self.unique("Example Werkstatt")
         self.supplier(seller)
@@ -162,6 +166,7 @@ class TestIntakePermissions(RecognitionTestCase):
         self.assertFalse(offers(unknown)[1])
         self.assertNotIn("Create supplier", self.next_step(unknown))
 
+    # REQ-003-D104
     def test_the_tax_id_is_offered_only_for_a_supplier_the_user_may_change(self):
         seller = self.unique("Example Werkstatt")
         self.supplier(seller)
@@ -194,6 +199,7 @@ class TestIntakePermissions(RecognitionTestCase):
         shown.run_method("onload")
         self.assertFalse(shown.get_onload().get("tax_id_offer"))
 
+    # REQ-003-D017, REQ-003-D259
     def test_a_user_who_may_only_read_an_intake_changes_nothing(self):
         doc = self.intake_of(number=self.unique("R"))
 
@@ -229,6 +235,7 @@ class TestIntakePermissions(RecognitionTestCase):
         with patch.object(Document, "has_permission", may_read):
             self.assertEqual(self.next_step(doc), "")
 
+    # REQ-003-D254
     def test_a_user_who_may_not_create_purchase_invoices_sees_no_intake(self):
         ours, _, none = self.intakes()
         frappe.set_user(OUTSIDER)
@@ -238,6 +245,7 @@ class TestIntakePermissions(RecognitionTestCase):
         self.assertFalse(frappe.has_permission(DOCTYPE, "read", doc=ours.name))
         self.assertFalse(frappe.has_permission(DOCTYPE, "read", doc=none.name))
 
+    # REQ-003-D253
     def test_the_files_of_an_intake_not_seen_are_not_handed_out(self):
         _, theirs, _ = self.intakes()
         frappe.set_user(BUYER)
@@ -248,6 +256,7 @@ class TestIntakePermissions(RecognitionTestCase):
         file = frappe.get_doc("File", theirs.files[0].file)
         self.assertFalse(file.is_downloadable())
 
+    # REQ-003-D255
     def test_an_intake_is_deleted_only_by_who_may_delete_purchase_invoices_of_its_company(self):
         ours, theirs, _ = self.intakes()
         frappe.set_user(MANAGER)
@@ -317,6 +326,8 @@ class TestSubmit(DraftTestCase):
         amended.amended_from = draft.name
         return amended.insert()
 
+    # REQ-003-D222, REQ-003-D223, REQ-003-D225, REQ-003-D226, REQ-003-D227, REQ-003-D245,
+    # REQ-003-D250
     def test_findings_checked(self):
         # Warnings alone don't need the tick: a clean e-invoice, with a warning of the rules.
         doc = self.intake_of(number=self.unique("R"), period=True)
@@ -352,6 +363,7 @@ class TestSubmit(DraftTestCase):
         self.refused(amended, "Findings checked")
         self.checked(amended).submit()
 
+    # REQ-003-D247
     def test_a_reader_is_told_who_may_tick_findings_checked(self):
         doc = self.intake_of(number=self.unique("R"), period=True, due_date="kein Datum")
         draft = self.draft(doc)
@@ -362,6 +374,7 @@ class TestSubmit(DraftTestCase):
         self.assertNotIn("tick it", tick["message"])
         self.assertIn("Accounts User", tick["hint"])
 
+    # REQ-003-D005, REQ-003-D008, REQ-003-D010
     def test_the_next_step_follows_the_purchase_invoice(self):
         doc = self.intake_of(number=self.unique("R"), period=True)
         draft = self.draft(doc)
@@ -380,6 +393,7 @@ class TestSubmit(DraftTestCase):
         amended.submit()
         self.assertEqual(self.next_step(doc), "")
 
+    # REQ-003-D016
     def test_a_user_who_may_not_delete_the_draft_is_not_told_to(self):
         doc = self.intake_of(number=self.unique("R"), period=True)
         self.draft(doc)
@@ -390,6 +404,7 @@ class TestSubmit(DraftTestCase):
         self.assertIn("submit", step)
         self.assertIn("ask someone who may delete purchase invoices", step)
 
+    # REQ-003-D021
     def test_an_intake_with_a_cancelled_invoice_is_closed(self):
         doc = self.intake_of(number=self.unique("R"), period=True)
         draft = self.draft(doc)
@@ -411,6 +426,7 @@ class TestSubmit(DraftTestCase):
         doc.reload()
         self.assertEqual((doc.status, doc.purchase_invoice), ("Closed", None))
 
+    # REQ-003-D021
     def test_a_closed_intake_whose_invoice_is_booked_after_all(self):
         doc = self.intake_of(number=self.unique("R"), period=True)
         draft = self.draft(doc)
@@ -430,6 +446,7 @@ class TestSubmit(DraftTestCase):
         )
         self.assertTrue(any(amended.name in (comment or "") for comment in comments))
 
+    # REQ-003-D009
     def test_an_intake_whose_invoice_is_submitted_is_booked(self):
         doc = self.intake_of(number=self.unique("R"), period=True)
         draft = self.draft(doc)
@@ -448,6 +465,7 @@ class TestSubmit(DraftTestCase):
         frappe.get_attr("haflinger_saddle.patches.mark_booked_intakes.execute")()
         self.assertTrue(frappe.db.get_value(DOCTYPE, doc.name, "booked"))
 
+    # REQ-003-D224
     def test_the_user_and_time_are_the_apps_to_record(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), due_date="kein Datum"))
         draft.haflinger_findings_checked = 1
@@ -460,6 +478,7 @@ class TestSubmit(DraftTestCase):
         draft.save()
         self.assertFalse(draft.haflinger_findings_checked_by)
 
+    # REQ-003-D228, REQ-003-D229
     def test_submit_with_einvoice(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
         (row,) = draft.get(kept.TABLE)
@@ -497,6 +516,7 @@ class TestSubmit(DraftTestCase):
         frappe.set_user(ACCOUNTANT)
         self.addCleanup(frappe.set_user, "Administrator")
 
+    # REQ-003-D181, REQ-003-D182
     def test_part_numbers(self):
         part_no = self.unique("SP")
         code = item(self.unique("Example Sattelseife"), "Nos")
@@ -527,6 +547,7 @@ class TestSubmit(DraftTestCase):
         rows = frappe.get_doc("Item", code).supplier_items
         self.assertEqual([row.supplier_part_no for row in rows], [part_no])
 
+    # REQ-003-D183
     def test_a_part_number_held_as_received_stays_with_its_item(self):
         # As an earlier version stored it, and Frappe keeps a typed one (REQ-003-PRS-NF004).
         part_no = f"X<Y{frappe.generate_hash(length=6)}"
@@ -560,6 +581,7 @@ class TestSubmit(DraftTestCase):
         draft.submit()
         self.assertEqual(frappe.get_doc("Item", code).supplier_items, [])
 
+    # REQ-003-D173, REQ-003-D184
     def test_a_part_number_another_item_has_in_other_case_is_learnt(self):
         # Recognition compares exactly: another item's `abc-1` doesn't recognize `ABC-1`.
         part_no = self.unique("sp").upper()
@@ -577,6 +599,7 @@ class TestSubmit(DraftTestCase):
         rows = frappe.get_doc("Item", code).supplier_items
         self.assertEqual([row.supplier_part_no for row in rows], [part_no])
 
+    # REQ-003-D183
     def test_a_part_number_only_a_disabled_item_has_is_learnt(self):
         part_no = self.unique("SP")
         old = frappe.get_doc("Item", item(self.unique("Example Alt"), "Nos"))
@@ -592,6 +615,7 @@ class TestSubmit(DraftTestCase):
         rows = frappe.get_doc("Item", code).supplier_items
         self.assertEqual([row.supplier_part_no for row in rows], [part_no])
 
+    # REQ-003-D185
     def test_a_user_who_may_not_edit_the_item_submits_without_recording(self):
         code = item(self.unique("Example Sattelseife"), "Nos")
         draft = self.draft(self.intake_of(number=self.unique("R"), period=True, part_no="SP-1"))
@@ -620,6 +644,7 @@ class TestSubmit(DraftTestCase):
             intake_files._keep_e_invoices(doc, invoice, kept_files)
         self.assertEqual(len(kept_files), 1)
 
+    # REQ-003-D183
     def test_a_part_number_another_item_has_stays_with_it(self):
         part_no = self.unique("SP")
         first = item(self.unique("Example Sattelseife"), "Nos")
@@ -652,6 +677,7 @@ class TestSubmit(DraftTestCase):
         self.assertNotIn("Example refusal", json.dumps(frappe.local.message_log, default=str))
         self.assertEqual(frappe.get_doc("Item", code).supplier_items, [])
 
+    # REQ-003-D230
     def test_an_amendment_without_the_intakes_e_invoice_is_refused_at_submit(self):
         doc = self.intake_of(number=self.unique("R"), period=True)
         draft = self.draft(doc)
@@ -688,6 +714,7 @@ class TestWhatWasReceived(DraftTestCase):
         with self.assertRaisesRegex(frappe.ValidationError, label):
             doc.save()
 
+    # REQ-003-D260, REQ-003-D261, REQ-003-D267, REQ-003-D268
     def test_what_was_received_is_the_apps(self):
         drafted = self.intake_of(number=self.unique("R"), period=True, due_date="kein Datum")
         self.assertTrue(drafted.findings and drafted.purchase_invoice)
@@ -734,6 +761,7 @@ class TestWhatWasReceived(DraftTestCase):
         with self.assertRaisesRegex(frappe.ValidationError, "What was read"):
             made.insert(ignore_permissions=True)
 
+    # REQ-003-D260, REQ-003-D263, REQ-003-D267
     def test_files_are_deleted_only_with_their_record(self):
         frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
         doc = self.intake_of(number=self.unique("R"), buyer_vat=OTHER_VAT)
@@ -778,6 +806,7 @@ class TestWhatWasReceived(DraftTestCase):
         frappe.delete_doc(PURCHASE_INVOICE, draft.name)
         self.assertFalse(frappe.db.exists("File", row.file))
 
+    # REQ-003-D262, REQ-003-D267
     def test_what_an_amendment_amends_stays(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
         draft.submit()
@@ -839,6 +868,7 @@ class TestWhatWasReceived(DraftTestCase):
             ):
                 frappe.client.set_value("File", mine.name, {"content_hash": taken})
 
+    # REQ-003-D231
     def test_an_amendment_of_an_invoice_elsewhere_is_refused(self):
         second_company_and_users()
         self.addCleanup(frappe.set_user, "Administrator")
@@ -871,6 +901,7 @@ class TestWhatWasReceived(DraftTestCase):
         frappe.set_user("Administrator")
         self.assertFalse(frappe.db.exists(PURCHASE_INVOICE, {"amended_from": draft.name}))
 
+    # REQ-003-D231
     def test_an_amendment_of_an_invoice_its_user_may_not_read_is_refused(self):
         second_company_and_users()
         self.addCleanup(frappe.set_user, "Administrator")
@@ -895,6 +926,7 @@ class TestWhatWasReceived(DraftTestCase):
         with self.assertRaisesRegex(frappe.ValidationError, "amends"):
             amendment.insert()
 
+    # REQ-003-D231
     def test_an_amendment_stays_in_the_company_of_the_invoice_it_amends(self):
         second_company_and_users()
         draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
