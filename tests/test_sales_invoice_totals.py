@@ -55,6 +55,7 @@ def two_rates(**changes: Any) -> Records:
     return records(invoice=invoice, **changes)
 
 
+# REQ-001-D001
 def test_the_vat_breakdown_has_one_group_per_category_and_rate() -> None:
     breakdown = {
         (group.category_code, group.rate): group for group in to_invoice(two_rates()).vat_breakdown
@@ -120,6 +121,7 @@ def test_total_taxes_without_a_group_with_a_rate_are_refused() -> None:
     assert (refused.value.term, refused.value.field) == ("BT-117", "Total Taxes and Charges")
 
 
+# REQ-001-D017
 def test_an_exemption_reason_reaches_its_group() -> None:
     exempt = codes("E", code="VATEX-EU-132-1I", text="Exempt based on article 132, section 1 (i)")
     invoice = to_invoice(
@@ -141,6 +143,7 @@ def test_an_exemption_reason_reaches_its_group() -> None:
     assert group.exemption_reason == "Exempt based on article 132, section 1 (i)"  # BT-120
 
 
+# REQ-001-D018
 def test_the_invoices_own_exemption_text_is_its_groups_exemption_reason() -> None:
     exempt = codes("E", code="VATEX-EU-132-1I", text="Exempt based on article 132, section 1 (i)")
     values = {
@@ -273,6 +276,7 @@ def test_vat_per_rate_is_rounded_line_by_line_where_erpnext_rounds_so(
 # The additional discount
 
 
+# REQ-001-D022
 @pytest.mark.parametrize(
     ("net_19", "net_7", "taxes"),
     [
@@ -337,6 +341,7 @@ def test_a_discount_on_the_grand_total_leaves_its_cent_in_the_rounding_amount() 
 # The totals
 
 
+# REQ-001-D001
 def test_the_totals() -> None:
     totals = to_invoice(records()).totals
     assert totals is not None
@@ -529,6 +534,7 @@ def test_an_advance_converted_to_a_third_place_is_refused() -> None:
     assert "66.667" in str(refused.value)
 
 
+# REQ-001-D078
 def test_an_allocated_amount_erpnext_left_unrounded_is_taken_as_it_keeps_it() -> None:
     advances = [{"allocated_amount": 190.19999999999993}]
     totals = to_invoice(records(invoice={"advances": advances})).totals

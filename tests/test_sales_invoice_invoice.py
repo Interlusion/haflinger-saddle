@@ -39,6 +39,7 @@ def test_the_precisions_cover_the_number_fields() -> None:
     }
 
 
+# REQ-001-D001
 def test_the_invoice_gives_its_number_date_type_and_currency() -> None:
     invoice = to_invoice(records())
     assert invoice.number == "ACC-SINV-2026-00001"  # BT-1
@@ -171,6 +172,7 @@ def test_a_returned_invoice_without_a_date_is_refused_naming_its_date() -> None:
     assert (refused.value.term, refused.value.field) == ("BT-26", "Posting Date")
 
 
+# REQ-001-D001
 def test_the_buyer_reference_and_purchase_order() -> None:
     invoice = to_invoice(records())
     assert invoice.buyer_reference == "04011000-12345-67"  # BT-10
@@ -234,6 +236,7 @@ def test_from_date_alone_gives_no_invoicing_period() -> None:
 # Empty values (REQ-001-PRS-F001)
 
 
+# REQ-001-D001
 def test_empty_values_give_empty_terms() -> None:
     invoice = to_invoice(
         records(

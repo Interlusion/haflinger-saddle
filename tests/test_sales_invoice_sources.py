@@ -56,6 +56,7 @@ def test_the_period_of_delivery_notes_names_no_field() -> None:
     assert term_labels(records(invoice=own, delivery_period=notes))["BT-73"] == "From Date"
 
 
+# REQ-001-D030
 def test_a_credit_transfer_without_a_bank_account_names_where_erpnext_takes_it() -> None:
     # The official rules report the account missing (BR-61); the field to fix is where ERPNext
     # looks for the account, not the IBAN of one that isn't there.
@@ -162,6 +163,7 @@ def test_a_group_partly_from_an_item_template_names_no_own_reason() -> None:
     assert term_labels(two)["BT-120"] == "Tax Exemption Reason"
 
 
+# REQ-001-D027
 def test_each_term_names_the_field_the_mapping_filled_it_from() -> None:
     labels = term_labels(records())
     assert labels["BT-2"] == "Posting Date"

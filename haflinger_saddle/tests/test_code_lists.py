@@ -131,6 +131,7 @@ class TestCodeLists(IntegrationTestCase):
     def settings(self):
         return frappe.get_doc(SETTINGS)
 
+    # REQ-001-D060
     def test_installing_imports_the_four_lists_with_their_codes_and_names(self):
         code_lists.after_install()
         self.assertEqual(lists(), dict.fromkeys(code_lists.FILES, VERSION))
@@ -153,6 +154,7 @@ class TestCodeLists(IntegrationTestCase):
         self.get.assert_called_once()
         self.assertEqual(self.get.call_args.args[0], code_lists.URL)
 
+    # REQ-001-D061
     def test_a_list_already_there_keeps_its_version_and_links(self):
         frappe.get_doc(
             {
@@ -178,6 +180,7 @@ class TestCodeLists(IntegrationTestCase):
         self.assertEqual(codes.unit_code("Nos"), "H87")
         self.assertEqual(set(lists()), set(code_lists.FILES))
 
+    # REQ-001-D062
     def test_without_the_commission_the_install_completes_and_the_settings_say_why(self):
         self.get.side_effect = requests.ConnectionError("no route to host")
         output = io.StringIO()
@@ -194,6 +197,7 @@ class TestCodeLists(IntegrationTestCase):
         self.assertIn("no route to host", output.getvalue())
         self.assertIn(SETTINGS, output.getvalue())
 
+    # REQ-001-D065
     def test_a_fetch_waits_10_seconds_for_a_connection(self):
         # Without access to the internet, each of the Commission's addresses is tried for as
         # long as the connection may take.
@@ -201,6 +205,7 @@ class TestCodeLists(IntegrationTestCase):
         connect, read = self.get.call_args.kwargs["timeout"]
         self.assertEqual((connect, read), (10, code_lists.TIMEOUT))
 
+    # REQ-001-D062
     def test_a_file_with_another_sha256_imports_nothing(self):
         self.get.return_value = served(RELEASE + b"\0")
         code_lists.after_install()
@@ -251,6 +256,7 @@ class TestCodeLists(IntegrationTestCase):
         self.get.assert_not_called()
         self.assertFalse(self.settings().code_lists_problem)
 
+    # REQ-001-D062
     def test_the_settings_fetch_the_lists_again(self):
         self.get.side_effect = requests.ConnectionError("no route to host")
         code_lists.after_install()
@@ -271,6 +277,7 @@ class TestCodeLists(IntegrationTestCase):
         self.assertIn("no route to host", settings.code_lists_problem)
         self.assertIn("no route to host", self.settings().code_lists_problem)
 
+    # REQ-001-D062
     def test_the_settings_import_the_commissions_file_uploaded(self):
         self.get.side_effect = requests.ConnectionError("no route to host")
         code_lists.after_install()
@@ -280,6 +287,7 @@ class TestCodeLists(IntegrationTestCase):
         self.assertEqual(set(lists()), set(code_lists.FILES))
         self.assertFalse(settings.code_lists_problem)
 
+    # REQ-001-D062
     def test_an_uploaded_file_with_another_sha256_is_refused(self):
         settings = self.settings()
         settings.code_list_file = self.upload(RELEASE + b"\0")
@@ -318,6 +326,7 @@ class TestCodeLists(IntegrationTestCase):
             allowed = frappe.allowed_http_methods_for_whitelisted_func[method]
             self.assertEqual(list(allowed), ["POST"])
 
+    # REQ-001-D080
     def test_a_user_without_the_permission_is_refused_before_anything_is_fetched(self):
         settings = self.settings()
         settings.code_list_file = self.upload(RELEASE)

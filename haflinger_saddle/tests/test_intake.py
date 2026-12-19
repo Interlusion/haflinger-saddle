@@ -76,6 +76,7 @@ class TestUpload(IntakeTestCase):
         self.assertEqual((file.is_private, file.file_name), (1, "rechnung.xml"))
         self.assertEqual(frappe.get_doc(DOCTYPE, name).status, "Received")
 
+    # REQ-001-D080
     def test_a_user_who_may_not_create_intakes_can_not_upload(self):
         frappe.local.uploaded_file = ubl_invoice()
         frappe.local.uploaded_filename = "rechnung.xml"
@@ -311,6 +312,7 @@ class TestWhatTheFileSays(IntakeTestCase):
 
 
 class TestFindings(IntakeTestCase):
+    # REQ-001-D029, REQ-001-D067
     # REQ-003-D058, REQ-003-D064
     def test_findings(self):
         doc = self.read(self.received(("rechnung.xml", ubl_invoice(dropped=True))))
@@ -322,6 +324,7 @@ class TestFindings(IntakeTestCase):
         # Where in the e-invoice, as Haflinger gives it: the second payment terms' note.
         self.assertIn("PaymentTerms[2]", dropped.location)
 
+    # REQ-001-D029
     # REQ-003-D068
     def test_a_finding_names_the_drafts_field(self):
         found = {"list": "Official rules", "flag": "error", "rule": "BR-CO-13", "text": "Example"}
@@ -339,6 +342,7 @@ class TestFindings(IntakeTestCase):
         meta = frappe.get_meta("E-Invoice Intake Finding")
         self.assertTrue(meta.get_field("fields").in_list_view)
 
+    # REQ-001-D034
     def test_an_xrechnung_invoice_has_br_de_tmp_32_in_both_lists(self):
         xrechnung = ubl_invoice().replace(
             b"urn:cen.eu:en16931:2017</cbc:CustomizationID>",
@@ -354,6 +358,7 @@ class TestFindings(IntakeTestCase):
             ]
             self.assertEqual(flags, ["information"], listed)
 
+    # REQ-001-D067
     def test_the_german_check_runs_only_for_a_seller_in_germany(self):
         french = ubl_invoice().replace(
             b"<cbc:IdentificationCode>DE</cbc:IdentificationCode>",
@@ -568,6 +573,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         self.assertIn("Tax ID", next_step(unknown))
         self.assertIn("Choose the company", next_step(unknown))
 
+    # REQ-001-D090
     def test_the_next_step_is_the_same_in_any_of_the_apps_languages(self):
         # The reason stays in the language it was written in (REQ-001-PRS-NF004).
         waiting = self.read(self.received(("rechnung.xml", ubl_invoice())))
@@ -609,6 +615,7 @@ class TestIntakeLifecycle(IntakeTestCase):
                 with self.subTest(lang=lang, reason=reason):
                     self.assertIn(step, self.next_step(waiting))
 
+    # REQ-001-D090
     def test_what_was_read_is_labelled_in_german(self):
         doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
         self.in_language("de")
@@ -697,6 +704,7 @@ class TestIntakeLifecycle(IntakeTestCase):
             intake.read_again(doc.name)
         self.assertEqual(self.read(doc).status, "Waiting")
 
+    # REQ-001-D080
     def test_a_user_who_may_not_change_intakes_can_not_close_nor_read_again(self):
         doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
         frappe.set_user("Guest")

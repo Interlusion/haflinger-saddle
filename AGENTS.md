@@ -24,7 +24,7 @@ Start at `docs/README.md`; how to work on the app, its tests and the test site: 
 
 - **Tests first** where a spec's Definition of Done describes the behaviour: write the failing test from it, run it red, then write the code. Commit the tests before the code (`test:` then `feat:`).
 - Write requirement IDs in full (`REQ-003-PRS-F015`, not `PRS-F015`), each by name, never as a range, so that a search finds every mention, and business terms by their EN 16931 ID (`BT-110`, `BG-23`).
-- In a spec whose header has a `Next case key` (REQ-003), a test names the cases it proves by their keys in a comment above it (`# REQ-003-D042`), and the spec names no test ([specs index](docs/specs/README.md#ids)).
+- In a spec whose header has a `Next case key` (REQ-001, REQ-003), a test names the cases it proves by their keys in a comment above it (`# REQ-003-D042`), and the spec names no test ([specs index](docs/specs/README.md#ids)).
 - **ADRs and specs state the rule, not the current version.** Version bounds and pins live where the tools read them, such as `pyproject.toml`; a version stays in a document only as a dated fact ("measured with ERPNext 16.55.0 on 2026-11-20").
 - **Analyses are temporary.** `docs/analysis/analysis-NNN-*.md` hold reviews and research; once their findings are carried into ADRs, specs, guides or the backlog, they move to `docs/analysis/archive/`. ADRs, specs and guides never link to an analysis: they state the facts they rely on.
 

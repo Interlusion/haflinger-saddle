@@ -286,6 +286,7 @@ class TestDraft(DraftTestCase):
             intake.refuse_file_moving(file)
         self.assertEqual(sql.call_count, 0)
 
+    # REQ-001-D054
     def test_a_file_is_checked_without_the_files_of_its_url(self):
         # A logo in every e-mail's signature: thousands of Files on one file on disk.
         file = frappe.get_doc(
@@ -299,6 +300,7 @@ class TestDraft(DraftTestCase):
         (query,) = [str(call.args[0]) for call in sql.call_args_list if "tabFile" in call.args[0]]
         self.assertIn("limit 3", query.lower())
 
+    # REQ-001-D052
     # REQ-003-D264, REQ-003-D267
     def test_no_other_file_takes_a_held_files_file_on_disk(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
@@ -324,6 +326,7 @@ class TestDraft(DraftTestCase):
                     # Not the held file's, which a rollback of the File would delete.
                     self.assertNotEqual(other.file_url, url)
 
+    # REQ-001-D053
     def test_the_upgrade_gives_a_file_sharing_a_held_one_its_own(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         (row,) = draft.get(kept.TABLE)

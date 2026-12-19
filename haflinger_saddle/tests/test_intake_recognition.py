@@ -146,6 +146,7 @@ class TestSupplier(RecognitionTestCase):
         self.assertEqual(frappe.db.get_value("Supplier", name, "tax_id"), THIRD_VAT)
         self.assertIsNone(intake.tax_id_offer(doc))
 
+    # REQ-001-D072
     def test_a_vat_identifier_with_spaces_is_recorded_without(self):
         doc = self.intake_of(seller=self.unique("Example Werkstatt"), seller_vat="DE 555 666 772")
         supplier = intake.create_supplier(doc.name)

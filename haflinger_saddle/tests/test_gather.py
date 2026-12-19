@@ -459,6 +459,7 @@ class TestGather(GatherTestCase):
             {(19, "19.00"), (7, "2.10")},
         )
 
+    # REQ-001-D021
     def test_an_invoice_of_two_categories(self):
         # Lines at 19 % and lines exempt, with their exemption reason.
         make_list(
@@ -487,6 +488,7 @@ class TestGather(GatherTestCase):
             {("S", "19.00"), ("E", "0.00")},
         )
 
+    # REQ-001-D020
     def test_an_item_tax_template_the_invoice_doesnt_apply(self):
         # An intra-community supply under a template without rows: ERPNext charges no 19 %, and
         # the lines take the template's category, not their item tax template's.

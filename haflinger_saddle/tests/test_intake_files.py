@@ -209,6 +209,7 @@ class TestFiles(IntakeTestCase):
         with self.assertRaises(frappe.ValidationError):
             self.download(doc, other.files[0].file)
 
+    # REQ-001-D080
     def test_a_user_who_may_not_read_the_intake_gets_no_file(self):
         doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
         frappe.set_user("Guest")

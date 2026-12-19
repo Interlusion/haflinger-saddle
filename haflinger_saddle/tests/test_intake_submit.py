@@ -49,6 +49,7 @@ class TestIntakePermissions(RecognitionTestCase):
         second_company_and_users()
         self.addCleanup(frappe.set_user, "Administrator")
 
+    # REQ-001-D038
     # REQ-003-D016
     def test_a_user_is_asked_to_ask_for_steps_they_may_not_take(self):
         # Waiting for its company, for a unit no unit carries, and for a new supplier.
@@ -199,6 +200,7 @@ class TestIntakePermissions(RecognitionTestCase):
         shown.run_method("onload")
         self.assertFalse(shown.get_onload().get("tax_id_offer"))
 
+    # REQ-001-D080
     # REQ-003-D017, REQ-003-D259
     def test_a_user_who_may_only_read_an_intake_changes_nothing(self):
         doc = self.intake_of(number=self.unique("R"))
@@ -761,6 +763,7 @@ class TestWhatWasReceived(DraftTestCase):
         with self.assertRaisesRegex(frappe.ValidationError, "What was read"):
             made.insert(ignore_permissions=True)
 
+    # REQ-001-D043, REQ-001-D044, REQ-001-D045
     # REQ-003-D260, REQ-003-D263, REQ-003-D267
     def test_files_are_deleted_only_with_their_record(self):
         frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
@@ -824,6 +827,7 @@ class TestWhatWasReceived(DraftTestCase):
         with self.assertRaisesRegex(frappe.ValidationError, "Amended From"):
             frappe.client.set_value(PURCHASE_INVOICE, amended.name, "amended_from", other.name)
 
+    # REQ-001-D050
     def test_a_kept_e_invoice_stays_with_its_submitted_or_cancelled_invoice(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), period=True))
         draft.submit()
@@ -955,6 +959,7 @@ class TestGerman(DraftTestCase):
         super().setUp()
         self.in_language("de")
 
+    # REQ-001-D091
     def test_an_intake_read_in_german_gets_its_draft_with_its_e_invoice(self):
         doc = self.intake_of(number=self.unique("R"))
         self.assertEqual(self.results(doc), {"rechnung.xml": "E-Rechnung"})
@@ -983,6 +988,7 @@ class TestGerman(DraftTestCase):
                 self.assertTrue(intake_reasons._written(stored, intake_reasons.TIME_UP))
         self.assertFalse(intake_reasons._written(None, intake_reasons.TIME_UP))
 
+    # REQ-001-D091
     def test_an_intake_read_in_german_waits_in_german(self):
         with patch.object(intake_job, "_draft_at_once"):
             doc = self.intake_of(number=self.unique("R"))
@@ -991,6 +997,7 @@ class TestGerman(DraftTestCase):
         doc.reload()
         self.assertEqual(doc.status, DRAFT_MADE)
 
+    # REQ-001-D091
     def test_the_scheduler_writes_in_german(self):
         stopped = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=16)
         lost = self.received(("rechnung.xml", ubl_invoice()))
@@ -1014,6 +1021,7 @@ class TestGerman(DraftTestCase):
         for doc in (stopped, lost):
             self.assertIn("The reading stopped or didn't start", self.next_step(doc))
 
+    # REQ-001-D093
     def test_a_draft_the_mapping_refuses_waits_in_german(self):
         doc = self.intake_of(number=self.unique("R"), currency="XXX")
         self.assertEqual(doc.status, "Waiting")

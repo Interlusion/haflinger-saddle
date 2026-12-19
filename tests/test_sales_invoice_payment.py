@@ -36,6 +36,7 @@ from tests.sales_records import (
 # The payment (REQ-002-PRS-F020, BG-16)
 
 
+# REQ-001-D001
 def test_the_due_date_and_payment_terms() -> None:
     invoice = to_invoice(
         records(
@@ -61,6 +62,7 @@ def test_payment_to_a_bank_account_states_the_iban() -> None:
     assert transfer.account_id == "DE79000000001234567890"  # BT-84
 
 
+# REQ-001-D001
 def test_a_credit_transfer_gives_the_bank_accounts_iban_and_bic() -> None:
     assert to_invoice(records()).payment_instructions == PaymentInstructions(
         means_code="58",  # BT-81

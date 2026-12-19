@@ -109,6 +109,7 @@ class TestKept(IntegrationTestCase):
 
     # REQ-001-PRS-F005
 
+    # REQ-001-D039, REQ-001-D040
     def test_the_e_invoice_handed_out_is_kept_as_a_private_file_byte_for_byte(self):
         invoice = sales_invoice(submit=True)
         file = kept.keep(invoice, HANDED_OUT, "ACC-SINV-1.xml")
@@ -118,6 +119,7 @@ class TestKept(IntegrationTestCase):
             (file.attached_to_doctype, file.attached_to_name), (invoice.doctype, invoice.name)
         )
 
+    # REQ-001-D039, REQ-001-D040
     def test_the_e_invoice_received_is_kept_as_a_private_file_byte_for_byte(self):
         invoice = purchase_invoice()
         file = kept.keep(invoice, RECEIVED, "invoice.xml")
@@ -143,6 +145,7 @@ class TestKept(IntegrationTestCase):
         self.assertEqual(file.file_name, "Rechnung 052026.xml")
         self.assertEqual(on_disk(file.name), RECEIVED)
 
+    # REQ-001-D041
     def test_another_file_attached_leaves_the_kept_one_as_it_was(self):
         invoice = purchase_invoice()
         file = kept.keep(invoice, RECEIVED, "invoice.xml")
@@ -172,6 +175,7 @@ class TestKept(IntegrationTestCase):
         self.assertTrue(file.is_private)
         self.assertEqual(on_disk(file.name), RECEIVED)
 
+    # REQ-001-D042
     def test_a_new_e_invoice_for_the_same_document_is_a_new_file(self):
         invoice = purchase_invoice()
         first = kept.keep(invoice, RECEIVED, "invoice.xml")
@@ -182,10 +186,12 @@ class TestKept(IntegrationTestCase):
 
     # REQ-001-PRS-F006
 
+    # REQ-001-D049
     def test_the_invoices_protect_their_attachments(self):
         for doctype in INVOICES:
             self.assertTrue(frappe.get_meta(doctype).protect_attached_files, doctype)
 
+    # REQ-001-D046
     def test_the_kept_e_invoice_of_a_submitted_invoice_cant_be_deleted_by_anyone(self):
         frappe.set_user("Administrator")
         for invoice in (sales_invoice(submit=True), purchase_invoice(submit=True)):
@@ -194,6 +200,7 @@ class TestKept(IntegrationTestCase):
                 frappe.delete_doc("File", file.name)
             self.assertTrue(frappe.db.exists("File", file.name), invoice.doctype)
 
+    # REQ-001-D047, REQ-001-D048
     def test_once_cancelled_only_who_may_delete_the_invoice_may_delete_it(self):
         invoice = sales_invoice(submit=True)
         file = kept.keep(invoice, HANDED_OUT, "invoice.xml")
@@ -210,6 +217,7 @@ class TestKept(IntegrationTestCase):
 
     # REQ-001-PRS-NF002
 
+    # REQ-001-D082
     def test_whoever_kept_the_e_invoice_reads_it_only_through_the_invoice(self):
         invoice = sales_invoice(submit=True)
         accounts_user = user("accounts-user@example.com", "Accounts User")
@@ -221,6 +229,7 @@ class TestKept(IntegrationTestCase):
 
     # REQ-001-PRS-F007
 
+    # REQ-001-D056
     def test_the_checksum_of_the_e_invoice_handed_out_and_received_is_recorded(self):
         for invoice, data in (
             (sales_invoice(submit=True), HANDED_OUT),
@@ -252,6 +261,7 @@ class TestKept(IntegrationTestCase):
             ]
             self.assertEqual(following[0].fieldname, "connections_tab", doctype)
 
+    # REQ-001-D058
     def test_the_rows_are_the_apps(self):
         invoice = sales_invoice()
         kept.keep(invoice, HANDED_OUT, "invoice.xml")
@@ -266,6 +276,7 @@ class TestKept(IntegrationTestCase):
         # A save that leaves them as they are goes through.
         frappe.get_doc(invoice.doctype, invoice.name).save()
 
+    # REQ-001-D057
     def test_the_checksum_is_read_only_in_the_form(self):
         frappe.set_user(user("system-manager@example.com", "System Manager"))
         for doctype in INVOICES:
@@ -327,6 +338,7 @@ class TestKept(IntegrationTestCase):
         self.assertEqual(kept.hand_out(invoice, file.name), HANDED_OUT)
         self.assertFalse(self.reports(invoice))
 
+    # REQ-001-D059
     def test_a_kept_e_invoice_changed_on_disk_is_reported_on_the_document(self):
         invoice = sales_invoice(submit=True)
         file = kept.keep(invoice, HANDED_OUT, "invoice.xml")

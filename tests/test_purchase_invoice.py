@@ -79,6 +79,7 @@ def invoice(**changes: object) -> Invoice:
     return Invoice(**{**values, **changes})  # pyright: ignore[reportArgumentType]
 
 
+# REQ-001-D001
 # REQ-003-D121
 def test_the_draft_has_the_invoices_number_dates_and_currency() -> None:
     draft = to_draft(invoice(), PRECISIONS)
@@ -96,6 +97,7 @@ def test_the_draft_has_the_invoices_number_dates_and_currency() -> None:
     )
 
 
+# REQ-001-D001
 # REQ-003-D121
 def test_absent_terms_give_what_the_spec_says() -> None:
     draft = to_draft(invoice(number=None, issue_date=None, due_date=None), PRECISIONS)
@@ -105,6 +107,7 @@ def test_absent_terms_give_what_the_spec_says() -> None:
     assert refused.value.term == "BT-5"
 
 
+# REQ-001-D001
 # REQ-003-D121
 def test_a_line_gives_its_name_description_part_number_quantity_unit_and_rate() -> None:
     (row,) = to_draft(invoice(), PRECISIONS).lines
