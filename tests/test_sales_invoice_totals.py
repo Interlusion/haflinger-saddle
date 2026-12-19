@@ -56,6 +56,7 @@ def two_rates(**changes: Any) -> Records:
 
 
 # REQ-001-D001
+# REQ-002-D065
 def test_the_vat_breakdown_has_one_group_per_category_and_rate() -> None:
     breakdown = {
         (group.category_code, group.rate): group for group in to_invoice(two_rates()).vat_breakdown
@@ -67,6 +68,7 @@ def test_the_vat_breakdown_has_one_group_per_category_and_rate() -> None:
     assert (str(standard.tax_amount), str(reduced.tax_amount)) == ("19.01", "0.70")
 
 
+# REQ-002-D067
 def test_the_largest_group_takes_the_difference_to_erpnexts_total_taxes() -> None:
     # ERPNext's taxes, summed line by line, come to one cent more.
     invoice = to_invoice(
@@ -78,6 +80,7 @@ def test_the_largest_group_takes_the_difference_to_erpnexts_total_taxes() -> Non
     assert sum(amount for amount in amounts.values() if amount) == invoice.totals.vat_total
 
 
+# REQ-002-D067
 def test_an_exempt_group_takes_no_cent_however_large() -> None:
     zero = f'{{"{VAT_19}": 0.0}}'
     reduced = f'{{"{VAT_19}": 7.0}}'
@@ -122,6 +125,7 @@ def test_total_taxes_without_a_group_with_a_rate_are_refused() -> None:
 
 
 # REQ-001-D017
+# REQ-002-D065
 def test_an_exemption_reason_reaches_its_group() -> None:
     exempt = codes("E", code="VATEX-EU-132-1I", text="Exempt based on article 132, section 1 (i)")
     invoice = to_invoice(
@@ -144,6 +148,7 @@ def test_an_exemption_reason_reaches_its_group() -> None:
 
 
 # REQ-001-D018
+# REQ-002-D073
 def test_the_invoices_own_exemption_text_is_its_groups_exemption_reason() -> None:
     exempt = codes("E", code="VATEX-EU-132-1I", text="Exempt based on article 132, section 1 (i)")
     values = {
@@ -214,6 +219,7 @@ def taxes(total: float) -> dict[str, float]:
     return {"total_taxes_and_charges": total, "base_total_taxes_and_charges": total}
 
 
+# REQ-002-D070
 @pytest.mark.parametrize(
     ("rounding", "expected"),
     [
@@ -232,6 +238,7 @@ def test_vat_per_rate_is_rounded_as_the_site_rounds_a_tax_row(rounding: str, exp
     assert vat_per_rate(invoice) == ("19.00", expected)
 
 
+# REQ-002-D070
 def test_a_returns_vat_per_rate_is_rounded_as_erpnext_rounds_its_negative_tax_row() -> None:
     # The legacy method rounds ERPNext's -1.225 up, to -1.22.
     items = [
@@ -256,6 +263,7 @@ def test_a_returns_vat_per_rate_is_rounded_as_erpnext_rounds_its_negative_tax_ro
     assert vat_per_rate(invoice) == ("19.00", "1.22")
 
 
+# REQ-002-D071
 @pytest.mark.parametrize(("row_wise", "expected"), [(True, "2.46"), (False, "2.45")])
 def test_vat_per_rate_is_rounded_line_by_line_where_erpnext_rounds_so(
     row_wise: bool, expected: str
@@ -277,6 +285,7 @@ def test_vat_per_rate_is_rounded_line_by_line_where_erpnext_rounds_so(
 
 
 # REQ-001-D022
+# REQ-002-D065, REQ-002-D066
 @pytest.mark.parametrize(
     ("net_19", "net_7", "taxes"),
     [
@@ -328,6 +337,7 @@ def test_the_additional_discount_gives_one_allowance_per_rate(
     assert str(totals.total_without_vat) == f"{net_total:.2f}"
 
 
+# REQ-002-D069
 def test_a_discount_on_the_grand_total_leaves_its_cent_in_the_rounding_amount() -> None:
     totals = to_invoice(grand_total_discount()).totals
     assert totals is not None
@@ -342,6 +352,7 @@ def test_a_discount_on_the_grand_total_leaves_its_cent_in_the_rounding_amount() 
 
 
 # REQ-001-D001
+# REQ-002-D065, REQ-002-D068
 def test_the_totals() -> None:
     totals = to_invoice(records()).totals
     assert totals is not None
@@ -358,6 +369,7 @@ def test_the_totals() -> None:
     )
 
 
+# REQ-002-D065
 def test_a_rounding_adjustment_is_added_to_the_amount_due() -> None:
     totals = to_invoice(records(invoice={"rounding_adjustment": 0.2})).totals
     assert totals is not None
@@ -365,6 +377,7 @@ def test_a_rounding_adjustment_is_added_to_the_amount_due() -> None:
     assert str(totals.amount_due) == "262.00"  # BT-115
 
 
+# REQ-002-D065, REQ-002-D072
 def test_an_advance_is_paid_already() -> None:
     # As allocated; ERPNext's "Total Advance" lags behind on an invoice submitted in one step.
     advances = [{"allocated_amount": 60.0}, {"allocated_amount": 40.0}]
@@ -374,6 +387,7 @@ def test_an_advance_is_paid_already() -> None:
     assert str(totals.amount_due) == "161.80"  # BT-115
 
 
+# REQ-002-D074
 def test_a_pos_payment_less_its_change_is_paid_already() -> None:
     totals = to_invoice(
         records(invoice={"is_pos": 1, "paid_amount": 300.0, "change_amount": 38.2})
@@ -384,6 +398,7 @@ def test_a_pos_payment_less_its_change_is_paid_already() -> None:
     assert totals.amount_due.is_zero()  # BT-115
 
 
+# REQ-002-D046, REQ-002-D074
 def test_a_foreign_currency_invoice_states_its_vat_in_the_companys_currency_too() -> None:
     invoice = to_invoice(
         records(
@@ -465,6 +480,7 @@ def test_a_currency_that_isnt_text_is_refused_naming_its_term(
     assert refused.value.term == term
 
 
+# REQ-002-D046
 def test_an_invoice_in_the_companys_currency_states_no_tax_currency() -> None:
     invoice = to_invoice(records())
     assert invoice.tax_currency_code is None  # BT-6
@@ -488,6 +504,7 @@ def three_places() -> dict[str, dict[str, int]]:
     }
 
 
+# REQ-002-D049
 def test_amounts_of_three_places_are_stated_with_two() -> None:
     invoice = to_invoice(records(precisions=three_places()))
     assert invoice.totals is not None
@@ -497,6 +514,7 @@ def test_amounts_of_three_places_are_stated_with_two() -> None:
     assert str(invoice.lines[0].net_price) == "50.000"  # BT-146
 
 
+# REQ-002-D049
 def test_an_amount_with_a_third_place_is_refused() -> None:
     items = [line(1, qty=1.0, rate=261.805, amount=261.805, net_amount=261.805)]
     with pytest.raises(MappingError) as refused:
@@ -511,12 +529,14 @@ def test_an_amount_with_a_third_place_is_refused() -> None:
     assert "2 decimal places (261.805)" in str(refused.value)
 
 
+# REQ-002-D103
 def test_a_grand_total_with_a_third_place_is_refused_naming_it() -> None:
     with pytest.raises(MappingError) as refused:
         to_invoice(records(precisions=three_places(), invoice={"grand_total": 261.805}))
     assert (refused.value.term, refused.value.field) == ("BT-115", "Grand Total")
 
 
+# REQ-002-D050
 def test_an_advance_converted_to_a_third_place_is_refused() -> None:
     # 100.00 EUR at 1.5 is 66.667 USD at three places, which an e-invoice can't state.
     invoice = {

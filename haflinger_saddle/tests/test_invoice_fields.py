@@ -101,12 +101,14 @@ class FieldsTestCase(IntegrationTestCase):
 
 
 class TestProfile(FieldsTestCase):
+    # REQ-002-D001
     def test_the_customers_profile_is_the_invoices(self):
         name = customer("Example Amt", **{PROFILE: "XRechnung"})
         self.assertEqual(submitted(sales_invoice(name)).get(PROFILE), "XRechnung")
         frappe.db.set_single_value(SETTINGS, DEFAULT_PROFILE, "EN 16931")
         self.assertEqual(submitted(sales_invoice(name)).get(PROFILE), "XRechnung")
 
+    # REQ-002-D002
     def test_a_company_without_a_profile_gets_the_settings(self):
         name = customer("Example Firma", **{PROFILE: "", BUYER_REFERENCE: LEITWEG_ID})
         self.assertEqual(submitted(sales_invoice(name)).get(PROFILE), "None")
@@ -114,6 +116,7 @@ class TestProfile(FieldsTestCase):
         # Also with a buyer reference: the app never chooses XRechnung itself.
         self.assertEqual(submitted(sales_invoice(name)).get(PROFILE), "EN 16931")
 
+    # REQ-002-D003
     def test_an_individual_without_a_profile_gets_none(self):
         frappe.db.set_single_value(SETTINGS, DEFAULT_PROFILE, "EN 16931")
         name = customer("Erika Musterkundin", "Individual", **{PROFILE: ""})
@@ -124,6 +127,7 @@ class TestProfile(FieldsTestCase):
         self.assertEqual(meta.get_field(DEFAULT_PROFILE).default, "None")
         self.assertEqual(meta.get_field(DEFAULT_PROFILE).options.split("\n"), ["None", "EN 16931"])
 
+    # REQ-002-D004
     def test_an_invoice_inserted_without_a_profile_gets_it_at_submit(self):
         # As through the REST API: the rule applies as the customer and the setting are then.
         name = customer("Example Firma", **{PROFILE: ""})
@@ -148,6 +152,7 @@ class TestProfile(FieldsTestCase):
         self.assertEqual(copy.get(BUYER_REFERENCE), "04011000-99999-03")
         self.assertEqual(submitted(copy).get(PROFILE), "EN 16931")
 
+    # REQ-002-D005
     def test_the_operator_changes_the_invoices_profile_alone(self):
         name = customer("Example Amt", **{PROFILE: "XRechnung"})
         invoice = sales_invoice(name)
@@ -156,6 +161,7 @@ class TestProfile(FieldsTestCase):
         self.assertEqual(invoice.get(PROFILE), "EN 16931")
         self.assertEqual(frappe.db.get_value("Customer", name, PROFILE), "XRechnung")
 
+    # REQ-002-D006
     def test_the_profile_is_read_only_once_submitted(self):
         invoice = sales_invoice(customer("Example Amt", **{PROFILE: "XRechnung"}))
         invoice.submit()
@@ -183,6 +189,7 @@ class TestProfile(FieldsTestCase):
 
 
 class TestFieldTexts(FieldsTestCase):
+    # REQ-002-D007
     def test_the_customers_fields_are_on_a_tab_of_their_own(self):
         fields = frappe.get_meta("Customer").fields
         names = [field.fieldname for field in fields]
@@ -233,10 +240,12 @@ class TestFieldTexts(FieldsTestCase):
 
 
 class TestBuyerReference(FieldsTestCase):
+    # REQ-002-D041
     def test_the_customers_buyer_reference_is_the_invoices(self):
         name = customer("Example Amt", **{BUYER_REFERENCE: LEITWEG_ID})
         self.assertEqual(sales_invoice(name).get(BUYER_REFERENCE), LEITWEG_ID)
 
+    # REQ-002-D042
     def test_the_operator_changes_the_invoices_buyer_reference_alone(self):
         name = customer("Example Amt", **{BUYER_REFERENCE: LEITWEG_ID})
         invoice = sales_invoice(name, **{BUYER_REFERENCE: "04011000-99999-03"})
@@ -246,6 +255,7 @@ class TestBuyerReference(FieldsTestCase):
         self.assertEqual(invoice.get(BUYER_REFERENCE), "04011000-88888-22")
         self.assertEqual(frappe.db.get_value("Customer", name, BUYER_REFERENCE), LEITWEG_ID)
 
+    # REQ-002-D044
     def test_a_copy_takes_the_customers_and_an_amendment_keeps_its_own(self):
         name = customer("Example Amt", **{BUYER_REFERENCE: LEITWEG_ID})
         invoice = sales_invoice(name)
@@ -261,6 +271,7 @@ class TestBuyerReference(FieldsTestCase):
         amendment.insert()
         self.assertEqual(amendment.get(BUYER_REFERENCE), LEITWEG_ID)
 
+    # REQ-002-D045
     def test_an_invoice_inserted_without_validation_gets_it_at_submit(self):
         name = customer("Example Amt", **{BUYER_REFERENCE: LEITWEG_ID})
         invoice = sales_invoice(name)
@@ -270,6 +281,7 @@ class TestBuyerReference(FieldsTestCase):
         invoice.submit()
         self.assertEqual(invoice.get(BUYER_REFERENCE), LEITWEG_ID)
 
+    # REQ-002-D043
     def test_the_buyer_reference_is_read_only_once_submitted(self):
         invoice = sales_invoice(customer("Example Amt", **{BUYER_REFERENCE: LEITWEG_ID}))
         invoice.submit()
@@ -294,6 +306,7 @@ class TestDeliveryDate(FieldsTestCase):
         note.submit()
         return note
 
+    # REQ-002-D033
     def test_the_latest_delivery_notes_date(self):
         notes = [self.delivery_note("2026-11-03"), self.delivery_note("2026-11-05")]
         invoice = sales_invoice(
@@ -311,6 +324,7 @@ class TestDeliveryDate(FieldsTestCase):
         )
         self.assertEqual(getdate(invoice.get(DELIVERY_DATE)), getdate("2026-11-05"))
 
+    # REQ-002-D038
     def test_delivery_notes_of_several_days_give_a_period(self):
         notes = [self.delivery_note("2026-11-05"), self.delivery_note("2026-11-03")]
         items = [
@@ -332,6 +346,7 @@ class TestDeliveryDate(FieldsTestCase):
         invoice = sales_invoice(customer("Example Firma"), items=items[:1])
         self.assertIsNone(invoice_fields.delivery_period(invoice))
 
+    # REQ-002-D038
     def test_the_date_and_the_period_take_the_same_delivery_notes(self):
         # The latest is cancelled: both leave it out.
         notes = [self.delivery_note(day) for day in ("2026-11-03", "2026-11-05", "2026-11-04")]
@@ -347,6 +362,7 @@ class TestDeliveryDate(FieldsTestCase):
         self.assertEqual(period, (getdate("2026-11-03"), getdate("2026-11-04")))
         self.assertEqual(invoice_fields._derived_delivery_date(invoice), period[1])
 
+    # REQ-002-D034
     def test_without_delivery_notes_the_posting_date_also_at_submit(self):
         invoice = sales_invoice(
             customer("Example Firma"),
@@ -363,6 +379,7 @@ class TestDeliveryDate(FieldsTestCase):
         self.assertEqual(getdate(invoice.posting_date), getdate(nowdate()))
         self.assertEqual(getdate(invoice.get(DELIVERY_DATE)), getdate(nowdate()))
 
+    # REQ-002-D039
     def test_a_return_or_debit_note_takes_the_date_of_the_invoice_it_names(self):
         original = sales_invoice(
             customer("Example Firma"),
@@ -382,6 +399,7 @@ class TestDeliveryDate(FieldsTestCase):
         returned.insert()
         self.assertEqual(getdate(returned.get(DELIVERY_DATE)), getdate("2026-11-03"))
 
+    # REQ-002-D035
     def test_a_date_the_operator_changes_stays_and_isnt_copied(self):
         invoice = sales_invoice(
             customer("Example Firma"),
@@ -408,6 +426,7 @@ class TestDeliveryDate(FieldsTestCase):
         amendment.insert()
         self.assertEqual(getdate(amendment.get(DELIVERY_DATE)), getdate(amendment.posting_date))
 
+    # REQ-002-D036
     def test_a_date_the_operator_clears_stays_empty(self):
         invoice = sales_invoice(customer("Example Firma"))
         invoice.set(DELIVERY_DATE, None)
@@ -415,6 +434,7 @@ class TestDeliveryDate(FieldsTestCase):
         invoice.submit()
         self.assertIsNone(invoice.get(DELIVERY_DATE))
 
+    # REQ-002-D035
     def test_a_date_given_at_insert_is_the_operators(self):
         invoice = sales_invoice(customer("Example Firma"), **{DELIVERY_DATE: "2026-11-03"})
         self.assertEqual(getdate(invoice.get(DELIVERY_DATE)), getdate("2026-11-03"))
@@ -427,6 +447,7 @@ class TestDeliveryDate(FieldsTestCase):
 
 
 class TestModeOfPayment(FieldsTestCase):
+    # REQ-002-D087
     def test_the_settings_default_mode_of_payment(self):
         field = frappe.get_meta(SETTINGS).get_field(invoice_fields.DEFAULT_MODE_OF_PAYMENT)
         self.assertEqual((field.fieldtype, field.options), ("Link", "Mode of Payment"))

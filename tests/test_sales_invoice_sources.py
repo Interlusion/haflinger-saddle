@@ -57,6 +57,7 @@ def test_the_period_of_delivery_notes_names_no_field() -> None:
 
 
 # REQ-001-D030
+# REQ-002-D061
 def test_a_credit_transfer_without_a_bank_account_names_where_erpnext_takes_it() -> None:
     # The official rules report the account missing (BR-61); the field to fix is where ERPNext
     # looks for the account, not the IBAN of one that isn't there.
@@ -126,6 +127,7 @@ def test_a_group_without_an_exemption_reason_names_the_template_it_takes_its_cat
     )
 
 
+# REQ-002-D075
 def test_a_group_partly_from_an_item_template_names_no_own_reason() -> None:
     values = {
         "items": [line(1), line(2)],
@@ -256,6 +258,7 @@ def named_records(**changes: object) -> Records:
     return referenced(invoice=invoice, **values)
 
 
+# REQ-002-D120
 def test_an_address_and_a_lines_vat_rate_name_the_field_to_correct() -> None:
     labels, targets = term_labels(records()), term_targets(named_records())
     assert (labels["BG-5"], labels["BG-8"]) == ("Company Address Name", "Customer Address")
@@ -286,6 +289,7 @@ def test_a_label_translated_with_white_space_around_it_is_said_without() -> None
 # The fields the draft's check leads to (REQ-002-PRS-F018)
 
 
+# REQ-002-D115
 def test_each_term_read_from_a_field_leads_to_it() -> None:
     named = named_records()
     targets = term_targets(named)
@@ -306,6 +310,7 @@ def test_each_term_read_from_a_field_leads_to_it() -> None:
     assert set(targets) == set(term_labels(named))
 
 
+# REQ-002-D115
 def test_the_buyers_e_mail_leads_to_the_billing_address() -> None:
     # Also where the customer's primary contact gives none: the address is where it belongs.
     primary = referenced(
@@ -325,6 +330,7 @@ def test_a_term_of_several_fields_leads_nowhere() -> None:
     assert "BT-81" not in term_targets(unpaid)
 
 
+# REQ-002-D124
 def test_a_refusal_leads_to_the_field_it_names() -> None:
     company = COMPANY | {TAX_NUMBER: "12/345/67890"}
     mistyped = named_records(company=company, invoice={"company_tax_id": "DE123.456.789"})

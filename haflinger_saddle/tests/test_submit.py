@@ -229,6 +229,7 @@ class SubmitTestCase(GatherTestCase):
 
 
 class TestWhichInvoices(SubmitTestCase):
+    # REQ-002-D008
     def test_an_invoice_with_none_gets_no_e_invoice(self):
         self.profile("None")
         invoice = self.sales_invoice()
@@ -237,6 +238,7 @@ class TestWhichInvoices(SubmitTestCase):
         self.assertEqual(self.kept_files(invoice), [])
         self.assertNotIn("e-invoice", self.messages().lower())
 
+    # REQ-002-D008
     def test_an_opening_invoice_gets_no_e_invoice(self):
         # A balance carried over: against the temporary opening account, as ERPNext requires.
         opening = frappe.get_all(
@@ -261,6 +263,7 @@ class TestWhichInvoices(SubmitTestCase):
         self.assertEqual(self.kept_files(invoice), [])
         self.assertNotIn("e-invoice", self.messages().lower())
 
+    # REQ-002-D008
     def test_a_consolidated_invoice_gets_no_e_invoice(self):
         # As ERPNext's POS closing makes it, of the POS invoices handed out at the till.
         # ERPNext takes a consolidated invoice's line amounts as given, so it is made as any.
@@ -286,6 +289,7 @@ class TestMessages(SubmitTestCase):
         self.assert_refused(self.sales_invoice(), "BR-DE-15 (fatal), Buyer reference:")
 
     # REQ-001-D031
+    # REQ-002-D057
     def test_xrechnungs_finding_of_a_missing_buyer_e_mail_names_the_address(self):
         # PEPPOL-EN16931-R010, whose text names no term: Haflinger names BT-49 (HAFL-ITEM-020).
         self.profile("XRechnung", buyer_reference="Example reference")
@@ -410,6 +414,7 @@ class TestMessages(SubmitTestCase):
 
 
 class TestSubmit(SubmitTestCase):
+    # REQ-002-D010
     def test_a_refusal_leaves_a_draft_also_where_the_caller_goes_on(self):
         # As Auto Repeat catches the error and commits what is there.
         invoice = self.sales_invoice(customer_address=self.without_post_code())
@@ -435,6 +440,7 @@ class TestSubmit(SubmitTestCase):
         self.assertTrue(frappe.db.exists("Sales Invoice", invoice.name))
         self.assertTrue(frappe.db.exists("File", row.file))
 
+    # REQ-002-D069
     def test_a_discount_on_the_grand_total(self):
         # 249.50 at 19 % less 2 % of the grand total, ERPNext's default: it keeps the grand
         # total a cent below the net total plus the taxes (REQ-002-PRS-F022).
@@ -482,6 +488,7 @@ class TestSubmit(SubmitTestCase):
         invoice.submit()
         self.assertTrue(self.kept_e_invoice(invoice))
 
+    # REQ-002-D004
     def test_an_invoice_submitted_without_validation_gets_its_profile(self):
         # Its fields empty, as an insert without validation leaves them (REQ-002-PRS-F001,
         # REQ-002-PRS-F009).
@@ -515,6 +522,7 @@ class TestSubmit(SubmitTestCase):
         self.assertEqual((stored[PROFILE], stored[BUYER_REFERENCE]), ("XRechnung", LEITWEG_ID))
         self.assertIn(LEITWEG_ID.encode(), self.kept_e_invoice(invoice))
 
+    # REQ-002-D040
     def test_an_invoice_submitted_without_validation_gets_its_delivery_date(self):
         invoice = self.sales_invoice()
         # As an insert without validation leaves it (REQ-002-PRS-F008).
@@ -531,6 +539,7 @@ class TestSubmit(SubmitTestCase):
         self.assertIsNotNone(stored)
         self.assertEqual(getdate(stored), getdate(invoice.posting_date))
 
+    # REQ-002-D014
     def test_a_refusal_once_written_says_the_invoice_is_submitted(self):
         # Submitted without validation, the e-invoice is made once the submit is written.
         invoice = self.sales_invoice(customer_address=self.without_post_code())
@@ -545,6 +554,7 @@ class TestSubmit(SubmitTestCase):
         self.assertIn("submitted without an e-invoice", attempt["message"])
         self.assertIn("BR-DE-9", attempt["message"])
 
+    # REQ-002-D014
     def test_a_file_not_kept_once_written_says_the_invoice_is_submitted(self):
         # The site's folder can't be written: neither a refusal nor the database's error.
         denied = PermissionError(13, "Permission denied")
@@ -607,11 +617,13 @@ class TestSubmit(SubmitTestCase):
         attempt = submit.last_attempt(invoice.name)
         self.assertFalse(attempt and attempt["refused"])
 
+    # REQ-002-D089
     def test_xrechnung_without_a_mode_of_payment_fails_br_de_1(self):
         self.profile("XRechnung", LEITWEG_ID)
         frappe.db.set_single_value(SETTINGS, DEFAULT_MODE_OF_PAYMENT, None)
         self.assert_refused(self.sales_invoice(), "BR-DE-1 (fatal)")
 
+    # REQ-002-D009
     def test_a_complete_invoice_is_submitted_with_its_e_invoice_kept(self):
         for profile, buyer_reference in (("EN 16931", None), ("XRechnung", LEITWEG_ID)):
             with self.subTest(profile=profile):
@@ -629,6 +641,7 @@ class TestSubmit(SubmitTestCase):
                 self.assertIn(f"<ram:ID>{invoice.name}</ram:ID>".encode(), cii)  # BT-1
 
     # REQ-001-D066
+    # REQ-002-D010
     def test_a_blocking_finding_of_the_german_vat_check_refuses_the_submit(self):
         # More than 250 EUR, to a customer address without a post code.
         without_post_code = address(
@@ -658,6 +671,7 @@ class TestSubmit(SubmitTestCase):
         self.assertTrue(self.kept_e_invoice(invoice))
         self.assertNotIn("BR-DE-9", self.messages())
 
+    # REQ-002-D011
     def test_xrechnung_without_a_buyer_reference_refuses_the_submit(self):
         self.profile("XRechnung")
         invoice = self.sales_invoice()
@@ -665,6 +679,7 @@ class TestSubmit(SubmitTestCase):
         self.assert_refused(invoice, "Official rules", "BR-DE-15 (fatal)")
 
     # REQ-001-D068
+    # REQ-002-D012
     def test_the_german_vat_checks_other_findings_are_shown(self):
         # More than 250 EUR, its delivery date cleared by the operator.
         invoice = self.sales_invoice()
@@ -686,6 +701,7 @@ class TestSubmit(SubmitTestCase):
         self.assert_refused(invoice, "BT-130", label, "Row 2", "Box")
 
     # REQ-001-D037
+    # REQ-002-D013
     def test_a_refusal_says_what_to_do(self):
         message = self.assert_refused(
             self.sales_invoice(customer_address=self.without_post_code()), "BR-DE-9"
@@ -736,6 +752,7 @@ class TestRefusedCases(SubmitTestCase):
         )[0]
 
     # REQ-001-D035
+    # REQ-002-D077
     def test_each_case_refuses_the_submit_naming_its_field_or_row(self):
         original = self.sales_invoice(**{PROFILE: "None"})
         original.submit()
@@ -801,12 +818,14 @@ class TestRefusedCases(SubmitTestCase):
 
 
 class TestHook(SubmitTestCase):
+    # REQ-002-D079
     def test_another_app_adds_a_value(self):
         with self.patch_hooks({HOOK: [_hook(add_register_number)]}):
             invoice = self.sales_invoice()
             invoice.submit()
         self.assertIn(REGISTER_NUMBER.encode(), self.kept_e_invoice(invoice))  # BT-30
 
+    # REQ-002-D080
     def test_the_functions_run_in_order_each_seeing_the_one_before(self):
         hooks = [_hook(add_register_number), _hook(state_the_register_court)]
         with self.patch_hooks({HOOK: hooks}):
@@ -817,15 +836,18 @@ class TestHook(SubmitTestCase):
             self.kept_e_invoice(invoice),
         )  # BT-33
 
+    # REQ-002-D081
     def test_what_another_app_adds_is_checked(self):
         with self.patch_hooks({HOOK: [_hook(add_an_unknown_scheme)]}):
             self.assert_refused(self.sales_invoice(), "BR-CL-25")
 
     # REQ-001-D035
+    # REQ-002-D082
     def test_a_function_that_raises_refuses_the_submit_with_its_message(self):
         with self.patch_hooks({HOOK: [_hook(fail)]}):
             self.assert_refused(self.sales_invoice(), _hook(fail), "The register is unreachable")
 
+    # REQ-002-D082
     def test_a_deadlock_in_a_function_stops_the_submit(self):
         # As without the app, not a refusal the bookkeeper corrects, as for printing
         # (REQ-002-PRS-F013, REQ-002-PRS-F005).
@@ -843,11 +865,13 @@ class TestHook(SubmitTestCase):
                 invoice.submit()
             self.assertIsNone(submit.last_attempt(invoice.name))
 
+    # REQ-002-D082
     def test_a_query_error_in_a_function_refuses_the_submit(self):
         # After an unknown column, the transaction goes on.
         with self.patch_hooks({HOOK: [_hook(name_an_unknown_column)]}):
             self.assert_refused(self.sales_invoice(), "custom_example")
 
+    # REQ-002-D083
     def test_a_wait_for_a_lock_once_written_says_the_invoice_is_submitted(self):
         # Submitted without validation, the e-invoice is made once the submit is written.
         invoice = self.sales_invoice()
@@ -872,6 +896,7 @@ class TestHook(SubmitTestCase):
         with self.patch_hooks({HOOK: [_hook(return_nothing)]}):
             self.assert_refused(self.sales_invoice(), _hook(return_nothing), "None")
 
+    # REQ-002-D084
     def test_the_drafts_check_calls_the_functions_with_the_flag(self):
         # REQ-002-PRS-F018: the check takes the submit's steps, the functions' too.
         self.addCleanup(frappe.flags.pop, "haflinger_checked", None)
@@ -913,12 +938,14 @@ class TestCheck(SubmitTestCase):
         frappe.set_user(user.name)
         self.addCleanup(frappe.set_user, "Administrator")
 
+    # REQ-002-D114
     def test_a_complete_draft_is_ready(self):
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)
         checked = submit.check(self.sales_invoice().name)
         self.assertIsNotNone(checked)
         self.assertEqual((checked["profile"], checked["problems"]), ("XRechnung", []))
 
+    # REQ-002-D114
     def test_the_german_checks_other_findings_are_shown_on_a_ready_draft(self):
         invoice = self.sales_invoice()
         invoice.set(DELIVERY_DATE, None)
@@ -928,6 +955,7 @@ class TestCheck(SubmitTestCase):
         self.assertEqual((checked["profile"], checked["problems"]), ("EN 16931", []))
         self.assertIn("BR-DE-TMP-32", " ".join(said(note) for note in checked["notes"]))
 
+    # REQ-002-D115, REQ-002-D118
     def test_a_missing_e_mail_leads_to_the_billing_address(self):
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)
         frappe.db.set_value("Address", self.customer_address, "email_id", None)
@@ -951,6 +979,7 @@ class TestCheck(SubmitTestCase):
         self.assertEqual(line["target"], target)
         self.assertIsNone(line["hint"])
 
+    # REQ-002-D115
     def test_a_missing_buyer_reference_leads_to_the_invoices_field(self):
         self.profile("XRechnung")
         invoice = self.sales_invoice()
@@ -960,6 +989,7 @@ class TestCheck(SubmitTestCase):
         target = {"doctype": "Sales Invoice", "name": invoice.name, "field": BUYER_REFERENCE}
         self.assertEqual(line["target"], target | {"row": None})
 
+    # REQ-002-D124, REQ-002-D125
     def test_a_refusal_of_the_mapping_leads_to_the_field_it_names(self):
         # The invoice's Company Tax ID, which ERPNext copies from the company.
         frappe.db.set_value(
@@ -976,6 +1006,7 @@ class TestCheck(SubmitTestCase):
         # Copied when the invoice is saved: corrected on the company, it is saved again.
         self.assertIn("save the invoice", line["hint"])
 
+    # REQ-002-D124
     def test_a_refusal_while_the_records_are_read_leads_to_the_row(self):
         invoice = self.sales_invoice(
             items=[
@@ -987,6 +1018,7 @@ class TestCheck(SubmitTestCase):
         target = {"doctype": "Sales Invoice", "name": invoice.name, "field": "items", "row": 2}
         self.assertEqual(line["target"], target)
 
+    # REQ-002-D123
     def test_a_finding_that_doesnt_block_is_listed_apart(self):
         invoice = self.sales_invoice(customer_address=self.without_post_code())
         invoice.set(DELIVERY_DATE, None)
@@ -997,6 +1029,7 @@ class TestCheck(SubmitTestCase):
         self.assertIn("BR-DE-9", said(line))
         self.assertIn("BR-DE-TMP-32", " ".join(said(note) for note in checked["notes"]))
 
+    # REQ-002-D116, REQ-002-D118
     def test_one_gap_several_rules_report_is_one_line(self):
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)
         frappe.db.set_value("Company", COMPANY, {"tax_id": None, TAX_NUMBER: None})
@@ -1011,6 +1044,7 @@ class TestCheck(SubmitTestCase):
         self.assertEqual(len(line["references"]), len(set(line["references"])))
         self.assertNotIn("(fatal)", said(line))
 
+    # REQ-002-D117
     def test_a_note_on_the_field_of_a_blocking_line_is_part_of_it(self):
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)
         frappe.db.set_value("Company", COMPANY, "phone_no", None)
@@ -1022,6 +1056,7 @@ class TestCheck(SubmitTestCase):
         self.assertIn("BR-DE-27", said(line))
         self.assertNotIn("BR-DE-27", " ".join(said(note) for note in checked["notes"]))
 
+    # REQ-002-D119
     def test_a_cleared_customer_address_is_one_line_on_the_invoices_field(self):
         # XRechnung: an EN 16931 invoice adds Factur-X's finding on the element, which names no
         # term.
@@ -1038,18 +1073,21 @@ class TestCheck(SubmitTestCase):
         self.assertIn("BR-10", said(line))
         self.assertIn("BR-11", said(line))
 
+    # REQ-002-D120
     def test_a_line_without_a_vat_rate_leads_to_the_items(self):
         items = [{"item_code": self.services, "qty": 1, "rate": 50, "item_tax_template": None}]
         invoice = self.sales_invoice(items=items)
         (line,) = self.problems(invoice, "BR-S-05")
         self.assertEqual(line["target"]["field"], "items")
 
+    # REQ-002-D121
     def test_the_ready_box_names_the_buyers_e_mail_address(self):
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)
         checked = submit.check(self.sales_invoice().name)
         self.assertIsNotNone(checked)
         self.assertEqual((checked["problems"], checked["address"]), ([], "einkauf@example.com"))
 
+    # REQ-002-D122
     def test_a_note_on_an_empty_field_gives_its_rule(self):
         # The e-invoice can be made: an empty field that doesn't block needs no value.
         invoice = self.sales_invoice()
@@ -1061,6 +1099,7 @@ class TestCheck(SubmitTestCase):
         self.assertEqual(note["field"], "Delivery date")
         self.assertTrue(note["message"].startswith("BR-DE-TMP-32: "))
 
+    # REQ-002-D121
     def test_the_ready_box_names_the_address_the_e_invoice_states(self):
         # Another app's, as for a public buyer that receives its invoices by Peppol.
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)
@@ -1073,6 +1112,7 @@ class TestCheck(SubmitTestCase):
         return {"doctype": "Company", "name": COMPANY, "field": field, "row": None}
 
     # REQ-001-D038
+    # REQ-002-D126
     def test_a_record_the_user_may_not_change_names_who_may(self):
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)
         frappe.db.set_value("Company", COMPANY, "email", None)
@@ -1084,12 +1124,14 @@ class TestCheck(SubmitTestCase):
         self.assertEqual(line["target"]["doctype"], "Company")
         self.assertIn("Accounts Manager", line["hint"])
 
+    # REQ-002-D128
     def test_a_refused_submit_leaves_the_check(self):
         # Not the refusal's messages, so that a correction on another record shows at once.
         invoice = self.sales_invoice(customer_address=self.without_post_code())
         self.assert_refused(invoice, "BR-DE-9")
         self.assertEqual(len(self.problems(invoice, "BR-DE-9")), 1)
 
+    # REQ-002-D129
     def test_nothing_is_kept(self):
         for invoice in (
             self.sales_invoice(),
@@ -1103,6 +1145,7 @@ class TestCheck(SubmitTestCase):
                 frappe.db.get_value("Sales Invoice", invoice.name, "modified"), modified
             )
 
+    # REQ-002-D130
     def test_an_invoice_without_a_draft_e_invoice_gets_no_box(self):
         self.profile("None")
         self.assertIsNone(submit.check(self.sales_invoice().name))
@@ -1114,6 +1157,7 @@ class TestCheck(SubmitTestCase):
         self.assertIsNone(submit.check(invoice.name))
 
     # REQ-001-D080
+    # REQ-002-D131
     def test_a_user_who_may_not_read_the_invoice_gets_nothing(self):
         invoice = self.sales_invoice()
         frappe.set_user("Guest")
@@ -1123,10 +1167,12 @@ class TestCheck(SubmitTestCase):
 
 
 class TestTimeLimit(SubmitTestCase):
+    # REQ-002-D134
     def test_past_the_time_limit_the_submit_is_refused_naming_it(self):
         with patch("haflinger_saddle.submit.TIME_LIMIT", 0.001):
             self.assert_refused(self.sales_invoice(), "time limit")
 
+    # REQ-002-D134
     def test_a_check_that_ends_past_the_time_limit_refuses_the_submit(self):
         # The German VAT check, the last step, returns only after the time left.
         def slow_check(content: bytes, *, timeout: float) -> tuple[Finding, ...]:
@@ -1141,9 +1187,11 @@ class TestTimeLimit(SubmitTestCase):
 
 
 class TestNotSubjectToVat(SubmitTestCase):
+    # REQ-002-D113
     def test_the_company_has_a_tax_number(self):
         self.assertTrue(frappe.get_meta("Company").has_field(TAX_NUMBER))
 
+    # REQ-002-D113
     def test_without_a_register_number_the_submit_is_refused_until_another_app_adds_one(self):
         frappe.db.set_value("Company", COMPANY, TAX_NUMBER, "12/345/67890")
         # Category O, not subject to VAT, for a service outside the EU in this test.
@@ -1173,6 +1221,7 @@ class TestNotSubjectToVat(SubmitTestCase):
 
 
 class TestReturn(SubmitTestCase):
+    # REQ-002-D047
     def test_a_return_is_submitted_with_its_credit_note_kept(self):
         invoice = self.sales_invoice()
         invoice.submit()
@@ -1181,6 +1230,7 @@ class TestReturn(SubmitTestCase):
         returned.submit()
         self.assertIn(b"<ram:TypeCode>381</ram:TypeCode>", self.kept_e_invoice(returned))
 
+    # REQ-002-D048
     def test_a_debit_note_is_submitted_naming_the_invoice_it_adjusts(self):
         invoice = self.sales_invoice(set_posting_time=1, posting_date="2026-11-03")
         invoice.submit()

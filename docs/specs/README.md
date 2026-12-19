@@ -26,7 +26,7 @@ Requirements on Haflinger itself go into Haflinger's specs, in its repository (H
 
 Requirement, user story and persona IDs always carry the spec's ID: `REQ-002-PRS-F004`, `REQ-001-P1-2`, `REQ-001-P1`, never a bare `PRS-F004`, and each is cited by name, never as a range, so that a search finds every mention. This holds in the specs, the other docs, code comments, tests and commit messages. EN 16931 business terms keep their own IDs (`BT-1`, `BG-23`), and Haflinger's IDs carry its code (`HAFL-REQ-004-PRS-F001`).
 
-The cases of a Definition of Done have keys, in REQ-001 and REQ-003 so far: `D001` in the spec itself, `REQ-003-D001` everywhere else. A new case takes the header's `Next case key`, which then moves up one; a reworded case keeps its key, and a dropped case's key is never given again, in a Draft too, as tests cite it. The spec names no test: each test names the cases it proves in a comment above it, and a case no test can prove is marked "(inspection)" at its end. REQ-002 names the tests beside its cases instead; keys are added to a spec in one change, never to some of its cases.
+The cases of a Definition of Done have keys: `D001` in the spec itself, `REQ-003-D001` everywhere else. A new case takes the header's `Next case key`, which then moves up one; a reworded case keeps its key, and a dropped case's key is never given again, in a Draft too, as tests cite it. The spec names no test: each test names the cases it proves in a comment above it, and a case no test can prove is marked "(inspection)" at its end.
 
 The project code is **SADL**. Outside this repository, IDs carry it: `SADL-REQ-002-PRS-F004`, or `SADL-REQ-002` for a whole spec. The code never changes, since other repositories cite it.
 
