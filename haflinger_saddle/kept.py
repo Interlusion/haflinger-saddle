@@ -1,4 +1,5 @@
-"""The e-invoice kept with its document (REQ-001-PRS-F005 to REQ-001-PRS-F007).
+"""The e-invoice kept with its document (REQ-001-PRS-F005, REQ-001-PRS-F006,
+REQ-001-PRS-F007).
 
 Every e-invoice the app hands out or receives is attached to its sales or purchase invoice as a
 new private file, byte for byte; Frappe gives a file whose name is taken a name of its own, so

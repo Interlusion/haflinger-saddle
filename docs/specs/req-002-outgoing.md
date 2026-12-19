@@ -36,7 +36,7 @@ The personas are REQ-001's.
 
 - **E-invoice profile**: the app's field on the customer and on the sales invoice, and its setting "Default e-invoice profile", which say which e-invoice the customer accepts: EN 16931 (a ZUGFeRD PDF), XRechnung, or None (no e-invoice). EN 16931 and XRechnung name the profile the e-invoice's BT-24 claims; None is no profile.
 - **Making the e-invoice**: everything during the submit from the start of the mapping until the e-invoice is kept (REQ-001-PRS-F005).
-- **Complete sales invoice**: a sales invoice whose company, customer, addresses, tax templates, units of measure, modes of payment and bank account hold every stored value REQ-002-PRS-F010 and REQ-002-PRS-F019 to REQ-002-PRS-F022 read, whose amounts REQ-002-PRS-F010 can state with two decimal places, which, where its profile is XRechnung, has a buyer reference, and to which none of REQ-002-PRS-F011's cases or REQ-002-PRS-F016's refusals applies.
+- **Complete sales invoice**: a sales invoice whose company, customer, addresses, tax templates, units of measure, modes of payment and bank account hold every stored value REQ-002-PRS-F010, REQ-002-PRS-F019, REQ-002-PRS-F020, REQ-002-PRS-F021 and REQ-002-PRS-F022 read, whose amounts REQ-002-PRS-F010 can state with two decimal places, which, where its profile is XRechnung, has a buyer reference, and to which none of REQ-002-PRS-F011's cases or REQ-002-PRS-F016's refusals applies.
 
 ## URS — Functional
 
@@ -184,7 +184,7 @@ The personas are REQ-001's.
 
 #### REQ-002-PRS-F010: The mapping, and the invoice and its references
 
-**Description**: The mapping SHALL fill the business terms of this requirement and of REQ-002-PRS-F019 to REQ-002-PRS-F022 from the stored values and derivations they name, each as REQ-001-PRS-F001 and REQ-001-PRS-NF001 say, and no other term apart from those other apps add (REQ-002-PRS-F013). An amount SHALL be stated with at most two decimal places, as EN 16931 allows (CEN's `BR-DEC` rules): an amount field whose precision has more places SHALL give its value with two where that keeps it, and the mapping SHALL stop with a refusal naming the field where it doesn't. Prices, quantities, rates and percentages keep their field's precision. For a return, which ERPNext stores with negative quantities and amounts, the mapping SHALL reverse the signs of quantities and amounts, but not of rates or prices, as a credit note states them positive. The invoice's own terms and its references come from these:
+**Description**: The mapping SHALL fill the business terms of this requirement and of REQ-002-PRS-F019, REQ-002-PRS-F020, REQ-002-PRS-F021 and REQ-002-PRS-F022 from the stored values and derivations they name, each as REQ-001-PRS-F001 and REQ-001-PRS-NF001 say, and no other term apart from those other apps add (REQ-002-PRS-F013). An amount SHALL be stated with at most two decimal places, as EN 16931 allows (CEN's `BR-DEC` rules): an amount field whose precision has more places SHALL give its value with two where that keeps it, and the mapping SHALL stop with a refusal naming the field where it doesn't. Prices, quantities, rates and percentages keep their field's precision. For a return, which ERPNext stores with negative quantities and amounts, the mapping SHALL reverse the signs of quantities and amounts, but not of rates or prices, as a credit note states them positive. The invoice's own terms and its references come from these:
 
 | Business terms | From |
 | :- | :- |

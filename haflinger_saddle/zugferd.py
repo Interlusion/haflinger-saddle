@@ -1,4 +1,5 @@
-"""The ZUGFeRD PDF of a sales invoice (REQ-002-PRS-F004 to REQ-002-PRS-F006).
+"""The ZUGFeRD PDF of a sales invoice (REQ-002-PRS-F004, REQ-002-PRS-F005,
+REQ-002-PRS-F006).
 
 ERPNext prints a copy of the invoice, as printing changes the document it prints, with its
 default print format, named as the desk names it, its letter head, and in the language the desk

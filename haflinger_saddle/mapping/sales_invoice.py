@@ -6,11 +6,12 @@ codes of the addresses' countries, the contact or the user who submits, the invo
 a debit note is against, each line's unit code, VAT category and exemption reason, the payment
 means code of the mode of payment `mode_of_payment` names, the bank account to pay into, and the
 precision of each number field read. `to_invoice` maps that to an `Invoice`, each term from its
-stored value or the derivation REQ-002-PRS-F010 and REQ-002-PRS-F019 to REQ-002-PRS-F022 name,
-and empty where that is empty (REQ-001-PRS-F001); a text of white space only counts as empty,
-and every other is taken as stored; a number is taken at its field's precision
-(REQ-001-PRS-NF001). A return, which ERPNext stores with negative quantities and amounts, is
-stated with them positive. What the e-invoice can't state is refused (REQ-002-PRS-F011).
+stored value or the derivation REQ-002-PRS-F010, REQ-002-PRS-F019, REQ-002-PRS-F020,
+REQ-002-PRS-F021 and REQ-002-PRS-F022 name, and empty where that is empty (REQ-001-PRS-F001); a
+text of white space only counts as empty, and every other is taken as stored; a number is taken
+at its field's precision (REQ-001-PRS-NF001). A return, which ERPNext stores with negative
+quantities and amounts, is stated with them positive. What the e-invoice can't state is refused
+(REQ-002-PRS-F011).
 """
 
 import json

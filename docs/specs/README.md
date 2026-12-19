@@ -24,7 +24,7 @@ Requirements on Haflinger itself go into Haflinger's specs, in its repository (H
 
 ## IDs
 
-Requirement, user story and persona IDs always carry the spec's ID: `REQ-002-PRS-F004`, `REQ-001-P1-2`, `REQ-001-P1`, never a bare `PRS-F004`. This holds in the specs, the other docs, code comments, tests and commit messages. EN 16931 business terms keep their own IDs (`BT-1`, `BG-23`), and Haflinger's IDs carry its code (`HAFL-REQ-004-PRS-F001`).
+Requirement, user story and persona IDs always carry the spec's ID: `REQ-002-PRS-F004`, `REQ-001-P1-2`, `REQ-001-P1`, never a bare `PRS-F004`, and each is cited by name, never as a range, so that a search finds every mention. This holds in the specs, the other docs, code comments, tests and commit messages. EN 16931 business terms keep their own IDs (`BT-1`, `BG-23`), and Haflinger's IDs carry its code (`HAFL-REQ-004-PRS-F001`).
 
 The project code is **SADL**. Outside this repository, IDs carry it: `SADL-REQ-002-PRS-F004`, or `SADL-REQ-002` for a whole spec. The code never changes, since other repositories cite it.
 

@@ -29,8 +29,8 @@ the e-mail again.
 Reading recognizes the company and the supplier, or says why not; while the intake waits, the
 operator can choose either, or create the supplier from the e-invoice, and, also once the
 draft is made for it, record the e-invoice's tax ID for a supplier without one
-(REQ-003-PRS-F010 to REQ-003-PRS-F012). The reason
-an e-invoice read waits for is what is still missing.
+(REQ-003-PRS-F010, REQ-003-PRS-F011, REQ-003-PRS-F012). The reason an e-invoice read waits for
+is what is still missing.
 
 Where nothing is missing, reading makes the purchase invoice draft at once; else the operator
 makes it, once the reason is resolved, also for a known invoice number or another type code. The

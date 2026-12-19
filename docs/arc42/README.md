@@ -97,7 +97,7 @@ flowchart TB
 | `mapping` | Maps a sales invoice, as `gather` hands it over, to Haflinger's model, and what was read of an incoming e-invoice to the values of a purchase invoice draft; refuses with the business term, field and row. Imports nothing of Frappe or ERPNext. |
 | `gather`, `codes`, `code_lists` | Read the invoice and the records it names from ERPNext; turn ERPNext's records into codes and back (REQ-001-PRS-F002); fetch the Commission's code lists (REQ-001-PRS-F008). |
 | `submit`, `zugferd`, `hand_out` | Make the e-invoice at submit, as XML or ZUGFeRD PDF, having Haflinger write and check the CII and embed it in the PDF; check a draft's the same way, without keeping anything; show its problems, and hand the kept file out by download and e-mail (REQ-002). |
-| `kept` | Keeps an e-invoice with its document, with its SHA-256, and guards the file (REQ-001-PRS-F005 to REQ-001-PRS-F007). |
+| `kept` | Keeps an e-invoice with its document, with its SHA-256, and guards the file (REQ-001-PRS-F005, REQ-001-PRS-F006, REQ-001-PRS-F007). |
 | `intake`, `recognition`, `read_labels`, `intake_permissions` | The E-Invoice Intake: upload and e-mail, the job that reads it, the company, supplier and items recognized, the labels of the terms it shows, the draft, and who sees what (REQ-003). |
 | `reading`, `reading_child` | Read one received file through Haflinger in a child process with a time limit; neither imports Frappe, and pytest tests both without a bench ([ADR-004](adr/ADR-004-reading-in-a-child-process.md)). |
 | `texts` | The app's words, marked for translation, which the modules without Frappe use (REQ-001-PRS-NF004). |
@@ -130,7 +130,7 @@ The [ADR index](adr/README.md).
 
 ## 10. Quality requirements
 
-The quality goals of section 1 are measured by the specs' non-functional requirements: correctness by REQ-001-PRS-NF001 and the official rules Haflinger runs on every e-invoice, both ways; safety with incoming files by REQ-003-PRS-F007 to REQ-003-PRS-F009 and REQ-003-PRS-NF001; the time a submit may take by REQ-002-PRS-NF001; installing by REQ-001-PRS-NF003, which CI checks on a new site.
+The quality goals of section 1 are measured by the specs' non-functional requirements: correctness by REQ-001-PRS-NF001 and the official rules Haflinger runs on every e-invoice, both ways; safety with incoming files by REQ-003-PRS-F007, REQ-003-PRS-F008, REQ-003-PRS-F009 and REQ-003-PRS-NF001; the time a submit may take by REQ-002-PRS-NF001; installing by REQ-001-PRS-NF003, which CI checks on a new site.
 
 ## 11. Risks and technical debt
 
