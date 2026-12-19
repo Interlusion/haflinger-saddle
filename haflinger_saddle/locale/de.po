@@ -18,11 +18,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 msgid "1 further finding"
 msgstr "1 weiterer Befund"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/guards.py
 msgid "A closed intake that holds an e-invoice stays on record, as a rejected invoice."
 msgstr "Ein geschlossener Eingang, der eine E-Rechnung enthält, bleibt erhalten, als abgelehnte Rechnung."
 
@@ -30,11 +30,11 @@ msgstr "Ein geschlossener Eingang, der eine E-Rechnung enthält, bleibt erhalten
 msgid "A document allowance has no amount"
 msgstr "Ein Nachlass auf Belegebene hat keinen Betrag"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "A draft is made only of an intake waiting with its company and supplier."
 msgstr "Ein Entwurf wird nur aus einem wartenden Eingang mit Unternehmen und Lieferant erstellt."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 msgid "A file of an intake is deleted only with the intake, and stays attached to it."
 msgstr "Eine Datei eines Eingangs wird nur mit dem Eingang gelöscht und bleibt ihm angehängt."
 
@@ -43,19 +43,19 @@ msgstr "Eine Datei eines Eingangs wird nur mit dem Eingang gelöscht und bleibt 
 msgid "A group of the VAT breakdown, {0} {1}, states no taxable amount"
 msgstr "Eine Gruppe der Aufschlüsselung der Umsatzsteuer, {0} {1}, nennt keinen Nettobetrag"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 msgid "A kept e-invoice of a draft is deleted only with the draft, and stays attached to it."
 msgstr "Eine aufbewahrte E-Rechnung eines Entwurfs wird nur mit dem Entwurf gelöscht und bleibt ihm angehängt."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 msgid "A kept e-invoice stays attached to its document, private, with its file."
 msgstr "Eine aufbewahrte E-Rechnung bleibt ihrem Dokument angehängt, privat, mit ihrer Datei."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/guards.py
 msgid "A purchase invoice an intake names keeps its name."
 msgstr "Eine Eingangsrechnung, die ein Eingang nennt, behält ihren Namen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/guards.py
 msgid "A purchase invoice made from an intake keeps its name."
 msgstr "Eine aus einem Eingang erstellte Eingangsrechnung behält ihren Namen."
 
@@ -240,16 +240,16 @@ msgctxt "E-Invoice Intake"
 msgid "Charges"
 msgstr "Zuschläge"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Check the type code and, where the e-invoice names an invoice it corrects, whether that one is booked already; then click Create draft, which makes an invoice of it, or close the intake with the reason."
 msgstr "Prüfen Sie den Typcode und, wo die E-Rechnung eine Rechnung nennt, die sie korrigiert, ob diese schon gebucht ist; dann klicken Sie auf Entwurf erstellen, das eine Rechnung daraus macht, oder schließen Sie den Eingang mit dem Grund."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 #, python-brace-format
 msgid "Check {0}: where this is another invoice with the same number, click Create draft; where it is the same invoice, close this intake."
 msgstr "Prüfen Sie {0}: Ist dies eine andere Rechnung mit derselben Nummer, klicken Sie auf Entwurf erstellen; ist es dieselbe Rechnung, schließen Sie diesen Eingang."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/receiving.py
 #, python-brace-format
 msgid "Checking the e-invoice intake {0} stopped"
 msgstr "Die Prüfung des E-Rechnungseingangs {0} wurde abgebrochen"
@@ -263,23 +263,23 @@ msgstr "E-Rechnung wird geprüft…"
 msgid "Choose the account's bank in the form that opens; where it isn't listed, a System Manager adds it under Bank."
 msgstr "Wählen Sie die Bank des Kontos im Formular, das sich öffnet; ist sie nicht aufgeführt, legt ein System-Manager sie unter Bank an."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Choose the company, save, then click Create draft. So that the next e-invoice is recognized, ask someone who may change companies, as an Accounts Manager, to enter the company's VAT ID as its Tax ID."
 msgstr "Wählen Sie das Unternehmen, speichern Sie, dann klicken Sie auf Entwurf erstellen. Damit die nächste E-Rechnung erkannt wird, bitten Sie jemanden, der Unternehmen ändern darf, etwa mit der Rolle „Leitung Buchhaltung“, die USt-IdNr. des Unternehmens in dessen Feld „Steuernummer“ einzutragen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Choose the company, save, then click Create draft. So that the next e-invoice is recognized, enter the company's VAT ID as its Tax ID."
 msgstr "Wählen Sie das Unternehmen, speichern Sie, dann klicken Sie auf Entwurf erstellen. Damit die nächste E-Rechnung erkannt wird, tragen Sie die USt-IdNr. des Unternehmens in dessen Feld „Steuernummer“ ein."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Choose the supplier, or click Create supplier where it is a new one; save, then click Create draft."
 msgstr "Wählen Sie den Lieferanten, oder klicken Sie auf Lieferant anlegen, wenn er neu ist; speichern Sie, dann klicken Sie auf Entwurf erstellen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Choose the supplier, save, then click Create draft; where it is a new one, ask someone who may create suppliers, as a Purchase Master Manager."
 msgstr "Wählen Sie den Lieferanten, speichern Sie, dann klicken Sie auf Entwurf erstellen; ist er neu, bitten Sie jemanden, der Lieferanten anlegen darf, etwa mit der Rolle „Leiter Einkaufsstammdaten“."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Choose the supplier, save, then click Create draft; where it is a new one, create it under Supplier, as the e-invoice names no seller (BT-27)."
 msgstr "Wählen Sie den Lieferanten, speichern Sie, dann klicken Sie auf Entwurf erstellen; ist er neu, legen Sie ihn unter Lieferant an, da die E-Rechnung keinen Verkäufer nennt (BT-27)."
 
@@ -296,15 +296,15 @@ msgctxt "E-Invoice Intake"
 msgid "City"
 msgstr "Ort"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Click Create draft for a new draft; to reject the invoice, close the intake with the reason."
 msgstr "Klicken Sie auf Entwurf erstellen für einen neuen Entwurf; um die Rechnung abzulehnen, schließen Sie den Eingang mit dem Grund."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Click Create draft to try again; where it fails again, tell the administrator, who finds why in the Error Log."
 msgstr "Klicken Sie auf Entwurf erstellen, um es erneut zu versuchen; schlägt es wieder fehl, informieren Sie den Administrator, der den Grund im Fehlerprotokoll findet."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Click Create draft."
 msgstr "Klicken Sie auf Entwurf erstellen."
 
@@ -353,7 +353,7 @@ msgstr "Firmenkonto (Kunde) oder Ist Standardkonto und Ist Unternehmenskonto (Ba
 msgid "Company and Supplier"
 msgstr "Unternehmen und Lieferant"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Compare the PDF and the XML file: where the XML file is the invoice, click Create draft, which takes it; else close the intake."
 msgstr "Vergleichen Sie das PDF und die XML-Datei: Ist die XML-Datei die Rechnung, klicken Sie auf Entwurf erstellen, der sie übernimmt; sonst schließen Sie den Eingang."
 
@@ -527,7 +527,7 @@ msgctxt "E-Invoice Intake"
 msgid "Draft made"
 msgstr "Entwurf erstellt"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "Draft made again: the purchase invoice {0} is submitted after all."
 msgstr "Wieder „Entwurf erstellt“: Die Eingangsrechnung {0} ist doch gebucht."
@@ -543,7 +543,7 @@ msgctxt "E-Invoice Intake"
 msgid "Duplicate"
 msgstr "Duplikat"
 
-#: haflinger_saddle/install.py haflinger_saddle/intake.py
+#: haflinger_saddle/install.py haflinger_saddle/intake/invoice_hooks.py
 #: haflinger_saddle/invoice_fields.py
 msgid "E-Invoice"
 msgstr "E-Rechnung"
@@ -581,7 +581,7 @@ msgstr "E-Rechnungseingänge"
 #. Label of the file_url (Attach) field in DocType 'Kept E-Invoice'
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake_file/e_invoice_intake_file.json
 #: haflinger_saddle/haflinger_saddle/doctype/kept_e_invoice/kept_e_invoice.json
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "E-invoice"
 msgstr "E-Rechnung"
 
@@ -611,32 +611,32 @@ msgstr "E-Mail"
 msgid "EN 16931"
 msgstr "EN 16931"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "ERPNext added tax rows for the item tax templates' accounts ({0}, {1}): check the VAT"
 msgstr "ERPNext hat Steuerzeilen für die Konten der Artikelsteuervorlagen hinzugefügt ({0}, {1}): Prüfen Sie die Umsatzsteuer"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "ERPNext doesn't take the due date {0} (BT-9): {1}; the draft has its {2}"
 msgstr "ERPNext übernimmt das Fälligkeitsdatum {0} (BT-9) nicht: {1}; der Entwurf hat stattdessen {2}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "ERPNext doesn't take the payment terms (BT-9, BT-X-275) as the payment schedule: {0}; the draft has its own"
 msgstr "ERPNext übernimmt die Zahlungsbedingungen (BT-9, BT-X-275) nicht als Zahlungsplan: {0}; der Entwurf hat seinen eigenen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "ERPNext refuses the draft: {0}"
 msgstr "ERPNext lehnt den Entwurf ab: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "ERPNext set the due date {0} for the due date {1} (BT-9)"
 msgstr "ERPNext hat das Fälligkeitsdatum {0} statt {1} (BT-9) gesetzt"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "ERPNext {0}, the e-invoice ({1}) {2}"
 msgstr "ERPNext {0}, die E-Rechnung ({1}) {2}"
@@ -644,7 +644,7 @@ msgstr "ERPNext {0}, die E-Rechnung ({1}) {2}"
 #. Label of the earlier (Data) field in DocType 'E-Invoice Intake'
 #. Label of the earlier_html (HTML) field in DocType 'E-Invoice Intake'
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake/e_invoice_intake.json
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Earlier"
 msgstr "Früherer Eintrag"
 
@@ -744,7 +744,7 @@ msgstr "Dateiname"
 
 #. Label of the held_files (Table) field in DocType 'E-Invoice Intake'
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake/e_invoice_intake.json
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 msgid "Files the e-invoice holds"
 msgstr "Dateien der E-Rechnung"
 
@@ -760,7 +760,7 @@ msgctxt "E-Invoice Intake"
 msgid "Findings"
 msgstr "Befunde"
 
-#: haflinger_saddle/install.py haflinger_saddle/intake.py
+#: haflinger_saddle/install.py haflinger_saddle/intake/invoice_hooks.py
 msgid "Findings checked"
 msgstr "Befunde geprüft"
 
@@ -799,7 +799,7 @@ msgstr "Vollständiger Name (Benutzer)"
 msgid "Further blocking findings"
 msgstr "Weitere blockierende Befunde"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "Further files: {0}"
 msgstr "Weitere Dateien: {0}"
@@ -833,11 +833,11 @@ msgstr "Ghostscript: installiert"
 msgid "Ghostscript: not installed; install the system package `ghostscript`"
 msgstr "Ghostscript: nicht installiert; installieren Sie das Systempaket `ghostscript`"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Give the reason for closing the intake, such as why the invoice is rejected."
 msgstr "Geben Sie den Grund für das Schließen des Eingangs an, etwa warum die Rechnung abgelehnt wird."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Give the reason for closing the intakes, such as why the invoices are rejected."
 msgstr "Geben Sie den Grund für das Schließen der Eingänge an, etwa warum die Rechnungen abgelehnt werden."
 
@@ -881,7 +881,7 @@ msgstr "Kennungen"
 msgid "Import from file"
 msgstr "Aus Datei importieren"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/guards.py
 msgid "Intakes are made by upload and by e-mail."
 msgstr "Eingänge entstehen durch Hochladen und per E-Mail."
 
@@ -955,7 +955,7 @@ msgctxt "E-Invoice Intake"
 msgid "Item name"
 msgstr "Artikelname"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "Its payment means is {0} (BT-81): check whether it was paid already; don't pay it by transfer"
 msgstr "Die Zahlungsart der Rechnung ist {0} (BT-81): Prüfen Sie, ob sie bereits bezahlt ist; überweisen Sie den Betrag nicht"
@@ -1021,7 +1021,7 @@ msgctxt "E-Invoice Intake"
 msgid "Logistics charges"
 msgstr "Logistikzuschläge"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "Making the draft of {0} stopped"
 msgstr "Das Erstellen des Entwurfs von {0} wurde abgebrochen"
@@ -1106,15 +1106,15 @@ msgstr "Keine aktivierte Währung hat den Code „{0}“"
 msgid "No enabled {0} has the code \"{1}\" in the list of {2}"
 msgstr "Kein aktivierter Datensatz vom Typ {0} hat den Code „{1}“ in der Liste der {2}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/receiving.py
 msgid "No file was uploaded."
 msgstr "Es wurde keine Datei hochgeladen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/guards.py
 msgid "No purchase invoice is merged into one made from an intake."
 msgstr "Keine Eingangsrechnung wird mit einer aus einem Eingang erstellten zusammengeführt."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "No verdict: {0}"
 msgstr "Kein Prüfergebnis: {0}"
@@ -1138,11 +1138,11 @@ msgstr "Keine E-Rechnung"
 msgid "Not closed"
 msgstr "Nicht geschlossen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 msgid "Not submitted"
 msgstr "Nicht gebucht"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/receiving.py
 #, python-brace-format
 msgid "Not taken, as the first {0} attachments of an e-mail are: {1}"
 msgstr "Nicht übernommen, da nur die ersten {0} Anhänge einer E-Mail übernommen werden: {1}"
@@ -1188,10 +1188,10 @@ msgstr "In der Zeile, die die Befunde zählt, die eine Liste nicht zeigt: wie vi
 #. Description of the 'Refuse the submit without the ZUGFeRD PDF' (Check) field
 #. in DocType 'Haflinger Saddle Settings'
 #: haflinger_saddle/haflinger_saddle/doctype/haflinger_saddle_settings/haflinger_saddle_settings.json
-msgid "On: an EN 16931 invoice whose ZUGFeRD PDF can't be made isn't submitted, and the reason is shown. Off: it is submitted with the XML as its e-invoice."
-msgstr "An: Eine EN-16931-Rechnung, deren ZUGFeRD-PDF nicht erstellt werden kann, wird nicht gebucht, und der Grund wird angezeigt. Aus: Sie wird mit der XML als ihrer E-Rechnung gebucht."
+msgid "On: an EN 16931 invoice whose ZUGFeRD PDF can't be made isn't submitted from the form, and the reason is shown; where Auto Repeat or another process goes on after the error, the invoice stays submitted with the XML as its e-invoice, unless a program the PDF needs is missing, which stops the submit before. Off: it is submitted with the XML as its e-invoice."
+msgstr "An: Eine EN-16931-Rechnung, deren ZUGFeRD-PDF nicht erstellt werden kann, wird aus dem Formular nicht gebucht, und der Grund wird angezeigt; wo die automatische Wiederholung oder ein anderer Prozess nach dem Fehler weitermacht, bleibt die Rechnung mit der XML als ihrer E-Rechnung gebucht, außer ein Programm, das die PDF braucht, fehlt, was das Buchen vorher verhindert. Aus: Sie wird mit der XML als ihrer E-Rechnung gebucht."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/receiving.py
 msgid "Only users who may create purchase invoices can upload e-invoices."
 msgstr "Nur Benutzer, die Eingangsrechnungen anlegen dürfen, können E-Rechnungen hochladen."
 
@@ -1207,7 +1207,7 @@ msgstr "Ausgangsrechnungen"
 
 #. Label of the differ (Check) field in DocType 'E-Invoice Intake'
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake/e_invoice_intake.json
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "PDF and XML differ"
 msgstr "PDF und XML unterscheiden sich"
 
@@ -1282,15 +1282,15 @@ msgstr "Telefon (Kontakt)"
 msgid "Phone No (Company)"
 msgstr "Telefonnummer (Unternehmen)"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Pick the unit of measure for each code under Units, save, then click Create draft."
 msgstr "Wählen Sie unter „Einheiten“ die Maßeinheit für jeden Code, speichern Sie, dann klicken Sie auf Entwurf erstellen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Pick the unit of measure for each code under Units, save, then click Create draft. So that the next e-invoice takes a code no unit carries, ask a System Manager to link its unit to it in the code list of units."
 msgstr "Wählen Sie unter „Einheiten“ die Maßeinheit für jeden Code, speichern Sie, dann klicken Sie auf Entwurf erstellen. Damit die nächste E-Rechnung einen Code übernimmt, dem keine Einheit zugeordnet ist, bitten Sie jemanden mit der Rolle „System-Manager“, seine Einheit damit in der Code-Liste der Einheiten zu verknüpfen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Pick the unit of measure for each code under Units, save, then click Create draft. So that the next e-invoice takes a code no unit carries, link its unit to it in the code list of units: open the code's Common Code and add the UOM under Applies To."
 msgstr "Wählen Sie unter „Einheiten“ die Maßeinheit für jeden Code, speichern Sie, dann klicken Sie auf Entwurf erstellen. Damit die nächste E-Rechnung einen Code übernimmt, dem keine Einheit zugeordnet ist, verknüpfen Sie seine Einheit damit in der Code-Liste der Einheiten: Öffnen Sie den „Gemeinsamen Code“ des Codes und fügen Sie die Einheit unter „Gilt für“ hinzu."
 
@@ -1343,7 +1343,7 @@ msgstr "Anbieterkennung"
 
 #. Label of the purchase_invoice (Data) field in DocType 'E-Invoice Intake'
 #: haflinger_saddle/haflinger_saddle/doctype/e_invoice_intake/e_invoice_intake.json
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Purchase invoice"
 msgstr "Eingangsrechnung"
 
@@ -1400,12 +1400,12 @@ msgstr "Den geschlossenen Eingang erneut lesen? Wird seine E-Rechnung gelesen, k
 msgid "Reading"
 msgstr "Lesen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "Reading the e-invoice intake {0} stopped"
 msgstr "Das Lesen des E-Rechnungseingangs {0} wurde abgebrochen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "Reading {0} of {1} stopped"
 msgstr "Das Lesen von {0} aus {1} wurde abgebrochen"
@@ -1425,7 +1425,7 @@ msgctxt "E-Invoice Intake"
 msgid "Received"
 msgstr "Empfangen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 msgid "Received files"
 msgstr "Empfangene Dateien"
 
@@ -1434,7 +1434,7 @@ msgctxt "E-Invoice Intake"
 msgid "Receiving advice reference"
 msgstr "Referenz der Wareneingangsmeldung"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/receiving.py
 #, python-brace-format
 msgid "Receiving the e-mail {0} stopped"
 msgstr "Der Empfang der E-Mail {0} wurde abgebrochen"
@@ -1474,11 +1474,11 @@ msgctxt "E-Invoice Intake"
 msgid "Remittance information"
 msgstr "Verwendungszweck"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Resolve what the reason names, then click Create draft. Where the draft can't take the e-invoice, as a credit note with a negative net total, enter the purchase invoice by hand from it, then close the intake."
 msgstr "Beheben Sie, was der Grund nennt, dann klicken Sie auf Entwurf erstellen. Kann der Entwurf die E-Rechnung nicht übernehmen, etwa eine Gutschrift mit negativer Nettosumme, erfassen Sie die Eingangsrechnung daraus von Hand und schließen Sie dann den Eingang."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 #, python-brace-format
 msgid "Review the purchase invoice draft {0} and submit it."
 msgstr "Prüfen Sie den Entwurf der Eingangsrechnung {0} und buchen Sie ihn."
@@ -1580,12 +1580,12 @@ msgstr "Betreffcode"
 msgid "Supplier Numbers (Customer)"
 msgstr "Lieferantennummern (Kunde)"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "Supplier part number for {0} not recorded"
 msgstr "„Lieferant Teile-Nr“ für {0} nicht übernommen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "Supplier part number {0} of {1} recorded from {2}"
 msgstr "„Lieferant Teile-Nr“ {0} von {1} aus {2} übernommen"
@@ -1702,12 +1702,12 @@ msgstr "Die Umsatzsteuerkategorie von Position {0} ist {1} und von Position 1 {2
 msgid "The app alone records the {0}"
 msgstr "Nur die App erfasst die {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "The app alone records the {0} of {1}"
 msgstr "Nur die App erfasst {0} von {1}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/guards.py
 #, python-brace-format
 msgid "The app alone records these values of the intake: {0}"
 msgstr "Nur die App erfasst diese Werte des Eingangs: {0}"
@@ -1720,7 +1720,7 @@ msgstr "Der Zuschlag hat weder Grund noch Grundcode"
 msgid "The charge has no amount"
 msgstr "Der Zuschlag hat keinen Betrag"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The company and supplier can be chosen only while the intake waits."
 msgstr "Unternehmen und Lieferant können nur gewählt werden, solange der Eingang wartet."
 
@@ -1730,15 +1730,15 @@ msgid "The credit note {0} has a negative net total ({1})"
 msgstr "Die Gutschrift {0} hat eine negative Nettosumme ({1})"
 
 #: haflinger_saddle/invoice_fields.py
-msgid "The date of supply the e-invoice states. Until you change it, the latest posting date of the delivery notes the lines come from, else the posting date."
-msgstr "Das Lieferdatum, das die E-Rechnung nennt. Bis Sie es ändern, das späteste Buchungsdatum der Lieferscheine, aus denen die Zeilen stammen, sonst das Buchungsdatum."
+msgid "The date of supply the e-invoice states. Until you change or clear it: for a return or a debit note, the delivery date of the invoice it is against; else the latest posting date of the delivery notes the lines come from; else the posting date."
+msgstr "Das Lieferdatum, das die E-Rechnung nennt. Bis Sie es ändern oder leeren: bei einer Rechnungskorrektur oder Lastschrift das Lieferdatum der Rechnung, die sie korrigiert; sonst das späteste Buchungsdatum der Lieferscheine, aus denen die Zeilen stammen; sonst das Buchungsdatum."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "The e-invoice asks for payment to {0}, an account the supplier doesn't have"
 msgstr "Die E-Rechnung verlangt Zahlung auf {0}, ein Konto, das der Lieferant nicht hat"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "The e-invoice asks for payment to {0}, for {1}, an account the supplier doesn't have"
 msgstr "Die E-Rechnung verlangt Zahlung auf {0}, für {1}, ein Konto, das der Lieferant nicht hat"
@@ -1766,12 +1766,12 @@ msgstr "Die E-Rechnung kann noch nicht erstellt werden: {0} Punkte sind offen."
 msgid "The e-invoice can't be made, so the invoice isn't submitted."
 msgstr "Die E-Rechnung kann nicht erstellt werden, daher wird die Rechnung nicht gebucht."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "The e-invoice has 1 blocking finding: check it on {1}, then tick {2} on the {3} tab"
 msgstr "Die E-Rechnung hat 1 blockierenden Befund: Prüfen Sie ihn in {1}, dann setzen Sie das Häkchen bei „{2}“ auf der Registerkarte „{3}“"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "The e-invoice has 1 finding ({1} blocking): intake {2}"
 msgstr "Die E-Rechnung hat 1 Befund ({1} blockierend): Eingang {2}"
@@ -1788,12 +1788,12 @@ msgstr "Die E-Rechnung hat keine Befunde, und ihre Summen stimmen mit denen des 
 msgid "The e-invoice has only lines of quantity 0 and amount 0"
 msgstr "Die E-Rechnung hat nur Positionen mit Menge 0 und Betrag 0"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "The e-invoice has {0} blocking findings: check them on {1}, then tick {2} on the {3} tab"
 msgstr "Die E-Rechnung hat {0} blockierende Befunde: Prüfen Sie sie in {1}, dann setzen Sie das Häkchen bei „{2}“ auf der Registerkarte „{3}“"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "The e-invoice has {0} findings ({1} blocking): intake {2}"
 msgstr "Die E-Rechnung hat {0} Befunde ({1} blockierend): Eingang {2}"
@@ -1810,7 +1810,7 @@ msgstr "Die E-Rechnung ist die XML, da es kein ZUGFeRD-PDF gibt."
 msgid "The e-invoice made at submit, from the customer's. EN 16931: a ZUGFeRD PDF, a readable invoice with the XML inside, for businesses. XRechnung: the XML alone, as German public buyers require. None: no e-invoice, as for consumers and buyers abroad."
 msgstr "Die beim Buchen erstellte E-Rechnung, vom Kunden übernommen. EN 16931: ein ZUGFeRD-PDF, eine lesbare Rechnung mit der XML darin, für Unternehmen. XRechnung: die XML allein, wie deutsche öffentliche Auftraggeber sie verlangen. Keine: keine E-Rechnung, etwa für Verbraucher und Käufer im Ausland."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "The e-invoice mixes VAT the buyer owes, in {0}, with other VAT: check each line's item tax template"
 msgstr "Die E-Rechnung mischt Umsatzsteuer, die der Käufer schuldet, in {0}, mit anderer Umsatzsteuer: Prüfen Sie die Artikelsteuervorlage jeder Zeile"
@@ -1847,7 +1847,7 @@ msgstr "Die E-Rechnung nennt keine Positionen: Der Entwurf hat eine Position mit
 msgid "The e-invoice this customer accepts. EN 16931: a ZUGFeRD PDF, a readable invoice with the XML inside, for businesses. XRechnung: the XML alone, as German public buyers require. None: no e-invoice, as for consumers and buyers abroad. Empty: None for an individual, else the default in Haflinger Saddle Settings."
 msgstr "Die E-Rechnung, die dieser Kunde annimmt. EN 16931: ein ZUGFeRD-PDF, eine lesbare Rechnung mit der XML darin, für Unternehmen. XRechnung: die XML allein, wie deutsche öffentliche Auftraggeber sie verlangen. Keine: keine E-Rechnung, etwa für Verbraucher und Käufer im Ausland. Leer: Keine für eine Einzelperson, sonst der Standard aus den Einstellungen für Haflinger Saddle."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "The e-invoice's Skonto couldn't be worked out: {0}"
 msgstr "Das Skonto der E-Rechnung konnte nicht ermittelt werden: {0}"
@@ -1857,28 +1857,28 @@ msgstr "Das Skonto der E-Rechnung konnte nicht ermittelt werden: {0}"
 msgid "The e-invoice's ZUGFeRD PDF can't be made, so the invoice isn't submitted, as the setting {0} asks."
 msgstr "Das ZUGFeRD-PDF der E-Rechnung kann nicht erstellt werden, daher wird die Rechnung nicht gebucht, wie die Einstellung {0} es verlangt."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "The e-invoice's warnings couldn't be worked out: {0}"
 msgstr "Die Warnungen der E-Rechnung konnten nicht ermittelt werden: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The e-mail is being taken; wait until it is, then close the intake."
 msgstr "Die E-Mail wird gerade übernommen; warten Sie, bis das geschehen ist, dann schließen Sie den Eingang."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The e-mail is being taken; wait until it is, then read the intake again."
 msgstr "Die E-Mail wird gerade übernommen; warten Sie, bis das geschehen ist, dann lesen Sie den Eingang erneut."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 msgid "The file isn't one of the intake's."
 msgstr "Die Datei gehört nicht zum Eingang."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 msgid "The file of an intake or of a kept e-invoice keeps its name."
 msgstr "Die Datei eines Eingangs oder einer aufbewahrten E-Rechnung behält ihren Namen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 msgid "The file on disk of an intake's file or a kept e-invoice is theirs alone."
 msgstr "Die gespeicherte Datei einer Datei eines E-Rechnungseingangs oder einer aufbewahrten E-Rechnung gehört ihr allein."
 
@@ -1887,37 +1887,37 @@ msgstr "Die gespeicherte Datei einer Datei eines E-Rechnungseingangs oder einer 
 msgid "The file's SHA-256 is {0}, not that of the release {1} ({2})"
 msgstr "Die SHA-256-Prüfsumme der Datei ist {0}, nicht die des Release {1} ({2})"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The files hold no e-invoice. Where they hold an invoice, enter the purchase invoice by hand from them, attach them to it, then close the intake; where they hold none, as an e-mail that is no invoice, close the intake."
 msgstr "Die Dateien enthalten keine E-Rechnung. Enthalten sie eine Rechnung, erfassen Sie die Eingangsrechnung daraus von Hand, hängen Sie sie an und schließen Sie dann den Eingang; enthalten sie keine, etwa eine E-Mail, die keine Rechnung ist, schließen Sie den Eingang."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/guards.py
 #, python-brace-format
 msgid "The intake can't be deleted while its purchase invoice {0} exists."
 msgstr "Der Eingang kann nicht gelöscht werden, solange seine Eingangsrechnung {0} besteht."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The intake has a draft; it is closed with its purchase invoice."
 msgstr "Der Eingang hat einen Entwurf; er wird mit seiner Eingangsrechnung geschlossen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "The intake is being read; wait until the reading ends."
 msgstr "Der Eingang wird gerade gelesen; warten Sie, bis das Lesen endet."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The intake is closed already."
 msgstr "Der Eingang ist bereits geschlossen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The intake isn't waiting for a supplier the e-invoice names."
 msgstr "Der Eingang wartet nicht auf einen Lieferanten, den die E-Rechnung nennt."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 #, python-brace-format
 msgid "The intake keeps its purchase invoice {0}; it isn't read again."
 msgstr "Der Eingang behält seine Eingangsrechnung {0}; er wird nicht erneut gelesen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The intake waits for its reading, which takes a few minutes. Where every new intake stays Received, no worker for the long queue runs: tell the administrator."
 msgstr "Der Eingang wartet auf sein Lesen, das einige Minuten dauert. Bleibt jeder neue Eingang auf Empfangen, läuft kein Worker für die Warteschlange long: Informieren Sie den Administrator."
 
@@ -2034,7 +2034,7 @@ msgstr "Die Zahlungsbedingungen (BT-9, BT-X-275) sind nicht der Zahlungsplan, da
 msgid "The payment terms (BT-9, BT-X-275) aren't the payment schedule, as two terms are due on one day: {0}"
 msgstr "Die Zahlungsbedingungen (BT-9, BT-X-275) sind nicht der Zahlungsplan, da zwei Bedingungen am selben Tag fällig sind: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 #, python-brace-format
 msgid "The purchase invoice {0} is cancelled: amend it to book the invoice."
 msgstr "Die Eingangsrechnung {0} ist storniert: Klicken Sie auf „Berichtigen“, um die Rechnung zu buchen."
@@ -2049,30 +2049,30 @@ msgstr "Der Einzelpreis {0} ist der Nettobetrag {1} je Menge {2}, gerundet"
 msgid "The rate {0} is too large"
 msgstr "Der Einzelpreis {0} ist zu groß"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The reading stopped or didn't start, as when the worker for the long queue doesn't run or lacks memory: tell the administrator, then click Read again."
 msgstr "Das Lesen wurde abgebrochen oder hat nicht begonnen, etwa wenn der Worker für die Warteschlange long nicht läuft oder zu wenig Speicher hat: Informieren Sie den Administrator, dann klicken Sie auf Erneut lesen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 #, python-brace-format
 msgid "The same e-invoice file came before as {0}: close this intake."
 msgstr "Dieselbe E-Rechnungsdatei kam bereits als {0}: Schließen Sie diesen Eingang."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "The supplier collects it by its payment means {0} (BT-81); don't pay it by transfer"
 msgstr "Der Lieferant zieht den Betrag mit der Zahlungsart {0} (BT-81) ein; überweisen Sie ihn nicht"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 #, python-brace-format
 msgid "The supplier was created without an address: the e-invoice gives {0}."
 msgstr "Der Lieferant wurde ohne Adresse angelegt: Die E-Rechnung nennt {0}."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The tax ID is recorded only while the intake waits or has its draft for its supplier, and while no other supplier holds it."
 msgstr "Das Feld „Steuernummer“ wird nur übernommen, solange der Eingang wartet oder seinen Entwurf für seinen Lieferanten hat und kein anderer Lieferant diese Steuernummer führt."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "The totals couldn't be checked: {0}"
 msgstr "Die Summen konnten nicht geprüft werden: {0}"
@@ -2091,15 +2091,15 @@ msgstr "Der Typcode {0} ist keine Rechnung, von der die App sofort einen Entwurf
 msgid "The type code {0} is no invoice the app makes a draft of at once; Create draft makes an invoice of it. It corrects {1} (BT-25): check that it isn't booked"
 msgstr "Der Typcode {0} ist keine Rechnung, von der die App sofort einen Entwurf erstellt; Entwurf erstellen macht eine Rechnung daraus. Sie korrigiert {1} (BT-25): Prüfen Sie, dass sie nicht gebucht ist"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "The units are picked: click Create draft."
 msgstr "Die Einheiten sind gewählt: Klicken Sie auf Entwurf erstellen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "There is no tax ID to record for the intake's supplier."
 msgstr "Für den Lieferanten des Eingangs gibt es nichts für das Feld „Steuernummer“ zu übernehmen."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "This purchase invoice amends {0}, of another company or one you may not read"
 msgstr "Diese Eingangsrechnung berichtigt {0}, die zu einem anderen Unternehmen gehört oder die Sie nicht lesen dürfen"
@@ -2108,15 +2108,15 @@ msgstr "Diese Eingangsrechnung berichtigt {0}, die zu einem anderen Unternehmen 
 msgid "Tick once you have reviewed the e-invoice's findings on its intake; a purchase invoice whose e-invoice has a blocking finding is submitted only then."
 msgstr "Setzen Sie das Häkchen, sobald Sie die Befunde der E-Rechnung in ihrem Eingang geprüft haben; eine Eingangsrechnung, deren E-Rechnung einen blockierenden Befund hat, wird erst dann gebucht."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "To reject the invoice, ask someone who may delete purchase invoices, as an Accounts Manager, to delete the draft, then close the intake with the reason."
 msgstr "Um die Rechnung abzulehnen, bitten Sie jemanden, der Eingangsrechnungen löschen darf, etwa mit der Rolle „Leitung Buchhaltung“, den Entwurf zu löschen, dann schließen Sie den Eingang mit dem Grund."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "To reject the invoice, close the intake with the reason; the cancelled invoice stays on record."
 msgstr "Um die Rechnung abzulehnen, schließen Sie den Eingang mit dem Grund; die stornierte Rechnung bleibt erhalten."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "To reject the invoice, delete the draft, then close the intake with the reason."
 msgstr "Um die Rechnung abzulehnen, löschen Sie den Entwurf, dann schließen Sie den Eingang mit dem Grund."
 
@@ -2274,12 +2274,12 @@ msgstr "Das Gelesene liegt in einer Form vor, die Haflinger nicht zurückliest (
 msgid "What was read, as data"
 msgstr "Was gelesen wurde, als Daten"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "When the draft was made: {0}"
 msgstr "Beim Erstellen des Entwurfs: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "Where the cause is gone, click Read again; to reject the file, close the intake with the reason."
 msgstr "Ist die Ursache behoben, klicken Sie auf Erneut lesen; um die Datei abzulehnen, schließen Sie den Eingang mit dem Grund."
 
@@ -2310,22 +2310,22 @@ msgstr "Warum sie fehlen"
 msgid "You may not change this {0}; someone with the role {1} may."
 msgstr "Sie dürfen diesen Datensatz ({0}) nicht ändern; das darf, wer die Rolle {1} hat."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 #, python-brace-format
 msgid "a known invoice number: {0} {1}"
 msgstr "eine bekannte Rechnungsnummer: {0} {1}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 #, python-brace-format
 msgid "a unit to pick for {0}"
 msgstr "Einheit zu wählen für {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 #, python-brace-format
 msgid "closed by {0}: {1}"
 msgstr "geschlossen von {0}: {1}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "company not recognized"
 msgstr "Unternehmen nicht erkannt"
 
@@ -2339,7 +2339,7 @@ msgstr "Unternehmen nicht erkannt: Kein Unternehmen hat {0}"
 msgid "company not recognized: several companies have {0}: {1}"
 msgstr "Unternehmen nicht erkannt: Mehrere Unternehmen haben {0}: {1}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "draft deleted"
 msgstr "Entwurf gelöscht"
 
@@ -2386,36 +2386,36 @@ msgstr "es hat kein PDF geschrieben"
 msgid "keeping the PDF"
 msgstr "Aufbewahren des PDF"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 msgid "kept"
 msgstr "aufbewahrt"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "left out of the draft, as their quantity and amount are 0: {0}"
 msgstr "im Entwurf ausgelassen, da Menge und Betrag 0 sind: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "line {0} has no item: ERPNext books it to {1}; set an item or another account"
 msgstr "Zeile {0} hat keinen Artikel: ERPNext bucht sie auf {1}; setzen Sie einen Artikel oder ein anderes Konto"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "line {0}: ERPNext computes its amount as {1}, the e-invoice states {2} (BT-131); check the rate"
 msgstr "Zeile {0}: ERPNext berechnet ihren Betrag mit {1}, die E-Rechnung nennt {2} (BT-131); prüfen Sie den Einzelpreis"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "line {0}: ERPNext set the item tax template or rates of its item ({1}) where the VAT category of the e-invoice gives {2}: check its VAT"
 msgstr "Zeile {0}: ERPNext hat die Artikelsteuervorlage oder die Sätze ihres Artikels ({1}) gesetzt, wo die Umsatzsteuerkategorie der E-Rechnung {2} ergibt: Prüfen Sie ihre Umsatzsteuer"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "line {0}: its item {1} has no conversion from {2} to its stock unit {3}, so ERPNext counts 1 {2} as 1 {3}: check the quantity, or add the conversion to the item"
 msgstr "Zeile {0}: Der Artikel {1} hat keine Umrechnung von {2} in seine Lagermaßeinheit {3}, daher zählt ERPNext 1 {2} als 1 {3}: Prüfen Sie die Menge, oder ergänzen Sie die Umrechnung im Artikel"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "lines {0} have no item: ERPNext books them to {1}; set items or other accounts"
 msgstr "Die Zeilen {0} haben keinen Artikel: ERPNext bucht sie auf {1}; setzen Sie Artikel oder andere Konten"
@@ -2424,33 +2424,33 @@ msgstr "Die Zeilen {0} haben keinen Artikel: ERPNext bucht sie auf {1}; setzen S
 msgid "making the e-invoice reached it before the ZUGFeRD PDF"
 msgstr "es war schon beim Erstellen der E-Rechnung erreicht, vor dem ZUGFeRD-PDF"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 msgid "no XML file and no PDF"
 msgstr "keine XML-Datei und kein PDF"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "no city"
 msgstr "kein Ort"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "no country"
 msgstr "kein Land"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 #, python-brace-format
 msgid "no country for the code {0}"
 msgstr "kein Land zum Code {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "no draft made yet"
 msgstr "noch kein Entwurf erstellt"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "no e-invoice: {0}"
 msgstr "keine E-Rechnung: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 msgid "no street"
 msgstr "keine Straße"
 
@@ -2458,51 +2458,51 @@ msgstr "keine Straße"
 msgid "no time was left for it"
 msgstr "dafür blieb keine Zeit"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "no unit carries it"
 msgstr "keiner Einheit zugeordnet"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "not kept: more than {0} files"
 msgstr "nicht aufbewahrt: mehr als {0} Dateien"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 msgid "not kept: the reading's time is up"
 msgstr "nicht aufbewahrt: Die Zeit zum Lesen ist abgelaufen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 #, python-brace-format
 msgid "not kept: {0}"
 msgstr "nicht aufbewahrt: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 msgid "not read in time"
 msgstr "nicht rechtzeitig gelesen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 msgid "not read: neither an XML file nor a PDF"
 msgstr "nicht gelesen: weder eine XML-Datei noch ein PDF"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 msgid "not read: time limit"
 msgstr "nicht gelesen: Zeitlimit"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "not read: time limit: {0}"
 msgstr "nicht gelesen: Zeitlimit: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 msgid "not read: too large"
 msgstr "nicht gelesen: zu groß"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "not read: {0}"
 msgstr "nicht gelesen: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 msgid "not ticked yet: the blocking findings are to be checked before the submit"
 msgstr "noch nicht gesetzt: Die blockierenden Befunde sind vor dem Buchen zu prüfen"
 
@@ -2514,24 +2514,24 @@ msgstr "Zahlungsarten"
 msgid "printing the invoice"
 msgstr "Drucken der Rechnung"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "queued again"
 msgstr "erneut eingereiht"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "reading not started"
 msgstr "Lesen nicht begonnen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "reading stopped"
 msgstr "Lesen abgebrochen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "refused: {0}"
 msgstr "abgelehnt: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "supplier not recognized"
 msgstr "Lieferant nicht erkannt"
 
@@ -2573,24 +2573,24 @@ msgstr "die USt-IdNr. {0} des Käufers"
 msgid "the buyer's name {0}"
 msgstr "den Namen {0} des Käufers"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py haflinger_saddle/intake/reasons.py
 #, python-brace-format
 msgid "the draft can't take: {0}"
 msgstr "das kann der Entwurf nicht übernehmen: {0}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "the draft couldn't be made; an administrator finds why in the Error Log"
 msgstr "der Entwurf konnte nicht erstellt werden; ein Administrator findet den Grund im Fehlerprotokoll"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 msgid "the file is empty"
 msgstr "die Datei ist leer"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 msgid "the reading's time was up before the draft was made"
 msgstr "die Zeit zum Lesen war abgelaufen, bevor der Entwurf erstellt war"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "the same e-invoice file as {0}"
 msgstr "dieselbe E-Rechnungsdatei wie {0}"
@@ -2618,27 +2618,27 @@ msgstr "das Zeitlimit"
 msgid "the time limit ended it"
 msgstr "vom Zeitlimit beendet"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "they add up to {0}, the draft to {1}"
 msgstr "sie ergeben {0}, der Entwurf {1}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "tick it on the {0} tab once the blocking findings are checked"
 msgstr "Setzen Sie das Häkchen auf der Registerkarte „{0}“, sobald die blockierenden Befunde geprüft sind"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 msgctxt "E-Invoice Intake"
 msgid "time limit"
 msgstr "Zeitlimit"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 msgctxt "E-Invoice Intake"
 msgid "too large"
 msgstr "zu groß"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "too large: {0}"
 msgstr "zu groß: {0}"
@@ -2672,37 +2672,37 @@ msgstr "{0} „{1}“ hat keinen Code in der Liste der {2}. Um einen zu verknüp
 msgid "{0} \"{1}\" is linked to several codes in the list of {2}: {3}"
 msgstr "{0} „{1}“ ist mit mehreren Codes in der Liste der {2} verknüpft: {3}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "{0} % Skonto on {2} within {1} days (BT-20)"
 msgstr "{0} % Skonto auf {2} innerhalb von {1} Tagen (BT-20)"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "{0} % Skonto on {2} within {1} days, until {3} (BT-20)"
 msgstr "{0} % Skonto auf {2} innerhalb von {1} Tagen, bis {3} (BT-20)"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "{0} % Skonto until {1} (BT-20): enter on a row the discount type Percentage, the discount {0} and the discount date {1}"
 msgstr "{0} % Skonto bis {1} (BT-20): Tragen Sie in einer Zeile bei „Rabattart“ „Prozentsatz“, bei „Rabatt“ {0} und bei „Rabattdatum“ {1} ein"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "{0} % Skonto until {1} (BT-20): move a row's due date there, then enter the discount type Percentage, the discount {0} and the discount date {1}"
 msgstr "{0} % Skonto bis {1} (BT-20): Verschieben Sie das Fälligkeitsdatum einer Zeile dorthin, dann tragen Sie bei „Rabattart“ „Prozentsatz“, bei „Rabatt“ {0} und bei „Rabattdatum“ {1} ein"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "{0} % Skonto until {1} (BT-20): not entered in the payment schedule yet"
 msgstr "{0} % Skonto bis {1} (BT-20): noch nicht im Zahlungsplan eingetragen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "{0} % Skonto within {1} days (BT-20)"
 msgstr "{0} % Skonto innerhalb von {1} Tagen (BT-20)"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "{0} % Skonto within {1} days, until {2} (BT-20)"
 msgstr "{0} % Skonto innerhalb von {1} Tagen, bis {2} (BT-20)"
@@ -2727,12 +2727,12 @@ msgstr "{0} aktivierte Datensätze vom Typ {1} haben den Code „{2}“ in der L
 msgid "{0} failed: {1}"
 msgstr "{0} fehlgeschlagen: {1}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "{0} further"
 msgstr "{0} weitere"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/job.py
 #, python-brace-format
 msgid "{0} further findings"
 msgstr "{0} weitere Befunde"
@@ -2813,7 +2813,7 @@ msgstr "{0} ist leer und die Position hat keine Artikelsteuervorlage"
 msgid "{0} is empty, so Skonto's days can't be counted"
 msgstr "{0} ist leer, daher lassen sich die Tage des Skontos nicht zählen"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/files.py
 #, python-brace-format
 msgid "{0} is empty."
 msgstr "{0} ist leer."
@@ -2898,7 +2898,7 @@ msgstr "{0} ist {1}: XRechnung gibt Skonto nur als Prozentsatz an"
 msgid "{0} is {2}: the e-invoice states VAT {1} only"
 msgstr "{0} ist {2}: Die E-Rechnung gibt Umsatzsteuer nur {1} an"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "{0} lines at {1} %: the reviewer chooses the item tax template for the VAT the buyer owes"
 msgstr "{0} Zeilen zu {1} %: Wer prüft, wählt die Artikelsteuervorlage für die Umsatzsteuer, die der Käufer schuldet"
@@ -2918,7 +2918,7 @@ msgstr "{0} nennt keinen Kontakt"
 msgid "{0} of row {1} is {2}, of row {3} {4}: an e-invoice states one"
 msgstr "{0} von Zeile {1} ist {2}, von Zeile {3} {4}: Eine E-Rechnung nennt nur eine"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/reasons.py
 #, python-brace-format
 msgid "{0} rates rounded (BT-131, Rate), the first in row {1}"
 msgstr "{0} Einzelpreise gerundet (BT-131, Einzelpreis), der erste in Zeile {1}"
@@ -2928,7 +2928,7 @@ msgstr "{0} Einzelpreise gerundet (BT-131, Einzelpreis), der erste in Zeile {1}"
 msgid "{0} returned {1}, not the invoice"
 msgstr "{0} lieferte {1}, nicht die Rechnung"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/invoice_hooks.py
 #, python-brace-format
 msgid "{0} was paid already (BT-113): ERPNext shows the grand total as outstanding"
 msgstr "{0} wurde bereits bezahlt (BT-113): ERPNext zeigt den Gesamtbetrag als ausstehend"
@@ -2938,27 +2938,27 @@ msgstr "{0} wurde bereits bezahlt (BT-113): ERPNext zeigt den Gesamtbetrag als a
 msgid "{0}, from the European Commission: {1}"
 msgstr "{0}, von der Europäischen Kommission: {1}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/actions.py
 #, python-brace-format
 msgid "{0}, which had the same e-invoice file, is closed or gone: click Read again to read this intake on its own, or close it."
 msgstr "{0}, mit derselben E-Rechnungsdatei, ist geschlossen oder nicht mehr da: Klicken Sie auf Erneut lesen, um diesen Eingang für sich zu lesen, oder schließen Sie ihn."
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "{0}, with the permissions of {1}"
 msgstr "{0}, mit den Berechtigungen von {1}"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "{0}: none is linked to the VAT category {1} at {2} %, so the field is empty"
 msgstr "{0}: Keine ist mit der Umsatzsteuerkategorie {1} zu {2} % verknüpft, daher ist das Feld leer"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "{0}: {1} are linked to the VAT category {2}, none holds {3} %"
 msgstr "{0}: {1} sind mit der Umsatzsteuerkategorie {2} verknüpft, keine hat {3} %"
 
-#: haflinger_saddle/intake.py
+#: haflinger_saddle/intake/draft.py
 #, python-brace-format
 msgid "{0}: {1} fit the VAT category {2} at {3} %, so the field is empty"
 msgstr "{0}: {1} passen zur Umsatzsteuerkategorie {2} zu {3} %, daher ist das Feld leer"

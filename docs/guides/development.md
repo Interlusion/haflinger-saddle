@@ -16,6 +16,8 @@ The repository is the app, as `bench get-app` expects it.
 haflinger_saddle/           the app's package
   mapping/                  ERPNext's documents to and from Haflinger's model, in plain
                             Python, importing nothing of Frappe or ERPNext
+  intake/                   the incoming e-invoices: upload and e-mail, the reading's job, the
+                            draft, the intake's actions, and the guards of the files it holds
   tests/                    the Frappe layer's tests, run by Frappe's runner in the test site,
                             and the install check's steps (install_check.py)
   haflinger_saddle/         the app's Frappe module and its DocTypes
@@ -23,6 +25,9 @@ haflinger_saddle/           the app's package
   modules.txt, patches.txt  Frappe's lists of the app's modules and patches
   public/js/                the forms' scripts, which `hooks.py` names
   patches/                  the app's patches, which patches.txt names, run at `bench migrate`
+  pdfa/                     Ghostscript's PDF/A-3 definition and the colour profile of the
+                            ZUGFeRD PDF
+  locale/                   the German translation, de.po
   config/, templates/       as `bench new-app` writes them
 tests/                      pytest: the mapping's and the reading's tests, and the repository's
   site/                     the test site: compose.yml, Dockerfile, setup.sh, new-site.sh;
@@ -30,6 +35,7 @@ tests/                      pytest: the mapping's and the reading's tests, and t
 scripts/
   test.sh                   both kinds of tests
   test-site.sh              the test site up or down
+  translations.sh           de.po brought up to the code, in the test site
   check-install.sh          install and uninstall on a site of their own
   check-pdfa.sh             veraPDF over the ZUGFeRD PDFs the test site makes
   check-links.sh            the Markdown link check

@@ -7,11 +7,11 @@ In the form, choosing the customer gives its profile and buyer reference (`custo
 The rules run when a sales invoice is validated, at each save and at submit, after ERPNext's
 own, which may move the posting date to the day of the save: a new invoice without a buyer
 reference gets the customer's; a profile still empty at submit gets the customer's, else None
-for an individual and the setting's for any other; and the delivery date follows the delivery
-notes or the posting date until the operator changes or clears it. A copy, Auto Repeat's
-included, takes neither the profile nor the buyer reference over (`no_copy`), so that it
-follows the customer as it is then; an amendment, which Frappe's Amend makes with every field,
-keeps them.
+for an individual and the setting's for any other; and the delivery date follows the invoice a
+return or a debit note is against, the delivery notes or the posting date until the operator
+changes or clears it. A copy, Auto Repeat's included, takes neither the profile nor the buyer
+reference over (`no_copy`), so that it follows the customer as it is then; an amendment, which
+Frappe's Amend makes with every field, keeps them.
 
 A hidden field keeps the date the delivery date would follow, set at each save: a delivery
 date that differs from the one it held at the last save is the operator's, and so is one given
@@ -120,8 +120,10 @@ CUSTOM_FIELDS = {
             "fieldtype": "Date",
             "label": N_("Delivery date"),
             "description": N_(
-                "The date of supply the e-invoice states. Until you change it, the latest posting "
-                "date of the delivery notes the lines come from, else the posting date."
+                "The date of supply the e-invoice states. Until you change or clear it: for a "
+                "return or a debit note, the delivery date of the invoice it is against; else the "
+                "latest posting date of the delivery notes the lines come from; else the posting "
+                "date."
             ),
             "insert_after": "due_date",
             "no_copy": 1,

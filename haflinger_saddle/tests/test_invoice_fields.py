@@ -219,6 +219,18 @@ class TestFieldTexts(FieldsTestCase):
                 else:
                     self.assertIn("XRechnung", after)
 
+    def test_a_site_with_an_earlier_text_of_the_app_gets_the_current_one(self):
+        name = f"Sales Invoice-{DELIVERY_DATE}"
+        earlier = (
+            "The date of supply the e-invoice states. Until you change it, the latest posting date "
+            "of the delivery notes the lines come from, else the posting date."
+        )
+        frappe.db.set_value("Custom Field", name, "description", earlier)
+        # As `bench migrate` runs the patch.
+        frappe.get_attr("haflinger_saddle.patches.field_descriptions.execute")()
+        after = frappe.db.get_value("Custom Field", name, "description")
+        self.assertIn("debit note", after)
+
 
 class TestBuyerReference(FieldsTestCase):
     def test_the_customers_buyer_reference_is_the_invoices(self):
