@@ -139,7 +139,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 **Definition of Done**:
 
-- D001: For each business term the mapping fills, a test sets its stored value or the inputs of its derivation and finds them in the model; with the stored value empty, the term is empty (tests, in REQ-002 and REQ-003 for their terms)
+- D001: a stored value, as a name or a date, reaches its business term unchanged, and an empty one leaves the term empty, in both directions
 - D002: No business term is filled from a constant, apart from codes a spec names as fixed for the app, such as BT-24's profile (inspection)
 
 #### REQ-001-PRS-F002: Codes

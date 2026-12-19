@@ -104,6 +104,7 @@ class TestZugferdPdf(ZugferdTestCase):
 
         return patch("haflinger_saddle.submit.write_cii", write), written
 
+    # REQ-002-D015, REQ-002-D016, REQ-002-D017
     def test_zugferd_pdf(self):
         writing, written = self.written()
         with writing:
@@ -132,6 +133,7 @@ class TestZugferdPdf(ZugferdTestCase):
             )
             self.assertTrue(same, f"page {page}: {got!r} isn't {expected!r}")
 
+    # REQ-002-D015
     def test_several_pages_with_a_logo(self):
         logo = frappe.get_doc(
             {
@@ -162,6 +164,7 @@ class TestZugferdPdf(ZugferdTestCase):
         self.assertTrue(reader.pages[0].images, "the logo")
         self.write_sample("several-pages.pdf", pdf)
 
+    # REQ-002-D020
     def test_printing_leaves_the_invoice_as_it_is(self):
         # ERPNext's printing merges the lines of an item where the invoice groups them, and marks
         # the document it prints, which then is saved no more.
@@ -176,6 +179,7 @@ class TestZugferdPdf(ZugferdTestCase):
         invoice.cancel()
         self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 2)
 
+    # REQ-002-D018
     def test_what_a_later_step_changed_is_printed(self):
         # As a Server Script or another app's handler that runs later before the submit, on a
         # field the e-invoice doesn't state.
@@ -191,6 +195,7 @@ class TestZugferdPdf(ZugferdTestCase):
         _, pdf = self.kept_file(invoice)
         self.assertIn("Exampletermssetafterthecheck", "".join(text(pdf)))
 
+    # REQ-002-D018
     def test_the_invoices_language(self):
         # As ERPNext prints it, not in the language of the user who submits.
         invoice = self.sales_invoice(language="de")
@@ -206,6 +211,7 @@ class TestZugferdPdf(ZugferdTestCase):
         default = frappe.get_meta("Sales Invoice").default_print_format or "Standard"
         self.assertEqual(printing.call_args.kwargs.get("print_format"), default)
 
+    # REQ-002-D019
     def test_the_default_print_format_whoever_submits(self):
         # Also one restricted to a role the user lacks: the customer gets the same PDF.
         name = f"Example Rechnung {frappe.generate_hash(length=6)}"
@@ -269,12 +275,14 @@ class TestZugferdPdf(ZugferdTestCase):
 
 
 class TestWithoutZugferdPdf(ZugferdTestCase):
+    # REQ-002-D021, REQ-002-D024
     def test_without_ghostscript(self):
         with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", "haflinger-saddle-no-such-program"):
             self.assert_without_zugferd_pdf(
                 self.sales_invoice(), "Ghostscript", "installed", "administrator", pop_up=False
             )
 
+    # REQ-002-D022
     def test_without_chromium(self):
         # A bench where `bench setup-chrome` never ran; the print format prints with Chrome.
         with (
@@ -288,6 +296,7 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
                 self.sales_invoice(), "Chromium", "bench setup-chrome", pop_up=False
             )
 
+    # REQ-002-D025
     def test_the_setting_refuses_the_submit_without_the_zugferd_pdf(self):
         settings = "Haflinger Saddle Settings"
         meta = frappe.get_meta(settings)
@@ -310,6 +319,7 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
         self.assertEqual(frappe.db.get_value("Sales Invoice", invoice.name, "docstatus"), 0)
         self.assertEqual(self.kept_files(invoice), [])
 
+    # REQ-002-D127
     def test_the_drafts_check_names_a_missing_program_the_setting_refuses(self):
         # REQ-002-PRS-F018: without printing, as the submit refuses before it prints.
         invoice = self.sales_invoice()
@@ -324,6 +334,7 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
         (line,) = checked["problems"]
         self.assertIn("Ghostscript", line["message"])
 
+    # REQ-002-D026
     def test_a_draft_the_setting_refuses_says_so_where_the_caller_goes_on(self):
         frappe.db.set_single_value("Haflinger Saddle Settings", REFUSE, 1)
         invoice = self.sales_invoice()
@@ -338,6 +349,7 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
         self.assertTrue(attempt["refused"])
         self.assertIn("isn't submitted", attempt["message"])
 
+    # REQ-002-D026
     def test_the_setting_keeps_the_xml_where_the_caller_goes_on(self):
         frappe.db.set_single_value("Haflinger Saddle Settings", REFUSE, 1)
         failing = self.ghostscript('echo "Error: /undefined in --showpage--" >&2\nexit 1\n')
@@ -359,6 +371,7 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
         self.assertIn("submitted with the XML", attempt["message"])
         self.assertIn("/undefined", attempt["message"])
 
+    # REQ-002-D024
     def test_the_settings_show_the_programs_of_the_zugferd_pdf(self):
         settings = frappe.get_single("Haflinger Saddle Settings")
         self.assertIn("Ghostscript: installed", settings.zugferd_programs)
@@ -380,11 +393,13 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
             zugferd.zugferd_pdf(invoice, b"<Invoice/>", lambda: 0.0)
         get_print.assert_not_called()
 
+    # REQ-002-D023
     def test_a_ghostscript_that_exits_with_an_error(self):
         failing = self.ghostscript('echo "Error: /undefined in --showpage--" >&2\nexit 1\n')
         with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", failing):
             self.assert_without_zugferd_pdf(self.sales_invoice(), "Ghostscript", "/undefined")
 
+    # REQ-002-D023
     def test_a_print_format_that_raises(self):
         with patch(
             "haflinger_saddle.zugferd.frappe.get_print",
@@ -394,6 +409,7 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
                 self.sales_invoice(), "print", "Example print format failed"
             )
 
+    # REQ-002-D027
     def test_a_deadlock_while_printing_stops_the_submit(self):
         invoice = self.sales_invoice()
         with (
@@ -405,25 +421,30 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
         ):
             invoice.submit()
 
+    # REQ-002-D027
     def test_a_print_format_whose_query_fails(self):
         # As a query naming a column that was removed: MariaDB keeps the transaction.
         unknown = frappe.db.OperationalError(1054, "Unknown column 'custom_example'")
         with patch("haflinger_saddle.zugferd.frappe.get_print", side_effect=unknown):
             self.assert_without_zugferd_pdf(self.sales_invoice(), "print", "custom_example")
 
+    # REQ-002-D023
     def test_a_ghostscript_that_fails_without_saying_error(self):
         failing = self.ghostscript('echo "Example failure"\nexit 1\n')
         with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", failing):
             self.assert_without_zugferd_pdf(self.sales_invoice(), "Ghostscript", "Example failure")
 
+    # REQ-002-D023
     def test_the_apps_files_missing(self):
         with patch("haflinger_saddle.zugferd._FILES", Path(self.programs) / "missing"):
             self.assert_without_zugferd_pdf(self.sales_invoice(), "Ghostscript", "missing")
 
+    # REQ-002-D023
     def test_a_print_error_without_text_is_named_by_its_kind(self):
         with patch("haflinger_saddle.zugferd.frappe.get_print", side_effect=TimeoutError()):
             self.assert_without_zugferd_pdf(self.sales_invoice(), "print", "TimeoutError")
 
+    # REQ-002-D023
     def test_a_print_error_in_html_is_shown_as_text(self):
         with patch(
             "haflinger_saddle.zugferd.frappe.get_print",
@@ -434,6 +455,7 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
             )
         self.assertNotIn("&lt;b&gt;", message)
 
+    # REQ-002-D023
     def test_an_earlier_message_stays(self):
         # The last before printing, which raises without a message of its own.
         invoice = self.sales_invoice()
@@ -453,10 +475,12 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
             message = self.assert_without_zugferd_pdf(self.sales_invoice(), "print")
         self.assertEqual(message.count("Example print format failed"), 1)
 
+    # REQ-002-D023
     def test_a_pdf_over_the_sites_file_size_limit(self):
         with patch("haflinger_saddle.zugferd.get_max_file_size", return_value=1000):
             self.assert_without_zugferd_pdf(self.sales_invoice(), "file size")
 
+    # REQ-002-D023
     def test_a_printed_pdf_embed_refuses(self):
         # A Ghostscript that copies the print as it is: no PDF/A.
         copying = self.ghostscript(
@@ -466,6 +490,7 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
         with patch("haflinger_saddle.zugferd.GHOSTSCRIPT", copying):
             self.assert_without_zugferd_pdf(self.sales_invoice(), "embed")
 
+    # REQ-002-D023, REQ-002-D135
     def test_an_embed_past_the_time_limit(self):
         def slow_embed(pdf: bytes, xml: bytes, *, timeout: float) -> bytes:
             time.sleep(timeout + 0.1)
@@ -479,6 +504,7 @@ class TestWithoutZugferdPdf(ZugferdTestCase):
 
 
 class TestGhostscriptLimit(ZugferdTestCase):
+    # REQ-002-D029
     def test_ghostscript_limit(self):
         sleeping = self.ghostscript("sleep 60\n")
         with (
@@ -489,6 +515,7 @@ class TestGhostscriptLimit(ZugferdTestCase):
             self.assert_without_zugferd_pdf(self.sales_invoice(), "Ghostscript", "1 s")
         self.assertLess(time.monotonic() - started, 30)
 
+    # REQ-002-D030
     def test_a_stopped_submit_stops_ghostscript(self):
         # It marks that it runs, then becomes `sleep`, the one process of its group.
         marker = Path(self.programs) / "started"
@@ -520,6 +547,7 @@ class TestGhostscriptLimit(ZugferdTestCase):
         with self.assertRaises(ProcessLookupError):
             os.killpg(process.pid, 0)
 
+    # REQ-002-D029
     def test_ghostscript_gets_only_the_time_left(self):
         sleeping = self.ghostscript("sleep 60\n")
         with (
@@ -532,6 +560,7 @@ class TestGhostscriptLimit(ZugferdTestCase):
         self.assertLess(time.monotonic() - started, 20)
         self.assertNotIn("took longer than", message)
 
+    # REQ-002-D136
     def test_one_time_limit_for_the_whole_submit(self):
         # The e-invoice made before the submit and again after a later step changed the
         # invoice: the ZUGFeRD PDF gets what both attempts left.

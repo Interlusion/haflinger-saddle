@@ -43,15 +43,19 @@ def tracked_text() -> dict[str, str]:
     return texts
 
 
-def keyed_specs() -> dict[str, tuple[int, list[str]]]:
-    """The specs whose cases have keys, by their ID (`REQ-003`): the number of the header's next
-    case key, and the cases of their Definitions of Done, each as its line."""
+def spec_files() -> list[Path]:
+    """The specs, without their decision logs (`req-NNN-name.history.md`)."""
+    return [path for path in SPECS.glob("req-*.md") if not path.name.endswith(".history.md")]
+
+
+def specs_cases() -> dict[str, tuple[int, list[str]]]:
+    """Each spec by its ID (`REQ-003`): the number of the header's next case key, and the cases
+    of its Definitions of Done, each as its line."""
     found: dict[str, tuple[int, list[str]]] = {}
-    for spec in SPECS.glob("req-*.md"):
+    for spec in spec_files():
         text = spec.read_text(encoding="utf-8")
         following = re.search(r"^\| \*\*Next case key\*\* \| D(\d{3,}) \|$", text, re.M)
-        if following is None:
-            continue
+        assert following, f"{spec.name}: no Next case key"
         done = re.findall(r"^\*\*Definition of Done\*\*(.+?)(?=^#|^\*\*|\Z)", text, re.M | re.S)
         cases = [line for part in done for line in part.splitlines() if line.startswith("- ")]
         found[spec.name[:7].upper()] = (int(following[1]), cases)
@@ -91,8 +95,7 @@ def test_the_specs_index_lists_every_spec_with_its_title_and_status() -> None:
         assert match, link
         listed[match[2]] = [match[1], title, status]
     assert len(listed) == len(found), "a spec listed twice"
-    specs = [path.name for path in SPECS.glob("req-*.md") if not path.name.endswith(".history.md")]
-    assert sorted(listed) == sorted(specs)
+    assert sorted(listed) == sorted(path.name for path in spec_files())
     for name, (number, title, status) in listed.items():
         heading = (SPECS / name).read_text(encoding="utf-8").splitlines()[0]
         assert heading == f"# {number}: {title} — Requirement Specification", name
@@ -118,27 +121,8 @@ def test_every_requirement_the_repository_cites_exists() -> None:
     assert cited == set()
 
 
-def test_every_test_a_definition_of_done_names_exists() -> None:
-    """A test named in a spec's Definition of Done, by its function, class or module."""
-    texts = tracked_text()
-    tests = "\n".join(
-        text for name, text in texts.items() if "tests/" in name and name.endswith(".py")
-    )
-    known = set(re.findall(r"^\s*(?:def|class) (\w+)", tests, re.M))
-    known |= {Path(name).stem for name in texts if "tests/" in name and name.endswith(".py")}
-    missing = {
-        f"{spec.name}: {name}"
-        for spec in SPECS.glob("req-*.md")
-        for line in spec.read_text(encoding="utf-8").splitlines()
-        if line.startswith("**Definition of Done**") or line.startswith("- ")
-        for name in re.findall(r"`((?:test_|Test)\w+)`", line)
-        if name not in known
-    }
-    assert missing == set()
-
-
-def test_each_case_of_a_keyed_spec_has_a_key_of_its_own_and_names_no_test() -> None:
-    specs = keyed_specs()
+def test_each_case_has_a_key_of_its_own_and_names_no_test() -> None:
+    specs = specs_cases()
     assert specs
     for spec, (following, cases) in specs.items():
         keys = case_keys(cases)
@@ -151,7 +135,7 @@ def test_each_case_of_a_keyed_spec_has_a_key_of_its_own_and_names_no_test() -> N
 def test_every_case_key_the_repository_cites_exists() -> None:
     """Keys as they are written outside their spec (`REQ-003-D001`), in any tracked file."""
     given = {
-        f"{spec}-{key}" for spec, (_, cases) in keyed_specs().items() for key in case_keys(cases)
+        f"{spec}-{key}" for spec, (_, cases) in specs_cases().items() for key in case_keys(cases)
     }
     cited = {
         f"{name}: {match}"
@@ -162,7 +146,7 @@ def test_every_case_key_the_repository_cites_exists() -> None:
     assert cited == set()
 
 
-def test_a_test_cites_each_case_of_a_keyed_spec() -> None:
+def test_a_test_cites_each_case() -> None:
     """In a comment above it, except a case marked "(inspection)"."""
     comments = "\n".join(
         line
@@ -174,7 +158,7 @@ def test_a_test_cites_each_case_of_a_keyed_spec() -> None:
     cited = set(re.findall(r"REQ-\d{3}-D\d{3,}\b", comments))
     uncited = [
         f"{spec}: {case}"
-        for spec, (_, cases) in keyed_specs().items()
+        for spec, (_, cases) in specs_cases().items()
         for case, key in zip(cases, case_keys(cases), strict=True)
         if not case.endswith("(inspection)") and f"{spec}-{key}" not in cited
     ]

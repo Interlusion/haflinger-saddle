@@ -255,6 +255,7 @@ class TestGather(GatherTestCase):
         self.assertIsNone(records["company_contact"])
         self.assertIsNone(records["returned_invoice"])
 
+    # REQ-002-D054
     def test_the_user_who_submits(self):
         invoice = self.sales_invoice()
         # The Administrator, as whom a scheduled job submits, gives way to the company's name.
@@ -316,6 +317,7 @@ class TestGather(GatherTestCase):
         self.assertEqual(precisions["invoice"]["conversion_rate"], 9)
         self.assertEqual(precisions["items"]["qty"], 3)
 
+    # REQ-002-D057
     def test_the_buyers_electronic_address_is_its_billing_addresss(self):
         person = insert(
             {
@@ -336,6 +338,7 @@ class TestGather(GatherTestCase):
         # The contact person is the buyer's contact.
         self.assertEqual(buyer.contact.email if buyer.contact else None, "eva@example.com")
 
+    # REQ-002-D057
     def test_the_customers_primary_contact_where_the_address_has_no_e_mail(self):
         frappe.db.set_value("Address", self.customer_address, "email_id", None)
         contact = insert(
@@ -365,6 +368,7 @@ class TestGather(GatherTestCase):
         address = buyer.electronic_address
         self.assertEqual(address.value if address else None, "zentrale@example.com")
 
+    # REQ-002-D051, REQ-002-D056
     def test_the_supplier_number_at_the_customer(self):
         customer = frappe.get_doc("Customer", CUSTOMER)
         customer.append("supplier_numbers", {"company": COMPANY, "supplier_number": "L-4711"})
@@ -402,6 +406,7 @@ class TestGather(GatherTestCase):
 
     # The payment
 
+    # REQ-002-D059, REQ-002-D087
     def test_the_default_mode_of_payment_gives_its_code_and_the_bank_account(self):
         records = self.gather(self.sales_invoice())
         self.assertEqual(records["means_code"], "58")
@@ -409,6 +414,7 @@ class TestGather(GatherTestCase):
         self.assertIsNotNone(bank)
         self.assertEqual((bank["account"]["iban"], bank["swift_number"]), (IBAN, BIC))
 
+    # REQ-002-D059
     def test_the_customers_company_bank_account_comes_first(self):
         other = bank_account("Example Tagesgeld", OTHER_IBAN, is_default=0)
         frappe.db.set_value("Customer", CUSTOMER, "default_bank_account", other)
@@ -435,6 +441,7 @@ class TestGather(GatherTestCase):
 
     # Each kind of invoice, gathered and written
 
+    # REQ-002-D078
     def test_an_invoice_of_one_rate(self):
         mapped = self.assert_written(self.sales_invoice())["XRechnung"]
         self.assertEqual([line.vat_rate for line in mapped.lines], [19, 19])
@@ -446,6 +453,7 @@ class TestGather(GatherTestCase):
             ["DE79000000001234567890"],
         )
 
+    # REQ-002-D078
     def test_an_invoice_of_two_rates(self):
         invoice = self.sales_invoice(
             items=[
@@ -460,6 +468,7 @@ class TestGather(GatherTestCase):
         )
 
     # REQ-001-D021
+    # REQ-002-D078
     def test_an_invoice_of_two_categories(self):
         # Lines at 19 % and lines exempt, with their exemption reason.
         make_list(
@@ -516,6 +525,7 @@ class TestGather(GatherTestCase):
         self.assertEqual(sorted(float(group.tax_amount or 0) for group in groups), rows)
         return rows
 
+    # REQ-002-D070
     def test_vat_per_rate_as_erpnext_rounds_its_tax_rows(self):
         # 17.50 at 7 % is 1.225: the site's rounding method rounds it as ERPNext's tax row.
         items = [
@@ -529,6 +539,7 @@ class TestGather(GatherTestCase):
                 rows = self.assert_vat_per_rate_as_tax_rows(self.sales_invoice(items=items))
                 self.assertIn(1.22 if method == "Banker's Rounding" else 1.23, rows)
 
+    # REQ-002-D071
     def test_vat_per_rate_as_erpnext_rounds_its_tax_rows_line_by_line(self):
         # Two lines of 17.50 at 7 %: 1.23 each, rounded line by line; 2.45 together.
         set_for_the_test(self, "System Settings", "rounding_method", "Commercial Rounding")
@@ -543,6 +554,7 @@ class TestGather(GatherTestCase):
                 rows = self.assert_vat_per_rate_as_tax_rows(self.sales_invoice(items=items))
                 self.assertIn(2.46 if row_wise else 2.45, rows)
 
+    # REQ-002-D066, REQ-002-D078
     def test_an_additional_discount(self):
         # 10 % of the grand total takes as much off the lines' net amounts as 10 % of the net.
         for apply_on in ("Net Total", "Grand Total"):
@@ -569,6 +581,7 @@ class TestGather(GatherTestCase):
                 self.assertIsNotNone(totals)
                 self.assertEqual(str(totals.allowance_total), "13.00")  # BT-107
 
+    # REQ-002-D078
     def test_a_rounding_adjustment(self):
         # Rounded to whole euros, as to a currency's smallest coin.
         frappe.db.set_value("Currency", "EUR", "smallest_currency_fraction_value", 1)
@@ -578,6 +591,7 @@ class TestGather(GatherTestCase):
         self.assertIsNotNone(totals)
         self.assertEqual((str(totals.rounding_amount), str(totals.amount_due)), ("0.20", "262.00"))
 
+    # REQ-002-D047, REQ-002-D078
     def test_a_return(self):
         invoice = self.sales_invoice()
         invoice.submit()
@@ -587,6 +601,7 @@ class TestGather(GatherTestCase):
         self.assertEqual(mapped.type_code, "381")
         self.assertEqual([str(line.quantity) for line in mapped.lines], ["2.000", "1.500"])
 
+    # REQ-002-D078
     def test_a_foreign_currency(self):
         frappe.db.set_value("Currency", "USD", "enabled", 1)
         # Against the customer's receivable account in euros.
@@ -597,6 +612,7 @@ class TestGather(GatherTestCase):
         mapped = self.assert_written(invoice)["EN 16931"]
         self.assertEqual((mapped.currency_code, mapped.tax_currency_code), ("USD", "EUR"))
 
+    # REQ-002-D078
     def test_an_intra_community_supply(self):
         invoice = self.sales_invoice(
             taxes_and_charges=EU_GOODS,
@@ -607,6 +623,7 @@ class TestGather(GatherTestCase):
         (group,) = mapped.vat_breakdown
         self.assertEqual((group.category_code, group.exemption_reason_code), ("K", "VATEX-EU-IC"))
 
+    # REQ-002-D078, REQ-002-D085, REQ-002-D098
     def test_skonto(self):
         term = insert(
             {
@@ -638,6 +655,7 @@ class TestGather(GatherTestCase):
         mapped = self.assert_written(invoice)["XRechnung"]
         self.assertEqual([skonto.days for skonto in read_skonto(mapped.payment_terms)], [10])
 
+    # REQ-002-D072, REQ-002-D078
     def test_an_advance(self):
         # Received from the customer before the invoice, into the company's bank account.
         bank = frappe.db.get_value("Bank Account", self.bank_account, "account")
@@ -665,6 +683,7 @@ class TestGather(GatherTestCase):
         self.assertIsNotNone(totals)
         self.assertEqual((str(totals.prepaid_amount), str(totals.amount_due)), ("100.00", "161.80"))
 
+    # REQ-002-D078, REQ-002-D086
     def test_a_pos_invoice(self):
         invoice = self.sales_invoice(
             is_pos=1,

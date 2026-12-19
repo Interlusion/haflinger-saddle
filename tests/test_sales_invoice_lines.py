@@ -11,7 +11,7 @@ from haflinger_saddle.mapping.sales_invoice import (
 from tests.sales_records import VAT_19, codes, line, records, tax
 
 
-# REQ-001-D001
+# REQ-002-D062
 def test_each_line_gives_its_terms() -> None:
     first, second = to_invoice(records()).lines
     assert first.id == "1"  # BT-126
@@ -27,6 +27,7 @@ def test_each_line_gives_its_terms() -> None:
     assert (second.id, str(second.quantity), second.unit_code) == ("2", "1.500", "HUR")
 
 
+# REQ-002-D064
 def test_a_description_is_plain_text_with_its_paragraphs_and_line_breaks() -> None:
     description = "<p>Repair &amp; service</p><p>Heater<br>Model 2</p>"
     invoice = to_invoice(
@@ -38,6 +39,7 @@ def test_a_description_is_plain_text_with_its_paragraphs_and_line_breaks() -> No
 VAT_7 = "1771 - Umsatzsteuer 7 % - EX"
 
 
+# REQ-002-D062
 def test_a_lines_rate_is_the_sum_of_the_tax_rows_rates() -> None:
     invoice = to_invoice(
         records(invoice={"taxes": [tax(VAT_19, 10.0, 22.0), tax(VAT_7, 9.0, 19.8)]})
@@ -45,6 +47,7 @@ def test_a_lines_rate_is_the_sum_of_the_tax_rows_rates() -> None:
     assert {line.vat_rate for line in invoice.lines} == {Decimal(19)}  # BT-152
 
 
+# REQ-002-D062
 def test_a_lines_item_tax_template_gives_its_rate() -> None:
     reduced = line(
         2,
@@ -83,6 +86,7 @@ def test_a_tax_account_not_applicable_to_the_line_adds_nothing_to_its_rate() -> 
     assert [line.vat_rate for line in invoice.lines] == [Decimal(19), Decimal(26)]
 
 
+# REQ-002-D062
 @pytest.mark.parametrize(
     ("description", "text"),
     [
@@ -108,6 +112,7 @@ def test_a_description_as_text(description: str | None, text: str | None) -> Non
     assert invoice.lines[0].item_description == text  # BT-154
 
 
+# REQ-002-D063
 def test_a_line_with_a_negative_price_states_its_quantity_negative_and_its_price_positive() -> None:
     discount = line(2, qty=1.0, rate=-10.0, amount=-10.0, net_amount=-10.0)
     invoice = to_invoice(

@@ -36,7 +36,7 @@ from tests.sales_records import (
 # The payment (REQ-002-PRS-F020, BG-16)
 
 
-# REQ-001-D001
+# REQ-002-D059, REQ-002-D105
 def test_the_due_date_and_payment_terms() -> None:
     invoice = to_invoice(
         records(
@@ -54,6 +54,7 @@ def test_the_due_date_and_payment_terms() -> None:
     assert invoice.payment_terms == "Anzahlung bei Auftrag\nRest innerhalb von 30 Tagen"
 
 
+# REQ-002-D061
 def test_payment_to_a_bank_account_states_the_iban() -> None:
     # The means code 42, as for a "Bank" mode of payment.
     instructions = to_invoice(records(means_code="42")).payment_instructions
@@ -62,7 +63,7 @@ def test_payment_to_a_bank_account_states_the_iban() -> None:
     assert transfer.account_id == "DE79000000001234567890"  # BT-84
 
 
-# REQ-001-D001
+# REQ-002-D059
 def test_a_credit_transfer_gives_the_bank_accounts_iban_and_bic() -> None:
     assert to_invoice(records()).payment_instructions == PaymentInstructions(
         means_code="58",  # BT-81
@@ -91,6 +92,7 @@ def test_a_payment_other_than_a_credit_transfer_gives_no_bank_account() -> None:
     )
 
 
+# REQ-002-D059
 @pytest.mark.parametrize(
     "bank_account",
     [None, BankAccountRecord(account={"iban": " "}, swift_number=None)],
@@ -110,6 +112,7 @@ def test_a_bic_without_an_iban_states_no_account() -> None:
     ).payment_instructions == PaymentInstructions(means_code="58", remittance_information=NUMBER)
 
 
+# REQ-002-D061
 def test_a_bic_is_stated_without_spaces_in_capitals() -> None:
     instructions = to_invoice(
         records(bank_account=BankAccountRecord(account={"iban": IBAN}, swift_number="examdeff xxx"))
@@ -124,6 +127,7 @@ def test_an_iban_that_isnt_text_is_refused_naming_its_field() -> None:
     assert (refused.value.term, refused.value.field) == ("BT-84", "IBAN (Bank Account)")
 
 
+# REQ-002-D059, REQ-002-D060
 def test_the_invoices_name_is_the_payment_reference() -> None:
     instructions = to_invoice(records(means_code="59")).payment_instructions
     assert instructions is not None
@@ -156,6 +160,7 @@ def schedule_row(**values: object) -> dict[str, object]:
     return row
 
 
+# REQ-002-D085
 def test_the_payment_schedules_mode_of_payment() -> None:
     invoice = records(
         invoice={
@@ -171,6 +176,7 @@ def test_the_payment_schedules_mode_of_payment() -> None:
     )
 
 
+# REQ-002-D086
 def test_a_pos_invoices_mode_of_payment_is_the_one_paid_with() -> None:
     invoice = records(
         invoice={
@@ -187,6 +193,7 @@ def test_a_pos_invoices_mode_of_payment_is_the_one_paid_with() -> None:
     )
 
 
+# REQ-002-D087
 def test_without_a_mode_of_payment_the_settings_is_taken() -> None:
     # A return, whose schedule ERPNext clears.
     invoice = records(invoice={"is_return": 1, "payment_schedule": []})["invoice"]
@@ -205,6 +212,7 @@ def test_payments_rows_count_only_with_include_payment() -> None:
     assert mode.field == DEFAULT_MODE_OF_PAYMENT
 
 
+# REQ-002-D088
 @pytest.mark.parametrize(
     ("changes", "field", "row"),
     [
@@ -248,6 +256,7 @@ def test_rows_naming_different_modes_of_payment_are_refused(
 # Skonto (REQ-002-PRS-F016)
 
 
+# REQ-002-D098
 def test_skonto_follows_the_terms_description() -> None:
     schedule = [schedule_row(discount=2.0, discount_date=date(2026, 12, 8))]
     terms = to_invoice(records(invoice={"payment_schedule": schedule})).payment_terms
@@ -255,6 +264,7 @@ def test_skonto_follows_the_terms_description() -> None:
     assert read_skonto(terms) == (Skonto(days=10, percent=Decimal("2.00")),)
 
 
+# REQ-002-D099
 def test_skontos_days_count_from_the_posting_date_to_the_discount_date() -> None:
     # 10 days after the end of the invoice month, as ERPNext derives the discount date.
     schedule = [schedule_row(discount=2.0, discount_date="2026-12-10")]
@@ -262,6 +272,7 @@ def test_skontos_days_count_from_the_posting_date_to_the_discount_date() -> None
     assert read_skonto(terms) == (Skonto(days=12, percent=Decimal(2)),)
 
 
+# REQ-002-D100
 def test_skonto_after_an_advance_names_the_grand_total_as_its_base_amount() -> None:
     # ERPNext takes the percentage of the grand total, also of an invoice paid in part.
     schedule = [schedule_row(payment_amount=161.8, discount=3.0, discount_date=date(2026, 12, 5))]
@@ -274,6 +285,7 @@ def test_skonto_after_an_advance_names_the_grand_total_as_its_base_amount() -> N
     )
 
 
+# REQ-002-D100
 def test_skonto_after_a_rounding_names_the_grand_total_as_its_base_amount() -> None:
     schedule = [schedule_row(payment_amount=262.0, discount=2.0, discount_date=date(2026, 12, 8))]
     terms = to_invoice(
@@ -284,6 +296,7 @@ def test_skonto_after_a_rounding_names_the_grand_total_as_its_base_amount() -> N
     )
 
 
+# REQ-002-D101
 def test_no_skonto_where_nothing_is_due() -> None:
     # ERPNext grants no discount on a row with nothing outstanding.
     schedule = [schedule_row(payment_amount=0.0, discount=2.0, discount_date=date(2026, 12, 8))]
@@ -294,6 +307,7 @@ def test_no_skonto_where_nothing_is_due() -> None:
     assert terms == "Zahlbar innerhalb von 30 Tagen"
 
 
+# REQ-002-D102
 def test_skonto_on_a_schedule_of_several_rows_is_refused_naming_the_schedule() -> None:
     # ERPNext takes the discount of each row still in time, of the grand total; refused before
     # the row's own discount type.
@@ -316,6 +330,7 @@ def test_skonto_on_a_schedule_of_several_rows_is_refused_naming_the_schedule() -
     )
 
 
+# REQ-002-D104
 @pytest.mark.parametrize(
     ("changes", "field"),
     [
@@ -336,6 +351,7 @@ def test_skonto_that_cant_be_stated_is_refused_naming_its_row(
     assert (refused.value.term, refused.value.field, refused.value.row) == ("BT-20", field, 1)
 
 
+# REQ-002-D104
 def test_a_skonto_whose_last_day_has_passed_names_both_dates() -> None:
     # Drafted with Skonto, submitted after its discount date.
     schedule = [schedule_row(discount=2.0, discount_date=date(2026, 11, 27))]

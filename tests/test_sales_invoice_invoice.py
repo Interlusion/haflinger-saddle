@@ -40,6 +40,7 @@ def test_the_precisions_cover_the_number_fields() -> None:
 
 
 # REQ-001-D001
+# REQ-002-D046
 def test_the_invoice_gives_its_number_date_type_and_currency() -> None:
     invoice = to_invoice(records())
     assert invoice.number == "ACC-SINV-2026-00001"  # BT-1
@@ -101,6 +102,7 @@ def test_a_number_in_a_date_field_is_refused() -> None:
     assert (refused.value.term, refused.value.field) == ("BT-9", "Payment Due Date")
 
 
+# REQ-002-D046, REQ-002-D047
 def test_a_return_gives_a_credit_note_naming_the_invoice_it_returns_against() -> None:
     invoice = to_invoice(
         records(
@@ -114,6 +116,7 @@ def test_a_return_gives_a_credit_note_naming_the_invoice_it_returns_against() ->
     )
 
 
+# REQ-002-D046, REQ-002-D048
 def test_a_debit_note_gives_an_invoice_naming_the_invoice_it_adjusts() -> None:
     invoice = to_invoice(
         records(
@@ -172,13 +175,14 @@ def test_a_returned_invoice_without_a_date_is_refused_naming_its_date() -> None:
     assert (refused.value.term, refused.value.field) == ("BT-26", "Posting Date")
 
 
-# REQ-001-D001
+# REQ-002-D041, REQ-002-D042, REQ-002-D046
 def test_the_buyer_reference_and_purchase_order() -> None:
     invoice = to_invoice(records())
     assert invoice.buyer_reference == "04011000-12345-67"  # BT-10
     assert invoice.purchase_order_reference == "PO-4711"  # BT-13
 
 
+# REQ-002-D002, REQ-002-D046
 def test_en_16931_names_its_profile_and_no_business_process() -> None:
     invoice = to_invoice(records(profile="EN 16931"))
     assert invoice.specification_id == EN16931  # BT-24
@@ -188,6 +192,7 @@ def test_en_16931_names_its_profile_and_no_business_process() -> None:
 PEPPOL_BILLING = "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0"
 
 
+# REQ-002-D001, REQ-002-D046
 def test_xrechnung_names_its_profile_and_peppols_business_process() -> None:
     invoice = to_invoice(records(profile="XRechnung"))
     assert invoice.specification_id == XRECHNUNG  # BT-24
@@ -203,6 +208,7 @@ def test_a_profile_without_an_e_invoice_is_refused() -> None:
 # The invoicing period
 
 
+# REQ-002-D037
 def test_from_date_and_to_date_give_the_invoicing_period() -> None:
     invoice = to_invoice(
         records(invoice={"from_date": date(2026, 11, 1), "to_date": date(2026, 11, 30)})
@@ -214,6 +220,7 @@ def test_from_date_and_to_date_give_the_invoicing_period() -> None:
     )
 
 
+# REQ-002-D038
 def test_delivery_notes_of_several_days_give_the_invoicing_period() -> None:
     notes = (date(2026, 11, 3), date(2026, 11, 5))
     invoice = to_invoice(records(delivery_period=notes))
@@ -228,6 +235,7 @@ def test_delivery_notes_of_several_days_give_the_invoicing_period() -> None:
     assert invoice.invoicing_period.start == date(2026, 11, 1)
 
 
+# REQ-002-D037
 def test_from_date_alone_gives_no_invoicing_period() -> None:
     invoice = to_invoice(records(invoice={"from_date": date(2026, 11, 1)}))
     assert invoice.invoicing_period is None  # BG-14
@@ -237,6 +245,7 @@ def test_from_date_alone_gives_no_invoicing_period() -> None:
 
 
 # REQ-001-D001
+# REQ-002-D036, REQ-002-D046, REQ-002-D052, REQ-002-D059
 def test_empty_values_give_empty_terms() -> None:
     invoice = to_invoice(
         records(
@@ -294,6 +303,7 @@ def test_empty_values_give_empty_terms() -> None:
 # Returns
 
 
+# REQ-002-D047
 def test_a_return_states_its_quantities_and_amounts_positive_and_its_rates_unchanged() -> None:
     invoice = to_invoice(
         records(
@@ -330,6 +340,7 @@ def test_a_return_states_its_quantities_and_amounts_positive_and_its_rates_uncha
 # The cases refused (REQ-002-PRS-F011)
 
 
+# REQ-002-D076
 @pytest.mark.parametrize(
     ("changes", "field", "row"),
     [

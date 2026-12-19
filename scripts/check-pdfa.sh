@@ -1,5 +1,5 @@
 #!/bin/bash
-# veraPDF over the ZUGFeRD PDFs the test site makes (REQ-002-PRS-F004, ADR-002): the tests of the
+# veraPDF over the ZUGFeRD PDFs the test site makes (REQ-002-D015, ADR-002): the tests of the
 # ZUGFeRD PDF write theirs, of one page and of several pages with a logo, and veraPDF from its
 # image checks each as PDF/A-3b. Needs the test site (scripts/test-site.sh up). veraPDF runs with
 # network access, without which it doesn't finish.
