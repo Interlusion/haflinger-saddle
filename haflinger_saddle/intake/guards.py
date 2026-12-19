@@ -1,5 +1,5 @@
 """What only the app may change or delete: what an intake received and its draft's name
-(REQ-003-PRS-NF001 to REQ-003-PRS-NF003).
+(REQ-003-PRS-NF001, REQ-003-PRS-NF002, REQ-003-PRS-NF003).
 """
 
 from collections.abc import Iterable

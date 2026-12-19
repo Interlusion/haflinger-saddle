@@ -23,7 +23,7 @@ Haflinger Saddle: XRechnung and ZUGFeRD e-invoicing for ERPNext, a Frappe app bu
 Start at `docs/README.md`; how to work on the app, its tests and the test site: the [development guide](docs/guides/development.md). Decisions are ADRs, the specs are the contract: a changed behaviour starts there, then tests, then code. Read REQ-001 first, then the spec the placement map in the [specs index](docs/specs/README.md) names.
 
 - **Tests first** where a spec's Definition of Done describes the behaviour: write the failing test from it, run it red, then write the code. Commit the tests before the code (`test:` then `feat:`).
-- Write requirement IDs in full (`REQ-003-PRS-F015`, not `PRS-F015`), and business terms by their EN 16931 ID (`BT-110`, `BG-23`).
+- Write requirement IDs in full (`REQ-003-PRS-F015`, not `PRS-F015`), each by name, never as a range, so that a search finds every mention, and business terms by their EN 16931 ID (`BT-110`, `BG-23`).
 - **ADRs and specs state the rule, not the current version.** Version bounds and pins live where the tools read them, such as `pyproject.toml`; a version stays in a document only as a dated fact ("measured with ERPNext 16.55.0 on 2026-11-20").
 - **Analyses are temporary.** `docs/analysis/analysis-NNN-*.md` hold reviews and research; once their findings are carried into ADRs, specs, guides or the backlog, they move to `docs/analysis/archive/`. ADRs, specs and guides never link to an analysis: they state the facts they rely on.
 

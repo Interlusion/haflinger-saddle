@@ -1,5 +1,6 @@
 """How an intake is received: an upload, an e-mail's attachments, and the scheduler's check for
-readings that stopped or never started (REQ-003-PRS-F002 to REQ-003-PRS-F004).
+readings that stopped or never started (REQ-003-PRS-F002, REQ-003-PRS-F003,
+REQ-003-PRS-F004).
 """
 
 from collections.abc import Callable, Iterable
