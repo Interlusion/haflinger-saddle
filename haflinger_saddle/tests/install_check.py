@@ -103,6 +103,7 @@ def _opens(doctype: str, name: str) -> None:
     getdoctype(doctype)
 
 
+# REQ-001-D086
 def before_install() -> None:
     """A submitted sales and purchase invoice, and no protection yet, before the app is
     installed."""
@@ -116,6 +117,7 @@ def before_install() -> None:
     _save({"existing": existing})
 
 
+# REQ-001-D083, REQ-001-D084, REQ-001-D085, REQ-001-D086
 def installed() -> None:
     """The invoices made before are as they were, the protection is on, the periodic task is
     scheduled and the code lists are there; an e-invoice is kept on a new sales invoice and a
@@ -153,6 +155,7 @@ def installed() -> None:
     _save(state)
 
 
+# REQ-001-D064, REQ-001-D083, REQ-001-D084, REQ-001-D085
 def uninstalled() -> None:
     """Nothing of the app is left on the invoices, nor a periodic task of it scheduled; they open
     and new ones are submitted; the kept e-invoice is still attached and protected; the code

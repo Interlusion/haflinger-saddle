@@ -72,6 +72,7 @@ class CodesTestCase(IntegrationTestCase):
 
 
 class TestCurrencyAndCountry(CodesTestCase):
+    # REQ-001-D003
     def test_a_currency_is_its_name(self):
         self.assertEqual(codes.currency_code("EUR"), "EUR")
         self.assertEqual(codes.currency_for("EUR"), "EUR")
@@ -83,6 +84,7 @@ class TestCurrencyAndCountry(CodesTestCase):
                 codes.currency_for(code)
             self.assertIn(code, reported.exception.reason)
 
+    # REQ-001-D003
     def test_a_country_is_its_code_in_capitals(self):
         self.assertEqual(codes.country_code("Germany"), "DE")
         self.assertEqual(codes.country_for("DE"), "Germany")
@@ -112,16 +114,19 @@ class TestCurrencyAndCountry(CodesTestCase):
 
 
 class TestLinkedCodes(CodesTestCase):
+    # REQ-001-D003
     def test_a_unit_of_measure_gives_its_linked_code_and_back(self):
         make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")], "XBX": [("UOM", "Box")]})
         self.assertEqual(codes.unit_code("Nos"), "H87")
         self.assertEqual(codes.uom_for("XBX"), "Box")
 
+    # REQ-001-D003
     def test_a_mode_of_payment_gives_its_linked_code_and_back(self):
         make_list(codes.PAYMENT_MEANS, "2026-05-15", {"58": [("Mode of Payment", "Wire Transfer")]})
         self.assertEqual(codes.payment_means_code("Wire Transfer"), "58")
         self.assertEqual(codes.mode_of_payment_for("58"), "Wire Transfer")
 
+    # REQ-001-D004
     def test_a_unit_of_measure_without_a_code_is_refused_naming_it(self):
         make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
         with self.assertRaises(MappingError) as refused:
@@ -130,6 +135,7 @@ class TestLinkedCodes(CodesTestCase):
         # The field that would do as well.
         self.assertIn("Common Code", refused.exception.reason)
 
+    # REQ-001-D006
     def test_a_unit_no_code_links_gives_its_own_common_code_and_back(self):
         # The list holds the code, linked to nothing.
         make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")], "XBX": []})
@@ -137,6 +143,7 @@ class TestLinkedCodes(CodesTestCase):
         self.assertEqual(codes.unit_code("Box"), "XBX")
         self.assertEqual(codes.uom_for("XBX"), "Box")
 
+    # REQ-001-D008
     def test_an_own_code_the_list_doesnt_hold_is_refused_naming_it(self):
         # As ERPNext gives Box: the list's code for a box is XBX.
         make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")], "XBX": []})
@@ -148,6 +155,7 @@ class TestLinkedCodes(CodesTestCase):
         with self.assertRaises(MappingError):
             codes.uom_for("BX")
 
+    # REQ-001-D007
     def test_a_linked_code_wins_over_the_units_own(self):
         make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")], "C62": []})
         frappe.db.set_value("UOM", "Nos", "common_code", "C62")
@@ -156,6 +164,7 @@ class TestLinkedCodes(CodesTestCase):
             codes.uom_for("C62")
         self.assertIn("C62", reported.exception.reason)
 
+    # REQ-001-D009
     def test_a_code_linked_to_one_unit_isnt_carried_by_anothers_own_field(self):
         # As a site that linked C62 to Nos, where ERPNext gives Unit C62 too.
         make_list(codes.UNITS, "2026-05-15", {"C62": [("UOM", "Nos")]})
@@ -165,6 +174,7 @@ class TestLinkedCodes(CodesTestCase):
             codes.unit_code("Unit")
         self.assertIn("Unit", refused.exception.reason)
 
+    # REQ-001-D005
     def test_a_unit_of_measure_linked_to_two_codes_is_refused_naming_them(self):
         name = make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
         # ERPNext's own validation refuses a second link; data that bypassed it is refused here.
@@ -186,6 +196,7 @@ class TestLinkedCodes(CodesTestCase):
         self.assertIn("H87", refused.exception.reason)
         self.assertIn("several codes in the list of units", refused.exception.reason)
 
+    # REQ-001-D010, REQ-001-D011
     def test_a_unit_code_two_units_carry_or_none_carries_is_reported(self):
         make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos"), ("UOM", "Box")]})
         with self.assertRaises(MappingError) as reported:
@@ -195,12 +206,14 @@ class TestLinkedCodes(CodesTestCase):
             codes.uom_for("KGM")
         self.assertIn("KGM", reported.exception.reason)
 
+    # REQ-001-D012
     def test_a_unit_code_is_compared_exactly(self):
         make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
         with self.assertRaises(MappingError) as reported:
             codes.uom_for("h87")
         self.assertIn("h87", reported.exception.reason)
 
+    # REQ-001-D013
     def test_a_disabled_unit_of_measure_doesnt_carry_its_code(self):
         make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos"), ("UOM", "Box")]})
         frappe.db.set_value("UOM", "Box", "enabled", 0)
@@ -209,6 +222,7 @@ class TestLinkedCodes(CodesTestCase):
         with self.assertRaises(MappingError):
             codes.uom_for("H87")
 
+    # REQ-001-D014
     def test_an_older_versions_code_no_longer_finds_a_unit_whose_code_is_now_another(self):
         make_list(codes.UNITS, "2026-05-15", {"H87": [("UOM", "Nos")]})
         make_list(codes.UNITS, "2026-11-15", {"C62": [("UOM", "Nos")]})
@@ -298,6 +312,7 @@ class TestVatCategory(CodesTestCase):
             {"VATEX-EU-IC": [(SALES, EU_GOODS)], "VATEX-EU-AE": [(SALES, BUILDING)]},
         )
 
+    # REQ-001-D003, REQ-001-D015
     def test_each_template_gives_its_category(self):
         for doctype, template, category in [
             (SALES, DOMESTIC, "S"),
@@ -310,16 +325,19 @@ class TestVatCategory(CodesTestCase):
             with self.subTest(template=template):
                 self.assertEqual(codes.vat_category(doctype, template), category)
 
+    # REQ-001-D019
     def test_two_templates_of_zero_percent_give_different_categories(self):
         self.assertEqual(codes.vat_category(SALES, EU_GOODS), "K")
         self.assertEqual(codes.vat_category(SALES, EXPORT), "G")
 
+    # REQ-001-D015, REQ-001-D017
     def test_the_exemption_reason_comes_with_its_name_where_one_is_assigned(self):
         self.assertEqual(
             codes.exemption_reason(SALES, EU_GOODS), ("VATEX-EU-IC", "Name of VATEX-EU-IC")
         )
         self.assertIsNone(codes.exemption_reason(SALES, DOMESTIC))
 
+    # REQ-001-D016
     def test_a_system_manager_links_a_category_to_a_template(self):
         # The only role ERPNext lets edit a Common Code (REQ-001-PRS-F003).
         self.addCleanup(frappe.set_user, "Administrator")
@@ -354,6 +372,7 @@ class TestVatCategory(CodesTestCase):
             codes.exemption_reason(SALES, EU_SERVICES), ("VATEX-EU-AE", "Name of VATEX-EU-AE")
         )
 
+    # REQ-001-D015
     def test_a_line_takes_its_item_tax_templates_category_else_the_invoices(self):
         self.assertEqual(
             codes.line_tax_template("Sales Invoice", DOMESTIC, "0 % - EX"), (ITEM_TAX, "0 % - EX")
@@ -366,11 +385,13 @@ class TestVatCategory(CodesTestCase):
             (PURCHASE, PURCHASE_DOMESTIC),
         )
 
+    # REQ-001-D023
     def test_a_template_without_a_category_is_refused_naming_it(self):
         with self.assertRaises(MappingError) as refused:
             codes.vat_category(SALES, EU_SERVICES)
         self.assertIn(EU_SERVICES, refused.exception.reason)
 
+    # REQ-001-D024
     def test_a_line_without_a_template_on_an_invoice_without_one_is_refused(self):
         with self.assertRaises(MappingError) as refused:
             codes.line_tax_template("Sales Invoice", None, None, row=3)

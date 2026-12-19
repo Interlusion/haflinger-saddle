@@ -105,7 +105,7 @@ The personas are REQ-001's.
 
 #### REQ-003-URS-NF002: Not shown in ERPNext's pages
 
-**Description**: The app SHALL NOT show a received file, or a file an e-invoice holds, inside ERPNext's pages; its own links SHALL offer such a file only for download. Text from an e-invoice SHALL NOT reach ERPNext's pages as markup.
+**Description**: The app SHALL NOT show a received file, or a file an e-invoice holds, inside ERPNext's pages; its intake's links SHALL offer such a file only for download. Text from an e-invoice SHALL NOT reach ERPNext's pages as markup.
 
 **Related User Stories**: REQ-003-P2-1 | **Rationale**: A PDF, HTML or other XML file from outside can carry a script; downloaded, it opens in a viewer of the user's choice, outside ERPNext's session. Frappe's own links may still show a PDF, an image or text in the browser (Assumptions). Text from an e-invoice is the sender's, and ERPNext shows some fields, such as the bill number in a report, as HTML.
 
@@ -348,7 +348,7 @@ The personas are REQ-001's.
 
 **Description**:
 
-- **Download**: The links the intake and the draft offer to received files, and to the files an e-invoice holds (BT-125), SHALL send them as attachments with the content type `application/octet-stream`.
+- **Download**: The links the intake offers to received files, and to the files an e-invoice holds (BT-125), SHALL send them as attachments with the content type `application/octet-stream`.
 - **Private**: The app SHALL store the files an e-invoice holds as private files of the intake, with names made only of ASCII letters, digits, `.`, `-` and `_`, and SHALL show no received or held file in a page of its own.
 - **Extensions**: The app SHALL store received and held files, and the e-invoice files it keeps with a draft, under names ending in `.pdf`, `.xml`, `.png`, `.jpg`, `.jpeg`, `.csv`, `.txt`, `.xlsx`, `.ods`, `.docx`, `.odt` or `.bin`, in any letter case; any other name SHALL get `.bin` added.
 - **File of its own**: Each SHALL be a file of its own on disk, under that name, also where the site holds the same bytes under another name, such as an e-mail's attachment, and also, once the site is migrated, where an earlier version of the app stored it there; it SHALL leave the disk with its record, also where the app keeps the same bytes in another file; and another File with the same bytes SHALL be stored and attached as any other. Where the migration can't copy a file, it SHALL leave that file as it was, log it, and go on.
@@ -357,7 +357,7 @@ The personas are REQ-001's.
 - **Reading ended**: An error of the database, or the end of the job's 7 minutes (REQ-003-PRS-F005), while a held file is stored SHALL end the reading as one the job doesn't expect, which gives Failed, "reading stopped", rather than list the file as not kept.
 - **At most 100**: The app SHALL keep at most 100 of the files an e-invoice holds, and none once the 6 minutes for reading are up (REQ-003-PRS-F005), as it checks before each file; those it doesn't keep for either reason SHALL be listed in one row as not kept, with their number and the reason.
 
-**Related URS**: REQ-003-URS-NF002 | **Rationale**: Frappe's own links send files under these names as downloads, or show them as a PDF, an image or text (Assumptions). 134 characters leave room for what Frappe adds to a name already taken, within ERPNext's 140. A line break in a name breaks the file's download.
+**Related URS**: REQ-003-URS-NF002 | **Rationale**: Frappe's own links, the one to the draft's kept e-invoice among them, send files under these names as downloads, or show them as a PDF, an image or text (Assumptions); so the reviewer opens the supplier's PDF from the draft to compare the two. 134 characters leave room for what Frappe adds to a name already taken, within ERPNext's 140. A line break in a name breaks the file's download.
 
 **Definition of Done**:
 
@@ -933,7 +933,7 @@ Disabled templates SHALL NOT count.
 
 - An e-invoice uploaded or received by e-mail, as CII, UBL or ZUGFeRD PDF, becomes an intake, and a draft where its company and supplier are recognized.
 - Every received e-mail and file shows as an intake with its status and reason; none is lost silently, and none is stuck in a status.
-- Received files are read only in the background, up to 20 MB and within 2 minutes, and the app's links offer them only for download; text from an e-invoice reaches ERPNext's records without markup.
+- Received files are read only in the background, up to 20 MB and within 2 minutes, and the intake's links offer them only for download; text from an e-invoice reaches ERPNext's records without markup.
 - Our company, the supplier and the items are recognized by the stated rules or left for the operator; no supplier is created without the operator.
 - Duplicates make no draft; a known invoice number waits with a warning; a credit note becomes a return naming the invoice it corrects.
 - The draft's taxes come from the templates linked to the e-invoice's VAT categories, or are left empty with the reason.
@@ -954,7 +954,7 @@ Disabled templates SHALL NOT count.
 - A mail program may send an XML file with line endings other than those it had; a ZUGFeRD PDF and such an XML file then wait, "PDF and XML differ", and the operator compares them.
 - Two workers that read, at the same moment, the same e-invoice file, or two files with one supplier and invoice number, may each pass REQ-003-PRS-F013 and REQ-003-PRS-F014, as neither sees the other's reading before it ends. For that to happen, the same invoice would have to arrive by two ways within seconds.
 - ERPNext's purchase invoice line has no field for the supplier's part number (read in ERPNext 16 on 2026-12-06); the app adds one.
-- Frappe's own links to a file, in a form's sidebar or the file's own form, choose by the file's extension: they show a PDF in the browser's PDF viewer, an image or text in the browser, and send HTML, SVG and XML files as downloads, but show other XML types, such as `.rdf` or `.atom`, as pages, where a script in them runs (read in Frappe 16 on 2026-12-07). The app doesn't change them; its names keep its files to the first kinds (REQ-003-PRS-F009), and received files are private, so only users with access reach them. Frappe keeps an e-mail's attachments with the e-mail under the names sent, as private files, outside the app's reach.
+- Frappe's own links to a file, in a form's sidebar, the file's own form or the "Kept e-invoices" table of the purchase invoice, choose by the file's extension: they show a PDF in the browser's PDF viewer, an image or text in the browser, and send HTML, SVG and XML files as downloads, but show other XML types, such as `.rdf` or `.atom`, as pages, where a script in them runs (read in Frappe 16 on 2026-12-07). The app doesn't change them; its names keep its files to the first kinds (REQ-003-PRS-F009), and received files are private, so only users with access reach them. Frappe keeps an e-mail's attachments with the e-mail under the names sent, as private files, outside the app's reach.
 - ERPNext spreads the additional discount over the lines in proportion to their amounts, and replaces an item tax template with the item's own where the item or its group has taxes; where the supplier's e-invoice differs, the totals check shows it (REQ-003-PRS-F021).
 - The mail server or the infrastructure scans incoming e-mails for viruses; the install guide recommends it.
 - XRechnung doesn't say from which date Skonto's days count; the app counts them from the invoice date (BT-2), as it does for outgoing invoices (REQ-002).

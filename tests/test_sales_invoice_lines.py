@@ -11,6 +11,7 @@ from haflinger_saddle.mapping.sales_invoice import (
 from tests.sales_records import VAT_19, codes, line, records, tax
 
 
+# REQ-001-D001
 def test_each_line_gives_its_terms() -> None:
     first, second = to_invoice(records()).lines
     assert first.id == "1"  # BT-126

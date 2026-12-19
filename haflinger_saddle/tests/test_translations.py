@@ -102,6 +102,7 @@ E_INVOICE = "E-invoice"
 
 
 class TestTranslations(IntegrationTestCase):
+    # REQ-001-D087
     def test_every_text_has_german(self):
         ours = german(APP)
         taken = theirs()
@@ -118,11 +119,13 @@ class TestTranslations(IntegrationTestCase):
                 missing.append(f"{message.id} (placeholders)")
         self.assertEqual(missing, [])
 
+    # REQ-001-D088
     def test_no_text_of_frappe_or_erpnext_is_changed(self):
         taken = theirs()
         changed = [m.id for m in german(APP) if m.id and not m.context and m.id in taken]
         self.assertEqual(changed, [])
 
+    # REQ-001-D089
     def test_a_german_user_sees_the_app_in_german(self):
         translate.compile_translations(APP, "de", force=True)
         frappe.translate.clear_cache()

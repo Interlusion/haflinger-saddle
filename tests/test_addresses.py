@@ -17,6 +17,7 @@ ADDRESS = {
 }
 
 
+# REQ-001-D073
 def test_every_field_of_an_address_gives_its_seller_and_buyer_term() -> None:
     party = Party(name="Example GmbH", **address_terms(ADDRESS, "de"))
     assert party.address_line_1 == "Musterstraße 1"  # BT-35, BT-50
@@ -27,6 +28,7 @@ def test_every_field_of_an_address_gives_its_seller_and_buyer_term() -> None:
     assert party.country_code == "DE"  # BT-40, BT-55, the country's code in capitals
 
 
+# REQ-001-D073
 def test_every_field_of_an_address_gives_its_deliver_to_term() -> None:
     delivery = Delivery(**address_terms(ADDRESS, "de"))
     assert (
@@ -39,6 +41,7 @@ def test_every_field_of_an_address_gives_its_deliver_to_term() -> None:
     ) == ("Musterstraße 1", "Hinterhaus", "Berlin", "10115", "Berlin", "DE")
 
 
+# REQ-001-D075
 def test_an_empty_field_gives_an_empty_term() -> None:
     address = {
         "address_line1": "Musterstraße 1",
@@ -71,6 +74,7 @@ def test_a_field_that_holds_no_text_is_refused_naming_it() -> None:
     assert refused.value.field == "Postal Code"
 
 
+# REQ-001-D073
 def test_an_address_read_from_the_model_gives_each_field_back() -> None:
     party = Party(name="Example GmbH", **address_terms(ADDRESS, "de"))
     assert address_fields(party) == {
@@ -89,6 +93,7 @@ def test_an_address_read_from_the_model_gives_each_field_back() -> None:
     }
 
 
+# REQ-001-D074
 def test_the_third_line_goes_into_the_second_after_a_comma() -> None:
     party = Party(address_line_2="Hinterhaus", address_line_3="3. OG")
     assert address_fields(party)["address_line2"] == "Hinterhaus, 3. OG"

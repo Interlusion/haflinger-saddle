@@ -34,6 +34,7 @@ from tests.sales_records import (
 # The seller
 
 
+# REQ-001-D001
 def test_the_company_is_the_seller() -> None:
     seller = to_invoice(records()).seller
     assert seller is not None
@@ -160,6 +161,7 @@ def test_an_address_the_invoice_doesnt_name_isnt_taken() -> None:
 # The buyer
 
 
+# REQ-001-D001
 def test_the_customer_is_the_buyer() -> None:
     buyer = to_invoice(records()).buyer
     assert buyer is not None
@@ -237,6 +239,7 @@ def test_the_contact_person_is_the_buyers_contact() -> None:
     assert buyer.contact is None
 
 
+# REQ-001-D001
 def test_the_references_erpnext_holds() -> None:
     invoice = to_invoice(referenced())
     # BT-11 is the buyer's project; ERPNext's project is the seller's.
@@ -298,6 +301,7 @@ def test_the_references_are_written_in_both_profiles(profile: str) -> None:
 # Delivery
 
 
+# REQ-001-D001
 def test_the_delivery_date() -> None:
     delivery = to_invoice(records()).delivery
     assert delivery is not None

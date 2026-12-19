@@ -51,6 +51,7 @@ def test_an_xml_invoice_is_read_with_its_findings() -> None:
     assert (dropped["flag"], dropped["terms"]) == ("warning", ["BT-20"])
 
 
+# REQ-001-D067
 def test_the_german_check_runs_for_a_seller_in_germany_only() -> None:
     french = ubl_invoice().replace(
         b"<cbc:IdentificationCode>DE</cbc:IdentificationCode>",

@@ -278,12 +278,14 @@ class TestMessages(SubmitTestCase):
     """REQ-001-PRS-F004: each refusal and finding with the field its term came from, kept until
     the next attempt."""
 
+    # REQ-001-D027, REQ-001-D035
     def test_a_finding_names_the_field_its_term_came_from(self):
         invoice = self.sales_invoice(customer_address=self.without_post_code())
         self.assert_refused(invoice, "BR-DE-9 (fatal), Postal Code (Customer Address):")
         self.profile("XRechnung")
         self.assert_refused(self.sales_invoice(), "BR-DE-15 (fatal), Buyer reference:")
 
+    # REQ-001-D031
     def test_xrechnungs_finding_of_a_missing_buyer_e_mail_names_the_address(self):
         # PEPPOL-EN16931-R010, whose text names no term: Haflinger names BT-49 (HAFL-ITEM-020).
         self.profile("XRechnung", buyer_reference="Example reference")
@@ -300,6 +302,7 @@ class TestMessages(SubmitTestCase):
         invoice.submit()
         self.assertTrue(self.kept_e_invoice(invoice))
 
+    # REQ-001-D032
     def test_xrechnungs_finding_of_a_missing_seller_e_mail_names_the_companys_field(self):
         # PEPPOL-EN16931-R020, for which Haflinger names BT-34 (HAFL-ITEM-020).
         self.profile("XRechnung", buyer_reference="Example reference")
@@ -309,12 +312,14 @@ class TestMessages(SubmitTestCase):
         )
         self.assertNotIn("the invoice is not valid", message)
 
+    # REQ-001-D028, REQ-001-D033
     def test_haflingers_summary_is_shown_where_no_findings_follow(self):
         # As Haflinger refuses an invoice it can't write before any rule runs.
         refusal = InvoiceWriteError("Example summary of the refusal")
         with patch.object(submit, "write_cii", side_effect=refusal):
             self.assert_refused(self.sales_invoice(), "Example summary of the refusal")
 
+    # REQ-001-D025, REQ-001-D028
     def test_a_finding_without_a_term_the_mapping_filled_shows_haflingers_text_alone(self):
         finding = Finding(rule="BR-CO-15", flag="error", location="/", text="Totals differ")
         self.assertEqual(submit.finding_message(finding, {}), "BR-CO-15 (error): Totals differ")
@@ -324,6 +329,7 @@ class TestMessages(SubmitTestCase):
             "BR-CO-15 (error), Grand Total: Totals differ",
         )
 
+    # REQ-001-D036
     def test_the_messages_of_a_refused_submit_stay_until_the_next_attempt(self):
         missing = self.without_post_code()
         invoice = self.sales_invoice(customer_address=missing)
@@ -393,6 +399,7 @@ class TestMessages(SubmitTestCase):
         frappe.clear_cache()
         self.assertIsNotNone(submit.last_attempt(invoice.name))
 
+    # REQ-001-D080
     def test_the_messages_need_the_invoices_permission(self):
         invoice = self.sales_invoice(customer_address=self.without_post_code())
         self.assert_refused(invoice, "BR-DE-9")
@@ -412,6 +419,7 @@ class TestSubmit(SubmitTestCase):
         self.assertFalse(frappe.db.exists("GL Entry", {"voucher_no": invoice.name}))
         self.assertEqual(self.kept_files(invoice), [])
 
+    # REQ-001-D055
     def test_a_kept_e_invoice_and_its_invoice_keep_their_names(self):
         # The invoice number its e-invoice states, and the file its row names (REQ-001-PRS-F006).
         self.profile("XRechnung", LEITWEG_ID)
@@ -586,6 +594,7 @@ class TestSubmit(SubmitTestCase):
         self.assertTrue(frappe.get_doc("Sales Invoice", invoice.name).get(kept.TABLE))
         self.assertIsNone(submit.last_attempt(invoice.name))
 
+    # REQ-001-D036
     def test_a_submit_without_validation_replaces_the_last_attempts_messages(self):
         missing = self.without_post_code()
         invoice = self.sales_invoice(customer_address=missing)
@@ -619,6 +628,7 @@ class TestSubmit(SubmitTestCase):
                 cii = self.kept_e_invoice(invoice)
                 self.assertIn(f"<ram:ID>{invoice.name}</ram:ID>".encode(), cii)  # BT-1
 
+    # REQ-001-D066
     def test_a_blocking_finding_of_the_german_vat_check_refuses_the_submit(self):
         # More than 250 EUR, to a customer address without a post code.
         without_post_code = address(
@@ -633,6 +643,7 @@ class TestSubmit(SubmitTestCase):
         # The rule, its severity and Haflinger's text, apart from the official rules.
         self.assert_refused(invoice, "German VAT check", "BR-DE-9 (fatal)", "(BT-53)")
 
+    # REQ-001-D066
     def test_the_german_vat_check_runs_only_for_a_company_in_germany(self):
         frappe.db.set_value("Company", COMPANY, "country", "Austria")
         without_post_code = address(
@@ -653,6 +664,7 @@ class TestSubmit(SubmitTestCase):
         self.assertFalse(invoice.get(BUYER_REFERENCE))
         self.assert_refused(invoice, "Official rules", "BR-DE-15 (fatal)")
 
+    # REQ-001-D068
     def test_the_german_vat_checks_other_findings_are_shown(self):
         # More than 250 EUR, its delivery date cleared by the operator.
         invoice = self.sales_invoice()
@@ -662,6 +674,7 @@ class TestSubmit(SubmitTestCase):
         self.assertTrue(self.kept_e_invoice(invoice))
         self.assertIn("BR-DE-TMP-32 (information)", self.messages())
 
+    # REQ-001-D026
     def test_a_refusal_of_the_mapping_names_its_field_and_row(self):
         invoice = self.sales_invoice(
             items=[
@@ -672,6 +685,7 @@ class TestSubmit(SubmitTestCase):
         label = frappe.get_meta("Sales Invoice Item").get_label("uom")
         self.assert_refused(invoice, "BT-130", label, "Row 2", "Box")
 
+    # REQ-001-D037
     def test_a_refusal_says_what_to_do(self):
         message = self.assert_refused(
             self.sales_invoice(customer_address=self.without_post_code()), "BR-DE-9"
@@ -686,6 +700,7 @@ class TestSubmit(SubmitTestCase):
             invoice, "Box", "Applies To", "Common Code", "System Manager", "Item Manager"
         )
 
+    # REQ-001-D080
     def test_a_user_who_may_not_submit_gets_no_e_invoice(self):
         user = "example-no-submit@example.com"
         if not frappe.db.exists("User", user):
@@ -720,6 +735,7 @@ class TestRefusedCases(SubmitTestCase):
             limit=1,
         )[0]
 
+    # REQ-001-D035
     def test_each_case_refuses_the_submit_naming_its_field_or_row(self):
         original = self.sales_invoice(**{PROFILE: "None"})
         original.submit()
@@ -805,6 +821,7 @@ class TestHook(SubmitTestCase):
         with self.patch_hooks({HOOK: [_hook(add_an_unknown_scheme)]}):
             self.assert_refused(self.sales_invoice(), "BR-CL-25")
 
+    # REQ-001-D035
     def test_a_function_that_raises_refuses_the_submit_with_its_message(self):
         with self.patch_hooks({HOOK: [_hook(fail)]}):
             self.assert_refused(self.sales_invoice(), _hook(fail), "The register is unreachable")
@@ -1055,6 +1072,7 @@ class TestCheck(SubmitTestCase):
     def company_field(self, field: str) -> dict[str, Any]:
         return {"doctype": "Company", "name": COMPANY, "field": field, "row": None}
 
+    # REQ-001-D038
     def test_a_record_the_user_may_not_change_names_who_may(self):
         self.profile("XRechnung", buyer_reference=LEITWEG_ID)
         frappe.db.set_value("Company", COMPANY, "email", None)
@@ -1095,6 +1113,7 @@ class TestCheck(SubmitTestCase):
         invoice.cancel()
         self.assertIsNone(submit.check(invoice.name))
 
+    # REQ-001-D080
     def test_a_user_who_may_not_read_the_invoice_gets_nothing(self):
         invoice = self.sales_invoice()
         frappe.set_user("Guest")
@@ -1183,6 +1202,7 @@ class TestGerman(SubmitTestCase):
         super().setUp()
         in_language(self, "de")
 
+    # REQ-001-D092
     def test_a_refusal_of_the_mapping_is_german(self):
         message = self.assert_refused(
             self.sales_invoice(discount_amount=-10),
@@ -1199,6 +1219,7 @@ class TestGerman(SubmitTestCase):
             invoice, "BT-129 (Menge, Zeile 1): Position 1 hat die Menge 0 und den Betrag"
         )
 
+    # REQ-001-D092
     def test_a_code_missing_from_a_code_list_is_german(self):
         invoice = self.sales_invoice(
             items=[{"item_code": self.services, "qty": 1, "rate": 50, "uom": "Box"}]

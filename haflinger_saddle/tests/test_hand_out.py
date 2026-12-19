@@ -44,6 +44,7 @@ class TestDownload(HandOutTestCase):
             invoice.cancel()
             self.assertEqual(self.downloaded(invoice).filecontent, content)
 
+    # REQ-001-D080
     def test_a_user_who_may_not_read_the_invoice_gets_nothing(self):
         invoice = self.sales_invoice()
         invoice.submit()
@@ -159,6 +160,7 @@ class TestEmailDialog(HandOutTestCase):
         self.assertEqual(self.sent(invoice, [given["file"]]), [content])
         self.assertEqual(self.sent_names, [name])
 
+    # REQ-001-D051
     def test_an_invoice_e_mailed_twice_keeps_its_e_invoice_to_itself(self):
         # Frappe points a copy at the file it was made from where another File has its bytes,
         # as the first e-mail's copy has.
@@ -227,6 +229,7 @@ class TestEmailDialog(HandOutTestCase):
         self.assertIsNone(self.given(invoice))
         self.assertIn("missing", self.messages())
 
+    # REQ-001-D080
     def test_a_user_who_may_not_read_the_invoice_gets_nothing(self):
         invoice = self.sales_invoice()
         invoice.submit()

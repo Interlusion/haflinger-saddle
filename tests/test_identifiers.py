@@ -5,10 +5,12 @@ import pytest
 from haflinger_saddle.mapping.identifiers import compact, same, vat_id
 
 
+# REQ-001-D069
 def test_a_tax_id_reaches_the_model_without_spaces() -> None:
     assert compact("DE 123 456 789") == "DE123456789"
 
 
+# REQ-001-D069
 def test_an_iban_in_groups_of_four_reaches_the_model_without_spaces() -> None:
     assert compact("DE79 0000 0000 1234 5678 90") == "DE79000000001234567890"
 
@@ -22,6 +24,7 @@ def test_an_empty_identifier_is_none(empty: str | None) -> None:
     assert compact(empty) is None
 
 
+# REQ-001-D070
 @pytest.mark.parametrize(
     ("tax_id", "expected"),
     [
@@ -47,6 +50,7 @@ def test_a_tax_id_counts_as_a_vat_identifier_only_in_that_form(
     assert vat_id(tax_id) == expected
 
 
+# REQ-001-D071
 def test_an_incoming_vat_identifier_with_spaces_matches_the_same_stored_without() -> None:
     assert same("DE 123 456 789", "de123456789")
     assert same("DE79 0000 0000 1234 5678 90", "DE79000000001234567890")

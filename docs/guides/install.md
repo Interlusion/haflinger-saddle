@@ -138,7 +138,7 @@ Upload e-invoices from the E-Invoice Intake list (REQ-003-PRS-F003). Purchase In
 
 ### Viruses
 
-The app reads received files only through Haflinger, in a separate process, and offers them only for download (ADR-004, REQ-003-PRS-F009). It doesn't scan them for viruses: let the mail server or the infrastructure do that, as for any other mailbox.
+The app reads received files only through Haflinger, in a separate process, and its intake offers them only for download (ADR-004, REQ-003-PRS-F009); the PDF kept with a purchase invoice opens in the browser, as any PDF attached in ERPNext does. The app doesn't scan received files for viruses: let the mail server or the infrastructure do that, as for any other mailbox.
 
 ## Updating
 
