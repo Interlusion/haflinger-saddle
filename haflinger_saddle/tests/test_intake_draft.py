@@ -490,13 +490,14 @@ class TestDraft(DraftTestCase):
             purchase_order_reference="PO-4711",
             purchase_order_date=date(2026, 10, 1),
             sales_order_reference="AB-9",
+            sales_order_date=date(2026, 10, 2),
             lines=(noted,),
             logistics_charges=(freight,),
             totals=totals,
         )
         # ERPNext's own first, which its ledger entries take.
         self.assertTrue(draft.remarks.startswith("Against Supplier Invoice"), draft.remarks)
-        for named in ("PO-4711", "2026-10-01", "AB-9"):
+        for named in ("PO-4711", "2026-10-01", "AB-9", "2026-10-02"):
             self.assertIn(named, draft.remarks)
         self.assertEqual(
             (

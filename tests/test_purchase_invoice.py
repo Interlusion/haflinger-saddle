@@ -855,6 +855,22 @@ def test_the_orders_are_named_in_the_remarks() -> None:
     ]
 
 
+# REQ-003-D130
+def test_the_orders_dates_are_named_in_the_remarks() -> None:
+    dates = {"purchase_order_date": date(2026, 10, 1), "sales_order_date": date(2026, 10, 2)}
+    draft = to_draft(
+        invoice(purchase_order_reference="PO-4711", sales_order_reference="AB-9", **dates),
+        PRECISIONS,
+    )
+    assert remarks(draft) == (
+        "Purchase order PO-4711 of 2026-10-01\nSupplier's sales order AB-9 of 2026-10-02"
+    )
+    # A date without its order.
+    assert remarks(to_draft(invoice(**dates), PRECISIONS)) == (
+        "Purchase order of 2026-10-01\nSupplier's sales order of 2026-10-02"
+    )
+
+
 # REQ-003-D121, REQ-003-D131
 def test_a_lines_delivery_note_reaches_it() -> None:
     noted = line(
