@@ -80,6 +80,7 @@ typing-modules = ["frappe.types.DF"]
 "tests/**" = ["S101"]
 # The Frappe layer's tests are unittest classes, run by Frappe's runner.
 "haflinger_saddle/**/test_*.py" = ["PT"]
+"haflinger_saddle/tests/intake_case.py" = ["PT"]
 
 [tool.basedpyright]
 typeCheckingMode = "strict"
