@@ -1188,8 +1188,8 @@ msgstr "In der Zeile, die die Befunde zählt, die eine Liste nicht zeigt: wie vi
 #. Description of the 'Refuse the submit without the ZUGFeRD PDF' (Check) field
 #. in DocType 'Haflinger Saddle Settings'
 #: haflinger_saddle/haflinger_saddle/doctype/haflinger_saddle_settings/haflinger_saddle_settings.json
-msgid "On: an EN 16931 invoice whose ZUGFeRD PDF can't be made isn't submitted, and the reason is shown. Off: it is submitted with the XML as its e-invoice."
-msgstr "An: Eine EN-16931-Rechnung, deren ZUGFeRD-PDF nicht erstellt werden kann, wird nicht gebucht, und der Grund wird angezeigt. Aus: Sie wird mit der XML als ihrer E-Rechnung gebucht."
+msgid "On: an EN 16931 invoice whose ZUGFeRD PDF can't be made isn't submitted from the form, and the reason is shown; where Auto Repeat or another process goes on after the error, the invoice stays submitted with the XML as its e-invoice, unless a program the PDF needs is missing, which stops the submit before. Off: it is submitted with the XML as its e-invoice."
+msgstr "An: Eine EN-16931-Rechnung, deren ZUGFeRD-PDF nicht erstellt werden kann, wird aus dem Formular nicht gebucht, und der Grund wird angezeigt; wo die automatische Wiederholung oder ein anderer Prozess nach dem Fehler weitermacht, bleibt die Rechnung mit der XML als ihrer E-Rechnung gebucht, außer ein Programm, das die PDF braucht, fehlt, was das Buchen vorher verhindert. Aus: Sie wird mit der XML als ihrer E-Rechnung gebucht."
 
 #: haflinger_saddle/intake.py
 msgid "Only users who may create purchase invoices can upload e-invoices."
@@ -1730,8 +1730,8 @@ msgid "The credit note {0} has a negative net total ({1})"
 msgstr "Die Gutschrift {0} hat eine negative Nettosumme ({1})"
 
 #: haflinger_saddle/invoice_fields.py
-msgid "The date of supply the e-invoice states. Until you change it, the latest posting date of the delivery notes the lines come from, else the posting date."
-msgstr "Das Lieferdatum, das die E-Rechnung nennt. Bis Sie es ändern, das späteste Buchungsdatum der Lieferscheine, aus denen die Zeilen stammen, sonst das Buchungsdatum."
+msgid "The date of supply the e-invoice states. Until you change or clear it: for a return or a debit note, the delivery date of the invoice it is against; else the latest posting date of the delivery notes the lines come from; else the posting date."
+msgstr "Das Lieferdatum, das die E-Rechnung nennt. Bis Sie es ändern oder leeren: bei einer Rechnungskorrektur oder Lastschrift das Lieferdatum der Rechnung, die sie korrigiert; sonst das späteste Buchungsdatum der Lieferscheine, aus denen die Zeilen stammen; sonst das Buchungsdatum."
 
 #: haflinger_saddle/intake.py
 #, python-brace-format
