@@ -406,7 +406,8 @@ class TestGather(GatherTestCase):
 
     # The payment
 
-    # REQ-002-D059, REQ-002-D087
+    # REQ-002-D087
+    # REQ-002-D059: BT-81, BT-84, BT-86
     def test_the_default_mode_of_payment_gives_its_code_and_the_bank_account(self):
         records = self.gather(self.sales_invoice())
         self.assertEqual(records["means_code"], "58")
@@ -414,7 +415,7 @@ class TestGather(GatherTestCase):
         self.assertIsNotNone(bank)
         self.assertEqual((bank["account"]["iban"], bank["swift_number"]), (IBAN, BIC))
 
-    # REQ-002-D059
+    # REQ-002-D059: BT-84
     def test_the_customers_company_bank_account_comes_first(self):
         other = bank_account("Example Tagesgeld", OTHER_IBAN, is_default=0)
         frappe.db.set_value("Customer", CUSTOMER, "default_bank_account", other)

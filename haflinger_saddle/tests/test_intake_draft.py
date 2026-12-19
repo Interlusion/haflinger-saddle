@@ -721,7 +721,8 @@ class TestDraft(DraftTestCase):
         amended.amended_from = draft.name
         return amended.insert()
 
-    # REQ-003-D001, REQ-003-D121, REQ-003-D136, REQ-003-D137, REQ-003-D138
+    # REQ-003-D001, REQ-003-D136, REQ-003-D137, REQ-003-D138
+    # REQ-003-D121: BT-1, BT-2, BT-3, BT-5, BT-9, BT-129, BT-130, BT-153, BT-154, BT-155
     def test_draft(self):
         xml = ubl_invoice(number=self.unique("R"), due_date="2099-01-31")
         doc = self.intake_of_bytes(xml)

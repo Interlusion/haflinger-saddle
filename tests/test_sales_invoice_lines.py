@@ -11,7 +11,8 @@ from haflinger_saddle.mapping.sales_invoice import (
 from tests.sales_records import VAT_19, codes, line, records, tax
 
 
-# REQ-002-D062
+# REQ-002-D062: BG-25, BT-126, BT-129, BT-130, BT-131, BT-146, BT-151, BT-152, BT-153, BT-154,
+# BT-155
 def test_each_line_gives_its_terms() -> None:
     first, second = to_invoice(records()).lines
     assert first.id == "1"  # BT-126
@@ -39,7 +40,7 @@ def test_a_description_is_plain_text_with_its_paragraphs_and_line_breaks() -> No
 VAT_7 = "1771 - Umsatzsteuer 7 % - EX"
 
 
-# REQ-002-D062
+# REQ-002-D062: BT-152
 def test_a_lines_rate_is_the_sum_of_the_tax_rows_rates() -> None:
     invoice = to_invoice(
         records(invoice={"taxes": [tax(VAT_19, 10.0, 22.0), tax(VAT_7, 9.0, 19.8)]})
@@ -47,7 +48,7 @@ def test_a_lines_rate_is_the_sum_of_the_tax_rows_rates() -> None:
     assert {line.vat_rate for line in invoice.lines} == {Decimal(19)}  # BT-152
 
 
-# REQ-002-D062
+# REQ-002-D062: BT-152
 def test_a_lines_item_tax_template_gives_its_rate() -> None:
     reduced = line(
         2,
@@ -86,7 +87,7 @@ def test_a_tax_account_not_applicable_to_the_line_adds_nothing_to_its_rate() -> 
     assert [line.vat_rate for line in invoice.lines] == [Decimal(19), Decimal(26)]
 
 
-# REQ-002-D062
+# REQ-002-D062: BT-154
 @pytest.mark.parametrize(
     ("description", "text"),
     [

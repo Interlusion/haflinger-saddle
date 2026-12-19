@@ -80,7 +80,7 @@ def invoice(**changes: object) -> Invoice:
 
 
 # REQ-001-D001
-# REQ-003-D121
+# REQ-003-D121: BT-1, BT-2, BT-3, BT-5, BT-9
 def test_the_draft_has_the_invoices_number_dates_and_currency() -> None:
     draft = to_draft(invoice(), PRECISIONS)
     assert (draft.bill_no, draft.bill_date, draft.due_date, draft.currency) == (
@@ -98,7 +98,7 @@ def test_the_draft_has_the_invoices_number_dates_and_currency() -> None:
 
 
 # REQ-001-D001
-# REQ-003-D121
+# REQ-003-D121: BT-1, BT-2, BT-5, BT-9
 def test_absent_terms_give_what_the_spec_says() -> None:
     draft = to_draft(invoice(number=None, issue_date=None, due_date=None), PRECISIONS)
     assert (draft.bill_no, draft.bill_date, draft.due_date) == (None, None, None)
@@ -107,7 +107,7 @@ def test_absent_terms_give_what_the_spec_says() -> None:
     assert refused.value.term == "BT-5"
 
 
-# REQ-003-D121
+# REQ-003-D121: BT-129, BT-130, BT-153, BT-154, BT-155
 def test_a_line_gives_its_name_description_part_number_quantity_unit_and_rate() -> None:
     (row,) = to_draft(invoice(), PRECISIONS).lines
     assert (row.item_name, row.description, row.supplier_part_no) == (
@@ -124,7 +124,7 @@ def test_a_line_gives_its_name_description_part_number_quantity_unit_and_rate() 
     )
 
 
-# REQ-003-D121
+# REQ-003-D121: BT-129, BT-130, BT-153
 @pytest.mark.parametrize(
     ("changes", "term"),
     [
@@ -260,6 +260,7 @@ def test_a_credit_note_gives_a_return_with_negative_quantities_naming_what_it_co
 
 
 # REQ-003-D161
+# REQ-003-D121: BT-3, BT-109
 def test_an_invoice_with_a_negative_net_total_gives_a_return_as_stated() -> None:
     negative = invoice(
         type_code="384",
@@ -290,7 +291,7 @@ def test_the_type_code_refusals_are_those_the_frappe_layer_tells_apart() -> None
         assert error.value.message.text in TYPE_CODE_REFUSALS
 
 
-# REQ-003-D121
+# REQ-003-D121: BG-21, BT-99, BT-104, BT-105
 def test_a_charge_gives_a_line_named_after_its_reason() -> None:
     charged = invoice(
         charges=(
@@ -308,7 +309,7 @@ def test_a_charge_gives_a_line_named_after_its_reason() -> None:
     assert other.item_name == "ABL"
 
 
-# REQ-003-D121
+# REQ-003-D121: BT-107
 def test_the_document_allowances_give_the_additional_discount() -> None:
     discounted = invoice(
         allowances=(
@@ -381,6 +382,7 @@ def test_a_refusal_names_the_draft_field_its_findings_name() -> None:
 
 
 # REQ-003-D122, REQ-003-D123, REQ-003-D150
+# REQ-003-D121: BT-129, BT-131
 def test_a_line_of_text_is_left_out() -> None:
     text = line(
         id="2",
@@ -713,7 +715,8 @@ def scheduled(
 HALF = Decimal("178.50")
 
 
-# REQ-003-D121, REQ-003-D127
+# REQ-003-D127
+# REQ-003-D121: BT-9, BT-20, BT-X-275
 def test_payment_terms_give_the_schedule_rows() -> None:
     draft = to_draft(
         scheduled(
@@ -744,6 +747,7 @@ def test_a_terms_discount_is_left_to_the_reviewer() -> None:
 
 
 # REQ-003-D128
+# REQ-003-D121: BT-9, BT-112, BT-115, BT-X-275
 @pytest.mark.parametrize(
     ("terms", "due", "reason"),
     [
@@ -812,7 +816,7 @@ def test_a_skonto_in_a_later_payment_term_is_shown() -> None:
     assert skontos(stated) == [DatedSkonto(Decimal("2.00"), None, 10, date(2026, 11, 12))]
 
 
-# REQ-003-D121
+# REQ-003-D121: BT-20, BT-X-275
 def test_without_payment_terms_there_is_no_schedule() -> None:
     draft = to_draft(invoice(), PRECISIONS)
     assert (draft.schedule, draft.schedule_warning) == ((), None)
@@ -828,6 +832,7 @@ def test_a_return_gets_no_schedule() -> None:
 
 
 # REQ-003-D160
+# REQ-003-D121: BT-25
 def test_an_invoice_naming_an_earlier_one_refers_to_it_in_the_remarks() -> None:
     # As a debit note goes, an invoice for an amount added to an earlier one.
     draft = to_draft(invoice(preceding_invoices=(PrecedingInvoice(number="RE-1001"),)), PRECISIONS)
@@ -835,7 +840,8 @@ def test_an_invoice_naming_an_earlier_one_refers_to_it_in_the_remarks() -> None:
     assert remarks(draft) == "Refers to RE-1001"
 
 
-# REQ-003-D121, REQ-003-D273
+# REQ-003-D273
+# REQ-003-D121: BT-13, BT-14, BT-X-147
 def test_the_orders_are_named_in_the_remarks() -> None:
     draft = to_draft(
         invoice(
@@ -856,6 +862,7 @@ def test_the_orders_are_named_in_the_remarks() -> None:
 
 
 # REQ-003-D130
+# REQ-003-D121: BT-13, BT-14, BT-X-146, BT-X-147
 def test_the_orders_dates_are_named_in_the_remarks() -> None:
     dates = {"purchase_order_date": date(2026, 10, 1), "sales_order_date": date(2026, 10, 2)}
     draft = to_draft(
@@ -871,7 +878,8 @@ def test_the_orders_dates_are_named_in_the_remarks() -> None:
     )
 
 
-# REQ-003-D121, REQ-003-D131
+# REQ-003-D131
+# REQ-003-D121: BG-X-83
 def test_a_lines_delivery_note_reaches_it() -> None:
     noted = line(
         delivery_note=DeliveryNote(reference="LS-<i>17", line_id="3", date=date(2026, 10, 30))
@@ -883,7 +891,7 @@ def test_a_lines_delivery_note_reaches_it() -> None:
     )
 
 
-# REQ-003-D121
+# REQ-003-D121: BG-X-42
 def test_a_logistics_charge_gives_a_line() -> None:
     freight = LogisticsCharge(
         description="Fracht", amount=Decimal("10.00"), vat_category_code="S", vat_rate=Decimal("19")

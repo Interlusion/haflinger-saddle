@@ -36,7 +36,8 @@ from tests.sales_records import (
 # The payment (REQ-002-PRS-F020, BG-16)
 
 
-# REQ-002-D059, REQ-002-D105
+# REQ-002-D105
+# REQ-002-D059: BT-9, BT-20
 def test_the_due_date_and_payment_terms() -> None:
     invoice = to_invoice(
         records(
@@ -63,7 +64,7 @@ def test_payment_to_a_bank_account_states_the_iban() -> None:
     assert transfer.account_id == "DE79000000001234567890"  # BT-84
 
 
-# REQ-002-D059
+# REQ-002-D059: BT-81, BT-83, BT-84, BT-86
 def test_a_credit_transfer_gives_the_bank_accounts_iban_and_bic() -> None:
     assert to_invoice(records()).payment_instructions == PaymentInstructions(
         means_code="58",  # BT-81
@@ -92,7 +93,7 @@ def test_a_payment_other_than_a_credit_transfer_gives_no_bank_account() -> None:
     )
 
 
-# REQ-002-D059
+# REQ-002-D059: BT-84, BT-86
 @pytest.mark.parametrize(
     "bank_account",
     [None, BankAccountRecord(account={"iban": " "}, swift_number=None)],
@@ -127,7 +128,8 @@ def test_an_iban_that_isnt_text_is_refused_naming_its_field() -> None:
     assert (refused.value.term, refused.value.field) == ("BT-84", "IBAN (Bank Account)")
 
 
-# REQ-002-D059, REQ-002-D060
+# REQ-002-D060
+# REQ-002-D059: BT-83
 def test_the_invoices_name_is_the_payment_reference() -> None:
     instructions = to_invoice(records(means_code="59")).payment_instructions
     assert instructions is not None

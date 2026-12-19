@@ -68,6 +68,34 @@ def case_keys(cases: list[str]) -> list[str]:
     return [key[1] if key else "" for key in keys]
 
 
+# The ID of a business term or group, an extension's too (`BT-110`, `BG-25`, `BT-X-275`).
+TERM = r"B[TG]-(?:X-)?\d+\b"
+
+
+def table_cases() -> dict[str, set[str]]:
+    """The cases over a table, "for each row", by their key (`REQ-002-D046`): the terms and groups
+    the rows of their requirement's table name, in any cell."""
+    found: dict[str, set[str]] = {}
+    for spec in spec_files():
+        text = spec.read_text(encoding="utf-8")
+        for requirement in re.split(r"^(?=#{2,4} )", text, flags=re.M):
+            rows = "\n".join(line for line in requirement.splitlines() if line.startswith("|"))
+            for key in re.findall(r"^- (D\d{3,}).*\bfor each row\b", requirement, re.M | re.I):
+                found[f"{spec.name[:7].upper()}-{key}"] = set(re.findall(TERM, rows))
+    return found
+
+
+def comments_of_tests() -> str:
+    """The comments of the tests, each block of them as one line."""
+    blocks = [
+        " ".join(line.strip().lstrip("# ") for line in block.splitlines())
+        for name, text in tracked_text().items()
+        if "tests/" in name and name.endswith(".py")
+        for block in re.findall(r"(?:^ *#.*\n)+", text, re.M)
+    ]
+    return "\n".join(blocks)
+
+
 def test_the_adr_index_lists_every_adr_with_its_title_status_and_last_change() -> None:
     listed: dict[str, list[str]] = {}
     found = rows(ADRS / "README.md")
@@ -163,3 +191,18 @@ def test_a_test_cites_each_case() -> None:
         if not case.endswith("(inspection)") and f"{spec}-{key}" not in cited
     ]
     assert uncited == []
+
+
+def test_the_tests_claim_each_term_of_a_table() -> None:
+    """A test that cites a case over a table names the terms it proves (`REQ-002-D046: BT-5,
+    BT-6`): together all the table's, and none it doesn't have."""
+    comments = comments_of_tests()
+    cases = table_cases()
+    assert cases
+    for key, terms in cases.items():
+        assert terms, f"{key}: no table"
+        claims = re.findall(rf"\b{key}\b(: {TERM}(?:, {TERM})*)?", comments)
+        assert "" not in claims, f"{key}: cited without the terms it proves"
+        claimed = {term for claim in claims for term in re.findall(TERM, claim)}
+        assert sorted(terms - claimed) == [], f"{key}: terms no test claims"
+        assert sorted(claimed - terms) == [], f"{key}: terms its table doesn't have"

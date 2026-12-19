@@ -55,7 +55,7 @@ def two_rates(**changes: Any) -> Records:
     return records(invoice=invoice, **changes)
 
 
-# REQ-002-D065
+# REQ-002-D065: BG-23, BT-116, BT-117, BT-119
 def test_the_vat_breakdown_has_one_group_per_category_and_rate() -> None:
     breakdown = {
         (group.category_code, group.rate): group for group in to_invoice(two_rates()).vat_breakdown
@@ -124,7 +124,7 @@ def test_total_taxes_without_a_group_with_a_rate_are_refused() -> None:
 
 
 # REQ-001-D017
-# REQ-002-D065
+# REQ-002-D065: BT-119, BT-120, BT-121
 def test_an_exemption_reason_reaches_its_group() -> None:
     exempt = codes("E", code="VATEX-EU-132-1I", text="Exempt based on article 132, section 1 (i)")
     invoice = to_invoice(
@@ -284,7 +284,8 @@ def test_vat_per_rate_is_rounded_line_by_line_where_erpnext_rounds_so(
 
 
 # REQ-001-D022
-# REQ-002-D065, REQ-002-D066
+# REQ-002-D066
+# REQ-002-D065: BG-20, BT-92, BT-95, BT-96, BT-98, BT-107, BT-109
 @pytest.mark.parametrize(
     ("net_19", "net_7", "taxes"),
     [
@@ -350,7 +351,8 @@ def test_a_discount_on_the_grand_total_leaves_its_cent_in_the_rounding_amount() 
 # The totals
 
 
-# REQ-002-D065, REQ-002-D068
+# REQ-002-D068
+# REQ-002-D065: BG-22, BT-106, BT-107, BT-109, BT-110, BT-112, BT-113, BT-114, BT-115
 def test_the_totals() -> None:
     totals = to_invoice(records()).totals
     assert totals is not None
@@ -367,7 +369,7 @@ def test_the_totals() -> None:
     )
 
 
-# REQ-002-D065
+# REQ-002-D065: BT-114, BT-115
 def test_a_rounding_adjustment_is_added_to_the_amount_due() -> None:
     totals = to_invoice(records(invoice={"rounding_adjustment": 0.2})).totals
     assert totals is not None
@@ -375,7 +377,8 @@ def test_a_rounding_adjustment_is_added_to_the_amount_due() -> None:
     assert str(totals.amount_due) == "262.00"  # BT-115
 
 
-# REQ-002-D065, REQ-002-D072
+# REQ-002-D072
+# REQ-002-D065: BT-113, BT-115
 def test_an_advance_is_paid_already() -> None:
     # As allocated; ERPNext's "Total Advance" lags behind on an invoice submitted in one step.
     advances = [{"allocated_amount": 60.0}, {"allocated_amount": 40.0}]
@@ -396,7 +399,8 @@ def test_a_pos_payment_less_its_change_is_paid_already() -> None:
     assert totals.amount_due.is_zero()  # BT-115
 
 
-# REQ-002-D046, REQ-002-D074
+# REQ-002-D074
+# REQ-002-D046: BT-5, BT-6, BT-111
 def test_a_foreign_currency_invoice_states_its_vat_in_the_companys_currency_too() -> None:
     invoice = to_invoice(
         records(
@@ -478,7 +482,7 @@ def test_a_currency_that_isnt_text_is_refused_naming_its_term(
     assert refused.value.term == term
 
 
-# REQ-002-D046
+# REQ-002-D046: BT-6, BT-111
 def test_an_invoice_in_the_companys_currency_states_no_tax_currency() -> None:
     invoice = to_invoice(records())
     assert invoice.tax_currency_code is None  # BT-6
