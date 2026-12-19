@@ -22,7 +22,7 @@ from tests.test_purchase_invoice import PRECISIONS, invoice, scheduled, term
 
 PACKAGE = Path(__file__).parents[1] / "haflinger_saddle"
 SOURCES = [
-    *sorted(path for path in (PACKAGE / "mapping").glob("*.py") if path.name != "errors.py"),
+    *sorted(path for path in (PACKAGE / "mapping").rglob("*.py") if path.name != "errors.py"),
     PACKAGE / "codes.py",
 ]
 # Texts of the app's, in a German of the test's.
@@ -64,10 +64,10 @@ def _marked(argument: ast.expr | None) -> bool:
     )
 
 
-@pytest.mark.parametrize("path", SOURCES, ids=lambda path: path.name)
+@pytest.mark.parametrize("path", SOURCES, ids=lambda path: str(path.relative_to(PACKAGE)))
 def test_each_refusal_is_a_text_marked_for_translation(path: Path) -> None:
     unmarked = [line for line, argument in _texts(path) if not _marked(argument)]
-    assert unmarked == [], f"{path.name}: refusals without N_() at lines {unmarked}"
+    assert unmarked == [], f"{path.relative_to(PACKAGE)}: refusals without N_() at lines {unmarked}"
 
 
 def test_the_mapping_refuses_with_texts():
