@@ -29,22 +29,26 @@ from haflinger_saddle.tests.test_gather import COMPANY, item
 
 
 class TestCompany(RecognitionTestCase):
+    # REQ-003-D094
     def test_company(self):
         doc = self.intake_of()
         self.assertEqual((doc.company, doc.status, doc.reason), (COMPANY, "Waiting", NO_DRAFT_YET))
         self.assertFalse(doc.warnings)
 
+    # REQ-003-D093
     def test_the_only_company_takes_an_e_invoice_without_a_buyer_vat_identifier(self):
         doc = self.intake_of(buyer="Example Kunde AG")
         self.assertEqual((doc.company, doc.reason), (COMPANY, NO_DRAFT_YET))
         self.assertIn("Example Kunde AG", doc.warnings)
 
+    # REQ-003-D091
     def test_a_buyer_vat_identifier_recognizes_its_company(self):
         frappe.db.set_value("Company", COMPANY, "tax_id", "DE 111 222 330")
         doc = self.intake_of(buyer="Example Kunde AG", buyer_vat=OUR_VAT)
         self.assertEqual((doc.company, doc.reason), (COMPANY, NO_DRAFT_YET))
         self.assertFalse(doc.warnings)
 
+    # REQ-003-D095
     def test_a_buyer_vat_identifier_of_no_company_waits_even_where_the_name_matches(self):
         frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
         doc = self.intake_of(buyer_vat=OTHER_VAT)
@@ -53,6 +57,7 @@ class TestCompany(RecognitionTestCase):
         self.assertIn("company not recognized", doc.reason)
         self.assertIn(OTHER_VAT, doc.reason)
 
+    # REQ-003-D024
     def test_reading_again_keeps_the_company_chosen(self):
         frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
         doc = self.intake_of(buyer_vat=OTHER_VAT)
@@ -64,6 +69,7 @@ class TestCompany(RecognitionTestCase):
         doc = self.read(doc)
         self.assertEqual((doc.company, doc.reason), (COMPANY, NO_DRAFT_YET))
 
+    # REQ-003-D094
     def test_two_companies_are_told_apart_by_name(self):
         frappe.get_doc(
             {
@@ -80,6 +86,7 @@ class TestCompany(RecognitionTestCase):
         self.assertIsNone(doc.company)
         self.assertIn("company not recognized", doc.reason)
 
+    # REQ-003-D091, REQ-003-D092
     def test_of_two_companies_the_buyer_vat_identifier_decides(self):
         second_company_and_users()
         frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
@@ -100,11 +107,13 @@ class TestCompany(RecognitionTestCase):
 
 
 class TestSupplier(RecognitionTestCase):
+    # REQ-003-D096, REQ-003-D097
     def test_supplier(self):
         name = self.supplier(self.unique("Example Werkstatt"), "DE 987 654 329")
         doc = self.intake_of(seller=self.unique("Anders"), seller_vat=OTHER_VAT)
         self.assertEqual((doc.supplier, doc.reason), (name, NO_DRAFT_YET))
 
+    # REQ-003-D096
     def test_a_tax_number_recognizes_its_supplier(self):
         number = f"12/345/{frappe.generate_hash(length=5)}"
         name = self.supplier(self.unique("Example Werkstatt"), number)
@@ -126,6 +135,7 @@ class TestSupplier(RecognitionTestCase):
                 )
                 self.assertEqual(doc.supplier, name, doc.supplier_reason)
 
+    # REQ-003-D096, REQ-003-D101
     def test_a_name_recognizes_its_supplier_and_its_vat_identifier_is_offered(self):
         seller = self.unique("Example Werkstatt")
         name = self.supplier(seller)
@@ -147,6 +157,7 @@ class TestSupplier(RecognitionTestCase):
         intake.record_tax_id(doc.name)
         self.assertEqual(frappe.db.get_value("Supplier", name, "tax_id"), OTHER_VAT)
 
+    # REQ-003-D261
     def test_a_change_of_company_or_supplier_is_kept(self):
         self.assertTrue(frappe.get_meta(DOCTYPE).track_changes)
         doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None)
@@ -170,6 +181,7 @@ class TestSupplier(RecognitionTestCase):
         count = frappe.db.count("Version", {"ref_doctype": DOCTYPE, "docname": doc.name})
         self.assertEqual(count, len(versions))
 
+    # REQ-003-D096
     def test_an_iban_recognizes_its_supplier(self):
         name = self.supplier(self.unique("Example Werkstatt"))
         self.supplier_account(name, OTHER_IBAN)
@@ -177,6 +189,7 @@ class TestSupplier(RecognitionTestCase):
         doc = self.intake_of(seller=seller, seller_vat=None, iban=OTHER_IBAN)
         self.assertEqual(doc.supplier, name)
 
+    # REQ-003-D096
     def test_an_account_number_recognizes_its_supplier(self):
         # As the IBAN warning counts it (REQ-003-PRS-F019).
         name = self.supplier(self.unique("Example Werkstatt"))
@@ -184,6 +197,7 @@ class TestSupplier(RecognitionTestCase):
         doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None, iban=OTHER_IBAN)
         self.assertEqual(doc.supplier, name)
 
+    # REQ-003-D099
     def test_a_disabled_account_or_another_payee_recognizes_none(self):
         name = self.supplier(self.unique("Example Werkstatt"))
         self.supplier_account(name, OTHER_IBAN, disabled=1)
@@ -197,6 +211,7 @@ class TestSupplier(RecognitionTestCase):
         self.assertIsNone(doc.supplier)
         self.assertIn("supplier not recognized", doc.reason)
 
+    # REQ-003-D098
     def test_two_suppliers_of_one_name_wait(self):
         seller = self.unique("Example Werkstatt")
         self.supplier(seller)
@@ -205,6 +220,7 @@ class TestSupplier(RecognitionTestCase):
         self.assertIsNone(doc.supplier)
         self.assertIn("supplier not recognized", doc.reason)
 
+    # REQ-003-D100
     def test_a_supplier_found_by_name_with_another_tax_id_waits(self):
         seller = self.unique("Example Werkstatt")
         self.supplier(seller, OTHER_VAT)
@@ -213,12 +229,14 @@ class TestSupplier(RecognitionTestCase):
         self.assertIn(OTHER_VAT, doc.reason)
         self.assertIn(THIRD_VAT, doc.reason)
 
+    # REQ-003-D102
     def test_a_disabled_supplier_is_not_recognized(self):
         seller = self.unique("Example Werkstatt")
         self.supplier(seller, disabled=1)
         doc = self.intake_of(seller=seller, seller_vat=None)
         self.assertIsNone(doc.supplier)
 
+    # REQ-003-D103
     def test_the_operator_chooses_the_supplier(self):
         doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None)
         self.assertIn("supplier not recognized", doc.reason)
@@ -244,6 +262,7 @@ class TestSupplier(RecognitionTestCase):
         with self.assertRaises(frappe.ValidationError):
             doc.save()
 
+    # REQ-003-D024
     def test_reading_again_keeps_the_supplier_chosen(self):
         doc = self.intake_of(seller=self.unique("Anders"), seller_vat=None)
         name = self.supplier(self.unique("Example Werkstatt"))
@@ -254,6 +273,7 @@ class TestSupplier(RecognitionTestCase):
         doc = self.read(doc)
         self.assertEqual((doc.supplier, doc.reason), (name, NO_DRAFT_YET))
 
+    # REQ-003-D107
     def test_the_e_mails_sender_does_not_count(self):
         sender = f"{frappe.generate_hash(length=8)}@example.com"
         self.supplier(self.unique("Example Werkstatt"), email_id=sender)
@@ -263,6 +283,7 @@ class TestSupplier(RecognitionTestCase):
             intake.read_again(doc.name)
         self.assertIsNone(self.read(doc).supplier)
 
+    # REQ-003-D106
     def test_the_tax_number_is_offered_where_no_vat_identifier_is_stated(self):
         seller = self.unique("Example Werkstatt")
         name = self.supplier(seller)
@@ -275,6 +296,7 @@ class TestSupplier(RecognitionTestCase):
 
 
 class TestSupplierFromIntake(RecognitionTestCase):
+    # REQ-003-D108, REQ-003-D109
     def test_supplier_from_intake(self):
         seller = self.unique("Example Werkstatt")
         doc = self.intake_of(seller=seller, seller_vat=OTHER_VAT)
@@ -292,6 +314,7 @@ class TestSupplierFromIntake(RecognitionTestCase):
         )
         self.assertEqual(tuple(address.values()), ("Lieferweg 1", "Berlin", "10115", "Germany"))
 
+    # REQ-003-D111
     def test_no_supplier_is_offered_without_the_sellers_name(self):
         doc = self.intake_of(seller="", seller_vat=THIRD_VAT, number=self.unique("R"))
         self.assertEqual((doc.status, doc.supplier), ("Waiting", None))
@@ -303,6 +326,7 @@ class TestSupplierFromIntake(RecognitionTestCase):
         with self.assertRaises(frappe.ValidationError):
             intake.create_supplier(doc.name)
 
+    # REQ-003-D109
     def test_a_supplier_without_a_city_or_street_is_created_without_an_address(self):
         for missing, named in (("seller_city", "city"), ("seller_street", "street")):
             with self.subTest(named):
@@ -329,6 +353,7 @@ class TestSupplierFromIntake(RecognitionTestCase):
         supplier = frappe.get_doc("Supplier", name)
         self.assertEqual((supplier.supplier_name, supplier.tax_id), (seller, THIRD_VAT))
 
+    # REQ-003-D109
     def test_a_country_code_in_lower_case_is_named(self):
         doc = self.intake_of(
             seller=self.unique("Example Werkstatt"), seller_vat=None, seller_country="de"
@@ -345,6 +370,7 @@ class TestSupplierFromIntake(RecognitionTestCase):
         doc.reload()
         self.assertIn("QZ", doc.warnings)
 
+    # REQ-003-D271
     def test_a_supplier_is_created_with_its_name_as_text(self):
         seller = f'"<svg onload=alert(1)>" {self.unique("Example")}'
         doc = self.intake_of(seller=escape(seller), seller_vat=None)
@@ -360,6 +386,7 @@ class TestSupplierFromIntake(RecognitionTestCase):
         self.assertNotIn(">", address.name + address.address_title)
         self.assertEqual(address.city, "Berlin")
 
+    # REQ-003-D274
     def test_a_suppliers_tax_id_and_address_are_written_as_text(self):
         number, street = "12<b>/345", "<img src=x onerror=alert(1)>"
         doc = self.intake_of(
@@ -401,6 +428,7 @@ class TestSupplierFromIntake(RecognitionTestCase):
         name = intake.create_supplier(doc.name)
         self.assertNotIn("Werkstatt", name)
 
+    # REQ-003-D112
     def test_a_supplier_is_created_only_for_an_intake_waiting_for_one(self):
         doc = self.intake_of()
         with self.assertRaises(frappe.ValidationError):
@@ -408,6 +436,7 @@ class TestSupplierFromIntake(RecognitionTestCase):
 
 
 class TestDuplicates(RecognitionTestCase):
+    # REQ-003-D001, REQ-003-D113
     def test_duplicates(self):
         number = self.unique("R")
         first = self.intake_of(number=number)
@@ -435,6 +464,7 @@ class TestDuplicates(RecognitionTestCase):
         doc = self.intake_of_bytes(xml)
         self.assertEqual((doc.status, list(doc.held_files)), ("Duplicate", []))
 
+    # REQ-003-D115
     def test_the_file_of_a_closed_intake_is_read_anew(self):
         number = self.unique("R")
         first = self.intake_of(number=number)
@@ -453,6 +483,7 @@ class TestDuplicates(RecognitionTestCase):
         doc = self.read(doc)
         self.assertEqual((doc.status, doc.reason, doc.earlier), ("Waiting", NO_DRAFT_YET, None))
 
+    # REQ-003-D116
     def test_other_received_files_do_not_count(self):
         terms = plain_pdf()
         for number in (self.unique("R"), self.unique("R")):
@@ -474,6 +505,7 @@ class TestKnownNumber(RecognitionTestCase):
             }
         ).insert()
 
+    # REQ-003-D117, REQ-003-D118
     def test_known_number(self):
         number = self.unique("R")
         first = self.intake_of(number=number)
@@ -503,6 +535,7 @@ class TestKnownNumber(RecognitionTestCase):
         self.assertIn(KNOWN, second.reason)
         self.assertEqual(second.earlier, first.name)
 
+    # REQ-003-D118
     def test_an_older_intake_read_again_names_a_newer_one(self):
         number = self.unique("R")
         older = self.intake_of(number=number)
@@ -541,6 +574,7 @@ class TestKnownNumber(RecognitionTestCase):
         doc = self.intake_of(number=number, seller=other, seller_vat=OTHER_VAT)
         self.assertEqual(doc.reason, NO_DRAFT_YET)
 
+    # REQ-003-D120
     def test_a_purchase_invoice_with_the_number_makes_it_known(self):
         number = self.unique("R")
         supplier = frappe.db.get_value("Supplier", {"supplier_name": SELLER})
@@ -553,6 +587,7 @@ class TestKnownNumber(RecognitionTestCase):
             intake.read_again(doc.name)
         self.assertEqual(self.read(doc).reason, NO_DRAFT_YET)
 
+    # REQ-003-D272
     def test_a_purchase_invoice_saved_with_markup_in_its_number_makes_it_known(self):
         # As a draft made before the app wrote `&lt;` for a tag's start (REQ-003-PRS-NF004).
         number = self.unique("R<B")
@@ -562,6 +597,7 @@ class TestKnownNumber(RecognitionTestCase):
         doc = self.intake_of(number=escape(number))
         self.assertEqual((doc.earlier_doctype, doc.earlier), ("Purchase Invoice", invoice.name))
 
+    # REQ-003-D119
     def test_a_number_is_known_once_the_operator_chooses_the_supplier(self):
         number, seller = self.unique("R"), self.unique("Anders")
         supplier = self.supplier(self.unique("Example Werkstatt"))

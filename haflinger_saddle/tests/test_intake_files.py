@@ -55,6 +55,7 @@ class TestFiles(IntakeTestCase):
         them."""
         return {row.file_name: (row.file, row.result) for row in doc.held_files}
 
+    # REQ-003-D078, REQ-003-D079
     def test_files(self):
         pdf = plain_pdf()
         invoice = ubl_invoice(
@@ -83,6 +84,7 @@ class TestFiles(IntakeTestCase):
             self.assertEqual(response.data, content)
         self.assertIn("filename=evil_script_.html.bin", response.headers["Content-Disposition"])
 
+    # REQ-003-D079
     def test_a_file_frappe_would_show_as_a_page_is_stored_with_bin_added(self):
         held = (
             ("Scan.PNG", "image/png", plain_png()),
@@ -101,6 +103,7 @@ class TestFiles(IntakeTestCase):
             frappe.db.get_value("File", held_file, "file_url").endswith(".bin"), held_file
         )
 
+    # REQ-003-D080
     def test_a_file_frappe_holds_already_is_stored_as_one_of_its_own(self):
         # As Frappe stores an e-mail's attachment with the e-mail, under the name sent.
         invoice = ubl_invoice(held=(("bericht.atom", "application/atom+xml", b"<feed/>"),))
@@ -113,6 +116,7 @@ class TestFiles(IntakeTestCase):
             stored = frappe.get_doc("File", file)
             self.assertTrue(stored.file_url.endswith(".bin"), stored.file_url)
 
+    # REQ-003-D081
     def test_a_long_name_with_bin_added_is_cut_to_fit(self):
         name = "r" * 138 + ".xml_"
         doc = self.read(self.received((name, ubl_invoice())))
@@ -120,6 +124,7 @@ class TestFiles(IntakeTestCase):
         stored = frappe.db.get_value("File", doc.files[0].file, "file_name")
         self.assertTrue(stored.endswith(".bin") and len(stored) <= 134, stored)
 
+    # REQ-003-D088
     def test_at_most_100_held_files_are_kept(self):
         held = tuple((f"anlage-{n}.csv", "text/csv", f"{n}".encode()) for n in range(101))
         doc = self.read(self.received(("rechnung.xml", ubl_invoice(held=held))))
@@ -129,6 +134,7 @@ class TestFiles(IntakeTestCase):
         self.assertTrue(all(result == "kept" for _, (_, result) in rows[:100]))
         self.assertEqual(rows[100], ("Further files: 1", (None, "not kept: more than 100 files")))
 
+    # REQ-003-D089
     def test_no_held_file_is_kept_once_the_jobs_time_is_up(self):
         # The job's clock runs on by its time limit while the file is read.
         clock = [0.0]
@@ -151,6 +157,7 @@ class TestFiles(IntakeTestCase):
             self.held(doc), {"Further files: 2": (None, "not kept: the reading's time is up")}
         )
 
+    # REQ-003-D004
     def test_the_intake_links_its_files_for_download(self):
         invoice = ubl_invoice(held=((EVIL, "text/html", HTML),))
         doc = self.read(self.received(("rechnung<b>.xml", invoice)))
@@ -167,6 +174,7 @@ class TestFiles(IntakeTestCase):
         self.assertEqual(row.file_name, "rechnung&lt;b&gt;.xml")
         self.assertEqual(frappe.db.get_value("File", row.file, "file_name"), "rechnung_b_.xml")
 
+    # REQ-003-D086
     def test_a_held_pdf_frappe_refuses_is_listed_as_not_kept(self):
         invoice = ubl_invoice(held=(("anlage.pdf", "application/pdf", plain_pdf(script=True)),))
         doc = self.read(self.received(("rechnung.xml", invoice)))
@@ -175,6 +183,7 @@ class TestFiles(IntakeTestCase):
         self.assertIsNone(file)
         self.assertTrue(result.startswith("not kept: "), result)
 
+    # REQ-003-D086
     def test_a_held_pdf_cut_off_is_listed_as_not_kept(self):
         invoice = ubl_invoice(held=(("anlage.pdf", "application/pdf", plain_pdf()[:100]),))
         doc = self.read(self.received(("rechnung.xml", invoice)))
@@ -263,6 +272,7 @@ class TestFiles(IntakeTestCase):
         self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
         self.assertEqual(self.private_files() - before, set())
 
+    # REQ-003-D087
     def test_a_database_error_while_a_held_file_is_stored_ends_the_reading(self):
         invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
         # Frappe's for a deadlock, and the driver's, whichever Frappe uses.
@@ -283,6 +293,7 @@ class TestFiles(IntakeTestCase):
                 self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
                 self.assertEqual(doc.held_files, [])
 
+    # REQ-003-D057
     def test_records_are_found_by_an_index(self):
         # Each change of a File looks for the rows that name it, and Frappe for the Files of its
         # hash; taking an e-mail looks for its intake with a lock, which, without an index, holds
@@ -298,6 +309,7 @@ class TestFiles(IntakeTestCase):
             with self.subTest(doctype):
                 self.assertTrue(frappe.db.get_column_index(f"tab{doctype}", column, unique=False))
 
+    # REQ-003-D087
     def test_the_jobs_timeout_while_a_held_file_is_stored_ends_the_reading(self):
         invoice = ubl_invoice(held=(("lieferschein.pdf", "application/pdf", plain_pdf()),))
         doc = self.received(("rechnung.xml", invoice))
@@ -311,6 +323,7 @@ class TestFiles(IntakeTestCase):
             doc = self.read(doc)
         self.assertEqual((doc.status, doc.reason), ("Failed", "reading stopped"))
 
+    # REQ-003-D082
     def test_a_name_with_a_line_break_is_stored_without_it(self):
         # As an e-mail's encoded name, `%0D%0A`, gives it.
         doc = self.read(self.received(("rech\r\nnung.xml", ubl_invoice())))
@@ -427,6 +440,7 @@ class TestEmail(IntakeTestCase):
     def names(self, doc) -> list[str]:
         return [row.file_name for row in doc.files]
 
+    # REQ-003-D003, REQ-003-D040
     def test_email(self):
         (doc,), _ = self.emailed(("rechnung.xml", ubl_invoice()), subject="Rechnung <b>R-1</b>")
         self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
@@ -436,6 +450,7 @@ class TestEmail(IntakeTestCase):
         file = frappe.get_doc("File", doc.files[0].file)
         self.assertEqual((file.is_private, file.attached_to_name), (1, doc.name))
 
+    # REQ-003-D041
     def test_an_account_whose_imap_folder_appends_to_the_intake_gives_intakes(self):
         # Frappe records no folder on an e-mail: the account's folder that appends to the intake
         # makes each e-mail it receives an intake's, also one from a folder that appends to none.
@@ -462,6 +477,7 @@ class TestEmail(IntakeTestCase):
         (doc,) = self.take(communication.name)
         self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
 
+    # REQ-003-D042
     def test_two_invoices_give_two_intakes(self):
         intakes, _ = self.emailed(
             ("eins.xml", ubl_invoice(number="R-1")), ("zwei.xml", ubl_invoice(number="R-2"))
@@ -476,6 +492,7 @@ class TestEmail(IntakeTestCase):
             intake.read_again(second.name)
         self.assertEqual(self.read(second).invoice_number, "R-2")
 
+    # REQ-003-D043
     def test_a_zugferd_pdf_and_its_xml_give_one_intake(self):
         xml = ubl_invoice()
         (doc,), _ = self.emailed(
@@ -484,6 +501,7 @@ class TestEmail(IntakeTestCase):
         self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
         self.assertEqual(self.names(doc), ["rechnung.pdf", "rechnung.xml"])
 
+    # REQ-003-D014, REQ-003-D044
     def test_a_pdf_holding_another_xml_than_the_one_beside_it_waits(self):
         pdf = plain_pdf(attachment=("factur-x.xml", ubl_invoice(part_no="SP-PDF")))
         (doc,), _ = self.emailed(("rechnung.pdf", pdf), ("rechnung.xml", ubl_invoice()))
@@ -497,10 +515,12 @@ class TestEmail(IntakeTestCase):
         draft = frappe.get_doc("Purchase Invoice", doc.purchase_invoice)
         self.assertEqual(draft.items[0].haflinger_supplier_part_no, "SP-1")
 
+    # REQ-003-D045
     def test_an_email_without_an_e_invoice_gives_one_intake(self):
         (doc,), _ = self.emailed(("scan.pdf", plain_pdf()))
         self.assertEqual(doc.status, "Not an e-invoice")
 
+    # REQ-003-D046, REQ-003-D047, REQ-003-D048
     def test_other_attachments_stay_on_the_first_intake(self):
         intakes, _ = self.emailed(
             ("eins.xml", ubl_invoice(number="R-1")),
@@ -518,6 +538,7 @@ class TestEmail(IntakeTestCase):
         self.assertIn("neither a CII invoice nor a UBL invoice", results["kaputt.xml"])
         self.assertIn("not read", results["ATT00001.htm"])
 
+    # REQ-003-D049
     def test_a_reply_gives_intakes_of_its_own(self):
         (first,), message_id = self.emailed(("eins.xml", ubl_invoice(number="R-1")))
         replies, _ = self.emailed(
@@ -548,6 +569,7 @@ class TestEmail(IntakeTestCase):
         (doc,), _ = self.emailed(("rechnung.xml", ubl_invoice()), ("leer.pdf", b""))
         self.assertEqual(self.names(doc), ["rechnung.xml"])
 
+    # REQ-003-D052
     def test_a_taking_that_fails_leaves_no_file(self):
         written: list[str] = []
         write_own = kept.write_own
@@ -569,6 +591,7 @@ class TestEmail(IntakeTestCase):
         self.assertEqual(len(written), 1)
         self.assertFalse(os.path.exists(written[0]))
 
+    # REQ-003-D053
     def test_an_email_with_more_attachments_than_the_limit(self):
         files = [(f"{name}.txt", f"Example {name}".encode()) for name in ("leer", "a", "b", "c")]
         content = File.get_content
@@ -599,6 +622,7 @@ class TestEmail(IntakeTestCase):
         )
         self.assertTrue(any("c.txt" in (comment or "") for comment in comments))
 
+    # REQ-003-D027
     def test_an_email_being_taken_is_neither_closed_nor_read_again(self):
         with (
             patch.object(intake_receiving, "_add_file", side_effect=RuntimeError("Example")),
@@ -641,6 +665,7 @@ class TestEmail(IntakeTestCase):
         self.assertEqual([name for name, _why in refused], [emailed.name])
         self.assertEqual(frappe.db.get_value(DOCTYPE, uploaded.name, "status"), "Closed")
 
+    # REQ-003-D027
     def test_the_intake_frappe_made_for_an_email_is_not_closed_before_it_is_taken(self):
         # Closed, the taking would give the e-mail an intake of its own, and read it.
         communication, _ = self.message(("rechnung.xml", ubl_invoice()))
@@ -652,6 +677,7 @@ class TestEmail(IntakeTestCase):
             intake.close(name, "Example reason")
         self.assertEqual(frappe.db.get_value(DOCTYPE, name, "status"), "Received")
 
+    # REQ-003-D052
     def test_an_email_the_app_can_not_take_fails_its_intake(self):
         with (
             patch.object(intake_receiving, "_add_file", side_effect=RuntimeError("Example")),
@@ -669,6 +695,7 @@ class TestEmail(IntakeTestCase):
         (doc,) = self.take(doc.communication, doc.name)
         self.assertEqual((doc.status, self.names(doc)), ("Waiting", ["rechnung.xml"]))
 
+    # REQ-003-D029, REQ-003-D030
     def test_an_email_never_taken_is_taken_again_by_the_scheduler(self):
         communication, _ = self.message(("rechnung.xml", ubl_invoice()))
         made = communication.reference_name
@@ -683,6 +710,7 @@ class TestEmail(IntakeTestCase):
             intake.receive(communication.name, made)
         self.assertIsNone(frappe.db.get_value(DOCTYPE, made, "reason"))
 
+    # REQ-003-D056
     def test_a_taking_the_database_stops_is_retried(self):
         communication, _ = self.message(("rechnung.xml", ubl_invoice()))
         made = communication.reference_name
@@ -697,6 +725,7 @@ class TestEmail(IntakeTestCase):
             doc = frappe.get_doc(DOCTYPE, made)
             self.assertEqual((doc.status, doc.communication), ("Received", None))
 
+    # REQ-003-D029
     def test_an_email_taken_has_its_reading_queued_again_by_the_scheduler(self):
         # Without attachments, its intake has no files once taken.
         communication, _ = self.message()
@@ -712,6 +741,7 @@ class TestEmail(IntakeTestCase):
         self.assertEqual(kwargs["intake"], made)
         self.assertNotIn("communication", kwargs)
 
+    # REQ-003-D055
     def test_an_email_taken_twice_gives_one_intake(self):
         for operator_first in (False, True):
             with self.subTest(operator_first=operator_first):
@@ -730,6 +760,7 @@ class TestEmail(IntakeTestCase):
                 self.assertEqual(frappe.db.count(DOCTYPE), before)
                 self.assertEqual([doc.name for doc in self.of(communication.name)], [made])
 
+    # REQ-003-D055
     def test_an_email_never_taken_is_taken_by_read_again(self):
         communication, _ = self.message(("rechnung.xml", ubl_invoice()))
         made = communication.reference_name
@@ -752,6 +783,7 @@ class TestEmail(IntakeTestCase):
         first.reload()
         self.assertEqual((first.status, first.invoice_number), ("Waiting", "R-1"))
 
+    # REQ-003-D051
     def test_two_xml_files_with_one_number_give_two_intakes(self):
         intakes, _ = self.emailed(
             ("rechnung.xml", ubl_invoice()), ("korrektur.xml", ubl_invoice(prepaid="100.00"))
@@ -764,6 +796,7 @@ class TestEmail(IntakeTestCase):
         # The second names the first, as a known invoice number (REQ-003-PRS-F014).
         self.assertEqual((second.status, second.earlier), ("Waiting", first.name))
 
+    # REQ-003-D050
     def test_a_reply_frappe_files_under_another_document_gives_an_intake(self):
         todo = frappe.get_doc({"doctype": "ToDo", "description": "Bestellung"}).insert()
         frappe.get_doc(

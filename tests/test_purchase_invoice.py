@@ -79,6 +79,7 @@ def invoice(**changes: object) -> Invoice:
     return Invoice(**{**values, **changes})  # pyright: ignore[reportArgumentType]
 
 
+# REQ-003-D121
 def test_the_draft_has_the_invoices_number_dates_and_currency() -> None:
     draft = to_draft(invoice(), PRECISIONS)
     assert (draft.bill_no, draft.bill_date, draft.due_date, draft.currency) == (
@@ -95,6 +96,7 @@ def test_the_draft_has_the_invoices_number_dates_and_currency() -> None:
     )
 
 
+# REQ-003-D121
 def test_absent_terms_give_what_the_spec_says() -> None:
     draft = to_draft(invoice(number=None, issue_date=None, due_date=None), PRECISIONS)
     assert (draft.bill_no, draft.bill_date, draft.due_date) == (None, None, None)
@@ -103,6 +105,7 @@ def test_absent_terms_give_what_the_spec_says() -> None:
     assert refused.value.term == "BT-5"
 
 
+# REQ-003-D121
 def test_a_line_gives_its_name_description_part_number_quantity_unit_and_rate() -> None:
     (row,) = to_draft(invoice(), PRECISIONS).lines
     assert (row.item_name, row.description, row.supplier_part_no) == (
@@ -119,6 +122,7 @@ def test_a_line_gives_its_name_description_part_number_quantity_unit_and_rate() 
     )
 
 
+# REQ-003-D121
 @pytest.mark.parametrize(
     ("changes", "term"),
     [
@@ -133,6 +137,7 @@ def test_a_line_without_a_required_term_waits(changes: dict[str, object], term: 
     assert (refused.value.term, refused.value.row) == (term, 1)
 
 
+# REQ-003-D139
 def test_the_rate_is_the_net_price_per_its_base_quantity() -> None:
     priced = line(
         quantity=Decimal("3"),
@@ -144,6 +149,7 @@ def test_the_rate_is_the_net_price_per_its_base_quantity() -> None:
     assert (str(draft.lines[0].rate), draft.reports) == ("2.50", ())
 
 
+# REQ-003-D140
 def test_a_rate_that_had_to_be_rounded_is_reported() -> None:
     rounded = line(quantity=Decimal("3"), net_price=Decimal("3.33"), net_amount=Decimal("10.00"))
     draft = to_draft(invoice(lines=(rounded,)), PRECISIONS)
@@ -152,6 +158,7 @@ def test_a_rate_that_had_to_be_rounded_is_reported() -> None:
     assert (report.term, report.field, report.row) == ("BT-131", "Rate", 1)
 
 
+# REQ-003-D143, REQ-003-D144, REQ-003-D145, REQ-003-D146, REQ-003-D147
 def test_the_sites_rounding_decides_the_rate() -> None:
     # Banker's Rounding, as Frappe's setup wizard sets it, rounds a half cent to the even cent,
     # as ERPNext then computes the line's amount: 42.625 gives 42.62, 149.625 gives 149.62.
@@ -200,6 +207,7 @@ def test_a_lines_net_amount_is_kept_to_check_erpnexts_amount_where_no_rate_is_re
     assert (str(draft.lines[0].rate), draft.reports) == ("10.45", ())
 
 
+# REQ-003-D141, REQ-003-D142
 def test_a_price_times_a_fraction_keeps_the_price() -> None:
     # The supplier rounds each line's net amount half up: 21.375 and 149.625.
     for quantity, amount in (("0.25", "21.38"), ("1.75", "149.63")):
@@ -233,6 +241,7 @@ def test_a_quantity_with_more_places_than_its_field_waits() -> None:
     assert refused.value.term == "BT-129"
 
 
+# REQ-003-D159
 def test_a_credit_note_gives_a_return_with_negative_quantities_naming_what_it_corrects() -> None:
     credit_note = invoice(
         type_code="381",
@@ -248,6 +257,7 @@ def test_a_credit_note_gives_a_return_with_negative_quantities_naming_what_it_co
     assert str(draft.discount_amount) == "-20.00"
 
 
+# REQ-003-D161
 def test_an_invoice_with_a_negative_net_total_gives_a_return_as_stated() -> None:
     negative = invoice(
         type_code="384",
@@ -259,6 +269,7 @@ def test_an_invoice_with_a_negative_net_total_gives_a_return_as_stated() -> None
     assert (str(draft.lines[0].qty), str(draft.lines[0].rate)) == ("-3.000", "100.00")
 
 
+# REQ-003-D158, REQ-003-D162
 @pytest.mark.parametrize("code", ["384", "389"])
 def test_another_type_code_waits_naming_it_unless_the_operator_makes_the_draft(code: str) -> None:
     other = invoice(type_code=code)
@@ -277,6 +288,7 @@ def test_the_type_code_refusals_are_those_the_frappe_layer_tells_apart() -> None
         assert error.value.message.text in TYPE_CODE_REFUSALS
 
 
+# REQ-003-D121
 def test_a_charge_gives_a_line_named_after_its_reason() -> None:
     charged = invoice(
         charges=(
@@ -294,6 +306,7 @@ def test_a_charge_gives_a_line_named_after_its_reason() -> None:
     assert other.item_name == "ABL"
 
 
+# REQ-003-D121
 def test_the_document_allowances_give_the_additional_discount() -> None:
     discounted = invoice(
         allowances=(
@@ -305,6 +318,7 @@ def test_the_document_allowances_give_the_additional_discount() -> None:
     assert str(to_draft(discounted, PRECISIONS).discount_amount) == "20.00"
 
 
+# REQ-003-D155
 def test_a_credit_note_with_a_negative_net_total_waits() -> None:
     negative = invoice(
         type_code="381",
@@ -364,6 +378,7 @@ def test_a_refusal_names_the_draft_field_its_findings_name() -> None:
         assert refused.value.field == label.removesuffix(" (Purchase Invoice Item)")
 
 
+# REQ-003-D122, REQ-003-D123, REQ-003-D150
 def test_a_line_of_text_is_left_out() -> None:
     text = line(
         id="2",
@@ -391,6 +406,7 @@ def test_a_line_of_text_is_left_out() -> None:
     assert (refused.value.term, refused.value.row) == ("BT-130", 2)
 
 
+# REQ-003-D275
 def test_a_long_item_name_is_cut_and_kept_whole_in_the_description() -> None:
     name = " ".join(["Schraube"] * 20)
     (row,) = to_draft(invoice(lines=(line(item_name=name),)), PRECISIONS).lines
@@ -428,6 +444,7 @@ def test_a_long_supplier_part_number_is_cut() -> None:
     assert len(row.supplier_part_no) == 140
 
 
+# REQ-003-D210
 def test_the_main_vat_group_has_the_largest_taxable_amount() -> None:
     groups = (
         VatBreakdown(category_code="S", rate=Decimal(7), taxable_amount=Decimal("100.00")),
@@ -491,6 +508,7 @@ def test_bt_111_is_checked_only_in_the_companys_currency() -> None:
     assert [total.term for total in checked_totals(usd, "CHF")] == ["BT-110"]
 
 
+# REQ-003-D221
 def test_the_rounding_is_checked_where_the_amount_due_is_stated() -> None:
     rounded = Totals(
         total_with_vat=Decimal("357.00"),
@@ -513,6 +531,7 @@ def test_the_rounding_is_checked_where_the_amount_due_is_stated() -> None:
     assert [total.term for total in checked_totals(invoice(totals=without), "EUR")] == ["BT-112"]
 
 
+# REQ-003-D190
 def test_accounts_the_supplier_doesnt_hold_are_named_with_another_payee() -> None:
     transfers = (
         CreditTransfer(account_id="DE79 0000 0000 1234 5678 90"),
@@ -528,6 +547,7 @@ def test_accounts_the_supplier_doesnt_hold_are_named_with_another_payee() -> Non
     assert unknown_accounts(factored, set())[0] == ("DE79000000001234567890", "Example Factor AG")
 
 
+# REQ-003-D233
 def test_what_was_paid_or_is_collected_already() -> None:
     prepaid = Totals(
         total_with_vat=Decimal("357.00"),
@@ -543,6 +563,7 @@ def test_what_was_paid_or_is_collected_already() -> None:
     )
 
 
+# REQ-003-D235
 def test_a_card_payment_is_collected_already() -> None:
     # As by direct debit: the supplier collects it, and no account is there to pay to.
     for code in ("48", "54", "55"):
@@ -573,6 +594,7 @@ def test_an_invoice_collected_names_no_account_to_pay_to() -> None:
     assert unknown_accounts(invoice(payment_instructions=collected), set()) == []
 
 
+# REQ-003-D191
 def test_a_credit_note_asks_for_no_payment() -> None:
     debited = PaymentInstructions(
         means_code="59", credit_transfers=(CreditTransfer(account_id="DE16000000002345678901"),)
@@ -647,6 +669,7 @@ def test_a_skonto_of_nothing_is_for_no_row() -> None:
     assert skonto_for_schedule(skonto_invoice("#SKONTO#TAGE=10#PROZENT=0.00#")) is None
 
 
+# REQ-003-D240
 def test_a_past_skonto_gives_no_warning() -> None:
     terms = "#SKONTO#TAGE=8#PROZENT=3.00#\n#SKONTO#TAGE=14#PROZENT=2.00#"
     on = {
@@ -688,6 +711,7 @@ def scheduled(
 HALF = Decimal("178.50")
 
 
+# REQ-003-D121, REQ-003-D127
 def test_payment_terms_give_the_schedule_rows() -> None:
     draft = to_draft(
         scheduled(
@@ -717,6 +741,7 @@ def test_a_terms_discount_is_left_to_the_reviewer() -> None:
     assert [row.amount for row in draft.schedule] == [HALF, HALF]
 
 
+# REQ-003-D128
 @pytest.mark.parametrize(
     ("terms", "due", "reason"),
     [
@@ -766,6 +791,7 @@ def test_payment_terms_that_dont_fit_give_no_rows_and_a_warning(
     assert "None" not in str(draft.schedule_warning)
 
 
+# REQ-003-D129
 def test_a_single_term_without_a_partial_amount_is_no_schedule() -> None:
     # As Haflinger gives it for one term with discount terms: BT-9 and BT-20 say it.
     discount = PaymentDiscount(
@@ -784,6 +810,7 @@ def test_a_skonto_in_a_later_payment_term_is_shown() -> None:
     assert skontos(stated) == [DatedSkonto(Decimal("2.00"), None, 10, date(2026, 11, 12))]
 
 
+# REQ-003-D121
 def test_without_payment_terms_there_is_no_schedule() -> None:
     draft = to_draft(invoice(), PRECISIONS)
     assert (draft.schedule, draft.schedule_warning) == ((), None)
@@ -798,6 +825,7 @@ def test_a_return_gets_no_schedule() -> None:
     assert (draft.is_return, draft.schedule, draft.schedule_warning) == (True, (), None)
 
 
+# REQ-003-D160
 def test_an_invoice_naming_an_earlier_one_refers_to_it_in_the_remarks() -> None:
     # As a debit note goes, an invoice for an amount added to an earlier one.
     draft = to_draft(invoice(preceding_invoices=(PrecedingInvoice(number="RE-1001"),)), PRECISIONS)
@@ -805,6 +833,7 @@ def test_an_invoice_naming_an_earlier_one_refers_to_it_in_the_remarks() -> None:
     assert remarks(draft) == "Refers to RE-1001"
 
 
+# REQ-003-D121, REQ-003-D273
 def test_the_orders_are_named_in_the_remarks() -> None:
     draft = to_draft(
         invoice(
@@ -824,6 +853,7 @@ def test_the_orders_are_named_in_the_remarks() -> None:
     ]
 
 
+# REQ-003-D121, REQ-003-D131
 def test_a_lines_delivery_note_reaches_it() -> None:
     noted = line(
         delivery_note=DeliveryNote(reference="LS-<i>17", line_id="3", date=date(2026, 10, 30))
@@ -835,6 +865,7 @@ def test_a_lines_delivery_note_reaches_it() -> None:
     )
 
 
+# REQ-003-D121
 def test_a_logistics_charge_gives_a_line() -> None:
     freight = LogisticsCharge(
         description="Fracht", amount=Decimal("10.00"), vat_category_code="S", vat_rate=Decimal("19")
@@ -882,6 +913,7 @@ def summary(draft: Draft) -> list[tuple[str, Decimal, Decimal, str | None, Decim
     ]
 
 
+# REQ-003-D163
 def test_an_e_invoice_without_lines_gives_a_line_per_vat_group() -> None:
     draft = to_draft(invoice(**WITHOUT_LINES), PRECISIONS)
     assert summary(draft) == [
@@ -901,6 +933,7 @@ def test_an_e_invoice_without_lines_gives_a_line_per_vat_group() -> None:
     ]
 
 
+# REQ-003-D164
 def test_an_e_invoice_without_lines_or_breakdown_gives_a_line_of_its_net_total() -> None:
     draft = to_draft(invoice(lines=()), PRECISIONS)
     assert summary(draft) == [
@@ -912,6 +945,7 @@ def test_an_e_invoice_without_lines_or_breakdown_gives_a_line_of_its_net_total()
     ]
 
 
+# REQ-003-D165
 def test_a_credit_note_without_lines_gives_a_return_of_minus_one() -> None:
     for stated in (
         invoice(type_code="381", lines=()),
@@ -922,6 +956,7 @@ def test_a_credit_note_without_lines_gives_a_return_of_minus_one() -> None:
         assert summary(draft)[0][1:3] == (Decimal("-1.000"), Decimal("300.00"))
 
 
+# REQ-003-D166
 def test_an_e_invoice_with_neither_lines_nor_net_total_waits() -> None:
     with pytest.raises(MappingError) as refused:
         to_draft(invoice(lines=(), totals=None), PRECISIONS)
@@ -933,6 +968,7 @@ def test_an_e_invoice_with_lines_has_no_such_note() -> None:
     assert to_draft(invoice(), PRECISIONS).notes == ()
 
 
+# REQ-003-D166
 def test_a_vat_group_without_its_taxable_amount_waits_naming_it_and_no_row() -> None:
     groups = (
         VatBreakdown(category_code="S", rate=Decimal("19.00"), taxable_amount=Decimal("200.00")),
@@ -951,6 +987,7 @@ def test_an_amount_the_rate_field_cant_hold_names_no_row() -> None:
     assert (refused.value.term, refused.value.row) == ("BT-116", None)
 
 
+# REQ-003-D167
 def test_a_line_of_the_totals_writes_the_invoice_number_once() -> None:
     (line_of_totals,) = to_draft(invoice(number="R<A1", lines=()), PRECISIONS).lines
     # As the fields keep text: a Data field with `<` before a letter as `&lt;`, HTML escaped.
@@ -958,6 +995,7 @@ def test_a_line_of_the_totals_writes_the_invoice_number_once() -> None:
     assert line_of_totals.description == "Invoice R&lt;A1, net total"
 
 
+# REQ-003-D168
 def test_a_finding_on_a_groups_taxable_amount_names_the_rate_without_lines() -> None:
     assert term_labels(["BT-116"]) == []
     assert term_labels(["BT-116"], without_lines=True) == ["Rate (Purchase Invoice Item)"]

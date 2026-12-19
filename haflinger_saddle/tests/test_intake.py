@@ -38,10 +38,12 @@ def padded(content: bytes, size: int) -> bytes:
 
 
 class TestUpload(IntakeTestCase):
+    # REQ-003-D039
     def test_the_purchase_invoice_list_leads_to_the_intakes(self):
         listed = frappe.get_hooks("doctype_list_js").get("Purchase Invoice") or []
         self.assertIn("public/js/purchase_invoice_list.js", listed)
 
+    # REQ-003-D036, REQ-003-D037
     def test_upload(self):
         for name, content in [
             ("rechnung.xml", self.xrechnung_xml()),
@@ -59,6 +61,7 @@ class TestUpload(IntakeTestCase):
         self.assertEqual(doc.status, "Not an e-invoice")
         self.assertIn("scan.pdf", doc.reason)
 
+    # REQ-003-D038
     def test_an_uploaded_file_is_private_and_attached_to_its_intake(self):
         frappe.local.uploaded_file = ubl_invoice()
         frappe.local.uploaded_filename = "rechnung.xml"
@@ -85,6 +88,7 @@ class TestUpload(IntakeTestCase):
 
 
 class TestReading(IntakeTestCase):
+    # REQ-003-D001, REQ-003-D058
     def test_reading(self):
         with patch("frappe.enqueue") as enqueue:
             doc = self.received(("rechnung.xml", ubl_invoice()))
@@ -95,6 +99,7 @@ class TestReading(IntakeTestCase):
         self.assertEqual(doc.status, "Received")
         self.assertEqual(self.read(doc).status, "Waiting")
 
+    # REQ-003-D059
     def test_a_file_neither_xml_nor_pdf_stays_unread(self):
         with patch("haflinger_saddle.reading.read_file", wraps=reading.read_file) as read_file:
             doc = self.read(
@@ -106,6 +111,7 @@ class TestReading(IntakeTestCase):
         self.assertEqual(results["rechnung.xml"], "E-invoice")
         self.assertIn("not read", results["agb.docx"])
 
+    # REQ-003-D060
     def test_files_the_job_has_no_time_left_for_are_named_unread(self):
         files = [(f"rechnung-{n}.xml", ubl_invoice(number=f"UBL-{n}")) for n in range(4)]
         doc = self.received(*files)
@@ -115,6 +121,7 @@ class TestReading(IntakeTestCase):
         for name, _ in files:
             self.assertIn("not read in time", self.results(doc)[name])
 
+    # REQ-003-D060
     def test_files_after_the_jobs_time_are_named_unread_beside_the_one_read(self):
         files = [(f"rechnung-{n}.xml", ubl_invoice(number=f"UBL-{n}")) for n in range(4)]
         doc = self.received(*files)
@@ -137,6 +144,7 @@ class TestReading(IntakeTestCase):
 
 
 class TestIntake(IntakeTestCase):
+    # REQ-003-D002, REQ-003-D058
     def test_intake(self):
         doc = self.read(self.received(("rechnung.xml", ubl_invoice(period=True, prepaid="100.00"))))
         self.assertEqual(
@@ -179,6 +187,7 @@ class TestIntake(IntakeTestCase):
         self.assertIn("kaputt.bin", doc.reason)
         self.assertTrue(self.results(doc)["kaputt.bin"].startswith("refused: "))
 
+    # REQ-003-D071
     def test_a_pdf_too_large_once_unpacked_fails_too_large(self):
         xml = ubl_invoice().replace(b"</Invoice>", b" " * 20_000 + b"</Invoice>")
         pdf = plain_pdf(attachment=("factur-x.xml", xml), compressed=True)
@@ -199,6 +208,7 @@ class TestIntake(IntakeTestCase):
 
 
 class TestWhatWasRead(IntakeTestCase):
+    # REQ-003-D018
     def test_a_long_list_is_shown_in_part(self):
         notes = [{"text": f"Example {number}"} for number in range(501)]
         doc = frappe._dict(read_values=json.dumps({"notes": notes}))
@@ -208,6 +218,7 @@ class TestWhatWasRead(IntakeTestCase):
         self.assertNotIn("Example 500", shown)
         self.assertIn("1 further", shown)
 
+    # REQ-003-D007
     def test_what_was_read_is_readable(self):
         make_list(codes.PAYMENT_MEANS, "2026-12-01", {"58": []})
         make_list(codes.VAT_CATEGORIES, "2026-12-01", {"S": []})
@@ -221,6 +232,7 @@ class TestWhatWasRead(IntakeTestCase):
         doc.db_set("read_values", json.dumps({"type_code": "<b>9</b>"}))
         self.assertIn("&lt;b&gt;9&lt;/b&gt;", intake.read_values_html(doc))
 
+    # REQ-003-D007
     def test_what_was_read_shows_each_value_as_stated(self):
         make_list(codes.UNITS, "2026-12-01", {"H87": [], "DAY": []})
         doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
@@ -299,6 +311,7 @@ class TestWhatTheFileSays(IntakeTestCase):
 
 
 class TestFindings(IntakeTestCase):
+    # REQ-003-D058, REQ-003-D064
     def test_findings(self):
         doc = self.read(self.received(("rechnung.xml", ubl_invoice(dropped=True))))
         self.assertEqual(self.findings(doc, "Reading"), ["HAFL-DROPPED"])
@@ -309,6 +322,7 @@ class TestFindings(IntakeTestCase):
         # Where in the e-invoice, as Haflinger gives it: the second payment terms' note.
         self.assertIn("PaymentTerms[2]", dropped.location)
 
+    # REQ-003-D068
     def test_a_finding_names_the_drafts_field(self):
         found = {"list": "Official rules", "flag": "error", "rule": "BR-CO-13", "text": "Example"}
         row = intake_job._finding({**found, "terms": ["BT-109", "BT-131"]})
@@ -347,6 +361,7 @@ class TestFindings(IntakeTestCase):
         self.assertEqual(self.findings(doc, "German VAT check"), [])
         self.assertEqual(doc.status, "Waiting")
 
+    # REQ-003-D067
     def test_a_list_shows_500_findings_and_counts_the_rest(self):
         findings = [
             {"list": "Official rules", "flag": flag, "rule": f"R-{n}", "text": "Example"}
@@ -367,6 +382,7 @@ class TestFindings(IntakeTestCase):
         self.assertEqual(doc.findings[501].list, "German VAT check")
         self.assertIn("600 findings (100 blocking)", intake_job._findings_note(doc.name)[0])
 
+    # REQ-003-D065
     def test_rules_without_a_verdict_say_so(self):
         with patch.object(reading, "CHECK_TIME_LIMIT", 0.001):
             doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
@@ -377,12 +393,14 @@ class TestFindings(IntakeTestCase):
 
 
 class TestSizeLimit(IntakeTestCase):
+    # REQ-003-D069
     def test_size_limit(self):
         with patch("haflinger_saddle.reading.read_file") as read_file:
             doc = self.read(self.received(("gross.xml", padded(ubl_invoice(), 20 * MB + 1))))
         read_file.assert_not_called()
         self.assertEqual((doc.status, doc.reason), ("Failed", "too large"))
 
+    # REQ-003-D069
     def test_a_file_of_the_limit_is_read(self):
         with patch(
             "haflinger_saddle.reading.read_file", side_effect=reading.Refused("refused")
@@ -391,12 +409,14 @@ class TestSizeLimit(IntakeTestCase):
         read_file.assert_called_once()
         self.assertEqual(len(read_file.call_args.args[0]), 20 * MB)
 
+    # REQ-003-D070
     def test_a_pdf_too_large_beside_an_e_invoice_is_named(self):
         large = plain_pdf(21 * MB)
         doc = self.read(self.received(("rechnung.xml", ubl_invoice()), ("anlage.pdf", large)))
         self.assertEqual(doc.status, "Waiting")
         self.assertIn("too large", self.results(doc)["anlage.pdf"])
 
+    # REQ-003-D074
     def test_several_files_failing_give_the_first_ones_problem(self):
         refused = ("kaputt.xml", b"<Rechnung/>")
         large = ("gross.xml", padded(ubl_invoice(), 20 * MB + 1))
@@ -413,6 +433,7 @@ class TestSizeLimit(IntakeTestCase):
 
 
 class TestTimeLimit(IntakeTestCase):
+    # REQ-003-D075
     def test_reading_time_limit(self):
         with patch.object(reading, "FILE_TIME_LIMIT", 0.001):
             doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
@@ -421,6 +442,7 @@ class TestTimeLimit(IntakeTestCase):
         self.assertFalse(doc.seller_name)
         self.assertEqual(list(doc.findings), [])
 
+    # REQ-003-D076
     def test_a_pdf_haflinger_stops_looking_in_for_its_time_names_its_reason(self):
         reason = "the PDF takes more than 3 s to look for the invoice in"
         with patch.object(reading, "read_file", side_effect=reading.OutOfTime(reason)):
@@ -430,6 +452,7 @@ class TestTimeLimit(IntakeTestCase):
 
 
 class TestIntakeLifecycle(IntakeTestCase):
+    # REQ-003-D001, REQ-003-D019
     def test_intake_lifecycle(self):
         waiting = self.read(self.received(("rechnung.xml", ubl_invoice())))
         failed = self.read(self.received(("rechnung.xml", b"<Rechnung/>")))
@@ -449,6 +472,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         with self.assertRaises(frappe.ValidationError):
             intake.close(waiting.name, "Example reason")
 
+    # REQ-003-D019
     def test_closing_needs_a_reason(self):
         doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
         for reason in (None, "", "  "):
@@ -459,6 +483,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         intake.close(doc.name, "'" * 9000)
         self.assertTrue(frappe.db.get_value(DOCTYPE, doc.name, "reason").endswith("&#39;…"))
 
+    # REQ-003-D020, REQ-003-D256
     def test_a_closed_intake_with_its_e_invoice_stays(self):
         read = self.read(self.received(("rechnung.xml", ubl_invoice())))
         none = self.read(self.received(("scan.pdf", plain_pdf())))
@@ -479,6 +504,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         frappe.delete_doc(DOCTYPE, none.name)
         self.assertFalse(frappe.db.exists(DOCTYPE, none.name))
 
+    # REQ-003-D257
     def test_an_intake_closed_before_stays(self):
         doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
         intake.close(doc.name, "Example rejected")
@@ -491,6 +517,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         with self.assertRaisesRegex(frappe.ValidationError, "stays on record"):
             frappe.delete_doc(DOCTYPE, doc.name)
 
+    # REQ-003-D001, REQ-003-D005, REQ-003-D011, REQ-003-D012, REQ-003-D013, REQ-003-D015
     def test_each_intake_says_what_to_do_next(self):
         next_step = self.next_step
         unknown = self.read(
@@ -587,6 +614,7 @@ class TestIntakeLifecycle(IntakeTestCase):
             self.assertIn(said, shown)
         self.assertNotIn("Issue date", shown)
 
+    # REQ-003-D022
     def test_several_intakes_are_closed_at_once(self):
         waiting = self.read(self.received(("rechnung.xml", ubl_invoice())))
         failed = self.read(self.received(("scan.pdf", plain_pdf())))
@@ -609,6 +637,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         self.assertEqual(name, other.name)
         self.assertTrue(why.strip())
 
+    # REQ-003-D021
     def test_an_intake_with_a_draft_can_not_be_closed_nor_read_again(self):
         doc = self.read(self.received(("rechnung.xml", ubl_invoice())))
         doc.db_set("status", "Draft made")
@@ -634,6 +663,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         self.assertEqual((doc.status, doc.reason), ("Waiting", NO_DRAFT_YET))
         self.assertEqual(doc.seller_name, "Example Lieferant GmbH")
 
+    # REQ-003-D027
     def test_an_intake_being_read_can_not_be_closed_nor_read_again(self):
         doc = self.received(("rechnung.xml", ubl_invoice()))
         self.marked(doc, minutes_ago=1)
@@ -646,6 +676,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         intake.close(doc.name, "Example reason")
         self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Closed")
 
+    # REQ-003-D027
     def test_the_form_knows_an_intake_is_being_read(self):
         doc = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=1)
         doc = frappe.get_doc(DOCTYPE, doc.name)
@@ -653,6 +684,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         self.assertTrue(doc.get_onload().get("being_read"))
         self.assertEqual(self.offered(doc), set())
 
+    # REQ-003-D035
     def test_an_intake_whose_reading_stopped_can_be_closed_without_the_scheduler(self):
         doc = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=16)
         intake.close(doc.name, "Example reason")
@@ -698,6 +730,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         read_file.assert_not_called()
         self.assertEqual(doc.status, "Received")
 
+    # REQ-003-D028
     def test_a_reading_that_stopped_is_found(self):
         stopped = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=16)
         running = self.marked(self.received(("rechnung.xml", ubl_invoice())), minutes_ago=1)
@@ -710,6 +743,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         self.assertEqual(running.status, "Received")
         self.assertIsNotNone(running.reading_started)
 
+    # REQ-003-D029, REQ-003-D030
     def test_a_reading_never_started_is_queued_again(self):
         lost = self.received(("rechnung.xml", ubl_invoice()))
         recent = self.received(("rechnung.xml", ubl_invoice()))
@@ -730,6 +764,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         self.assertEqual(self.results(lost), {"rechnung.xml": "not read: reading not started"})
         self.assertEqual(frappe.db.get_value(DOCTYPE, recent.name, "status"), "Received")
 
+    # REQ-003-D030
     def test_a_job_still_queued_is_left_to_run(self):
         doc = self.received(("rechnung.xml", ubl_invoice()))
         self.ago(doc, 11)
@@ -749,6 +784,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         enqueue.assert_not_called()
         self.assertEqual(frappe.db.get_value(DOCTYPE, doc.name, "status"), "Received")
 
+    # REQ-003-D031
     def test_one_failing_check_leaves_the_others(self):
         failing = self.received(("rechnung.xml", ubl_invoice()))
         lost = self.received(("rechnung.xml", ubl_invoice()))
@@ -776,6 +812,7 @@ class TestIntakeLifecycle(IntakeTestCase):
         scheduled = frappe.get_hooks("scheduler_events")
         self.assertIn("haflinger_saddle.intake.find_stopped", scheduled.get("all", []))
 
+    # REQ-003-D035
     def test_a_reading_counts_as_stopped_once_its_job_is_surely_ended(self):
         with patch.object(frappe, "enqueue") as enqueue:
             intake_job._queue("INTAKE-EXAMPLE")

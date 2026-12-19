@@ -105,7 +105,7 @@ uv audit --locked           # known vulnerabilities in uv.lock
 
 The mapping's tests take plain data, as a document's `as_dict()` gives it: numbers as floats, as ERPNext hands them over (`3.0` for a quantity of three). That the mapping and the reading of received files (`reading.py`, `reading_child.py`) import nothing of Frappe is checked twice (ADR-002, ADR-004): ruff refuses such an import in `haflinger_saddle/mapping/`, `reading.py` and `reading_child.py`, and a test imports them where stand-ins for Frappe and ERPNext would notice.
 
-The repository's tests check that the ADR and specs indexes match their documents, that every requirement ID the repository cites exists, and that no file holds a company's host, e-mail address, IBAN or German VAT ID. A new public site or placeholder goes on the list in `tests/test_no_company_data.py`.
+The repository's tests check that the ADR and specs indexes match their documents, that every requirement ID and case key the repository cites exists, that a test cites each case of a spec with case keys ([IDs](../specs/README.md#ids)), and that no file holds a company's host, e-mail address, IBAN or German VAT ID. A new public site or placeholder goes on the list in `tests/test_no_company_data.py`.
 
 ## The test site
 
