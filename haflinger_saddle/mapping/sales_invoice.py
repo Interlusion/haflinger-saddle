@@ -6,11 +6,11 @@ codes of the addresses' countries, the contact or the user who submits, the invo
 a debit note is against, each line's unit code, VAT category and exemption reason, the payment
 means code of the mode of payment `mode_of_payment` names, the bank account to pay into, and the
 precision of each number field read. `to_invoice` maps that to an `Invoice`, each term from its
-stored value or the derivation REQ-002-PRS-F010 names, and empty where that is empty
-(REQ-001-PRS-F001); a text of white space only counts as empty, and every other is taken as
-stored; a number is taken at its field's precision (REQ-001-PRS-NF001). A return, which ERPNext
-stores with negative quantities and amounts, is stated with them positive. What the e-invoice
-can't state is refused (REQ-002-PRS-F011).
+stored value or the derivation REQ-002-PRS-F010 and REQ-002-PRS-F019 to REQ-002-PRS-F022 name,
+and empty where that is empty (REQ-001-PRS-F001); a text of white space only counts as empty,
+and every other is taken as stored; a number is taken at its field's precision
+(REQ-001-PRS-NF001). A return, which ERPNext stores with negative quantities and amounts, is
+stated with them positive. What the e-invoice can't state is refused (REQ-002-PRS-F011).
 """
 
 import json
@@ -260,7 +260,7 @@ class Records(TypedDict):
     returned_invoice: Mapping[str, object] | None  # what a return or debit note is against
     line_codes: Sequence[LineCodes]  # for each of the invoice's items, in their order
     # The payment means code linked to the mode of payment `mode_of_payment` names
-    # (REQ-001-PRS-F002), and the bank account to pay into (REQ-002-PRS-F010).
+    # (REQ-001-PRS-F002), and the bank account to pay into (REQ-002-PRS-F020).
     means_code: str | None
     bank_account: BankAccountRecord | None
     # The precision of each field of `NUMBER_FIELDS`, by table, as ERPNext's `precision()` gives
@@ -842,7 +842,7 @@ def _buyer_email(records: Records) -> tuple[str | None, str]:
     removed from the contact isn't stated. The invoice's Contact Person is the buyer's contact
     (BG-9), not where the e-invoice goes. Where none is set, the field that takes one: the
     address's Email Address, or the invoice's Customer Address where it names none
-    (REQ-002-PRS-F010)."""
+    (REQ-002-PRS-F019)."""
     invoice, customer = records["invoice"], records["customer"]
     billing, primary = records["customer_address"], records["customer_contact"]
     if _text(invoice, "customer_address") is None or billing is None:
@@ -883,7 +883,7 @@ def _person_phone(contact: Mapping[str, object]) -> tuple[str | None, str]:
 
 def _buyer_contact(records: Records) -> Contact | None:
     """BG-9: the invoice's Contact Person, where it names one, with its full name (BT-56), the
-    phone `_person_phone` gives (BT-57), and its e-mail address (BT-58) (REQ-002-PRS-F010); a
+    phone `_person_phone` gives (BT-57), and its e-mail address (BT-58) (REQ-002-PRS-F019); a
     Contact Person the site no longer holds gives none, as BG-9 is only whom to ask."""
     contact = records["buyer_contact"]
     if contact is None:
@@ -1384,7 +1384,7 @@ def _vat_breakdown(
     return tuple(breakdown)
 
 
-# The invoice's own exemption text, the field ERPNext Germany adds (REQ-002-PRS-F010).
+# The invoice's own exemption text, the field ERPNext Germany adds (REQ-002-PRS-F022).
 _OWN_REASON = "tax_exemption_reason"
 _OWN_REASON_LABEL = "Tax Exemption Reason"  # ERPNext Germany's, translated by it
 

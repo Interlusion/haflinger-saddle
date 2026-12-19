@@ -429,7 +429,7 @@ class TestSubmit(SubmitTestCase):
 
     def test_a_discount_on_the_grand_total(self):
         # 249.50 at 19 % less 2 % of the grand total, ERPNext's default: it keeps the grand
-        # total a cent below the net total plus the taxes (REQ-002-PRS-F010).
+        # total a cent below the net total plus the taxes (REQ-002-PRS-F022).
         invoice = self.sales_invoice(
             items=[
                 {"item_code": self.services, "qty": 1, "rate": 249.5, "item_tax_template": VAT_19}

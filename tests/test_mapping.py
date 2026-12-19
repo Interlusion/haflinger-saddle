@@ -1517,7 +1517,7 @@ def test_a_return_states_its_quantities_and_amounts_positive_and_its_rates_uncha
     assert (str(totals.total_with_vat), str(totals.amount_due)) == ("261.80", "261.80")
 
 
-# The payment (REQ-002-PRS-F010, BG-16)
+# The payment (REQ-002-PRS-F020, BG-16)
 
 
 def test_a_credit_transfer_gives_the_bank_accounts_iban_and_bic() -> None:

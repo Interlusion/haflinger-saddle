@@ -180,7 +180,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 
 **Description**:
 
-- **Link**: A System Manager, the only role ERPNext lets edit a Common Code, SHALL be able to link to each sales and purchase taxes and charges template and each item tax template a VAT category code from the code list of VAT categories and, where the category requires one, an exemption reason code from the code list of exemption reasons (BT-121, with its name in the list as BT-120, unless the invoice states its own text, REQ-002-PRS-F010).
+- **Link**: A System Manager, the only role ERPNext lets edit a Common Code, SHALL be able to link to each sales and purchase taxes and charges template and each item tax template a VAT category code from the code list of VAT categories and, where the category requires one, an exemption reason code from the code list of exemption reasons (BT-121, with its name in the list as BT-120, unless the invoice states its own text, REQ-002-PRS-F022).
 - **Category**: A line's VAT category (BT-151) SHALL come from its item tax template where one of that template's tax accounts is among the invoice's tax rows, as ERPNext then charges the template's rate, or where the invoice has no taxes and charges template; else from the invoice's taxes and charges template. The categories of the VAT breakdown (BT-118) and of an allowance (BT-95) SHALL come from the same setup; an outgoing invoice states no charge (BT-102).
 - **Refusal**: A template without a category, and a line with no item tax template on an invoice with no taxes and charges template, SHALL stop the mapping with a refusal naming the template or the invoice's taxes field.
 - **Rate**: The rate SHALL NOT decide the category.
@@ -192,7 +192,7 @@ General vocabulary (EN 16931, CIUS, XRechnung, ZUGFeRD, Leitweg-ID …): Hafling
 - Link, Category: tests with templates linked to categories `S`, `Z`, `E`, `AE` and `K` map each line to its template's category, with the exemption reason where one is assigned
 - Link: a System Manager links a VAT category and an exemption reason to a template, and an Accounts Manager may not (`test_a_system_manager_links_a_category_to_a_template`)
 - Link: an exemption reason linked to a template gives its code and its name in the list (BT-121, BT-120) (`test_the_exemption_reason_comes_with_its_name_where_one_is_assigned`, `test_an_exemption_reason_reaches_its_group`)
-- Link: an invoice's own exemption text replaces the name in the list, as REQ-002-PRS-F010 says (`test_the_invoices_own_exemption_text_is_its_groups_exemption_reason`)
+- Link: an invoice's own exemption text replaces the name in the list, as REQ-002-PRS-F022 says (`test_the_invoices_own_exemption_text_is_its_groups_exemption_reason`)
 - Rate: two templates of 0 % with different categories give different categories
 - Category: a line at 19 % by its item tax template on an invoice whose tax rows hold none of that template's accounts, as an intra-community supply under a template without rows, takes the invoice template's category, and on an invoice without a taxes and charges template its item tax template's (`test_an_item_tax_template_the_invoice_doesnt_apply`)
 - Category: an invoice whose lines take `S` and `E` from their item tax templates has VAT breakdown groups (BT-118) of `S` and of `E` (`test_an_invoice_of_two_categories`)
