@@ -10,13 +10,7 @@
 
 ## Summary
 
-Seven places where a document says less than the code does, or something it no longer does, found by the full docs run of 2026-12-19 and each weighed low: a reader who follows the text loses time, but no invoice goes wrong. The run's medium findings were fixed at once; these wait for other work on the same document, or for a reader who trips over one. One of them, the draft's download, is a gap between REQ-003 and the code, where the maintainer decides which of the two changes.
-
-## The draft's kept e-invoice opens in the browser
-
-REQ-003-PRS-F009 says the links the intake and the draft offer to received files send them as attachments, `application/octet-stream`. The draft's only link to its kept copy of the received e-invoice is the Attach column of its "Kept e-invoices" table, on the E-Invoice tab, which Frappe serves itself: a supplier's PDF opens inline as `application/pdf` at ERPNext's origin, and an XML downloads as `application/xml`, as Frappe sends `.xml` but not `.pdf` as a download. The spec's assumption on Frappe's own links names only the sidebar and the file's own form, and the Definition of Done tests only the intake's links.
-
-Change, either: give the purchase invoice form a download through the app, which checks read permission on the invoice and responds as the intake's download does, and keep the column from linking on a purchase invoice; test (bench) that the draft's kept PDF comes as an attachment, `application/octet-stream`. Or change the spec: "The links the intake offers", and the draft's Kept e-invoices table among Frappe's own links in the Assumptions.
+Six places where a document says less than the code does, or something it no longer does, found by the full docs run of 2026-12-19 and each weighed low: a reader who follows the text loses time, but no invoice goes wrong. The run's medium findings were fixed at once; these wait for other work on the same document, or for a reader who trips over one.
 
 ## The architecture's `kept` row and the file guards
 
