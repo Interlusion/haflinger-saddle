@@ -349,7 +349,10 @@ class TestFindings(IntakeTestCase):
         doc = self.read(self.received(("rechnung.xml", xrechnung)))
         # Once in each: XRechnung's official rules and the German check both have the rule.
         for listed in ("Official rules", "German VAT check"):
-            self.assertEqual(self.findings(doc, listed).count("BR-DE-TMP-32"), 1, listed)
+            flags = [
+                row.flag for row in doc.findings if (row.list, row.rule) == (listed, "BR-DE-TMP-32")
+            ]
+            self.assertEqual(flags, ["information"], listed)
 
     def test_the_german_check_runs_only_for_a_seller_in_germany(self):
         french = ubl_invoice().replace(
