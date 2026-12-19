@@ -1545,6 +1545,17 @@ class TestTotals(DraftTestCase):
         self.assertEqual((draft.net_total, draft.total_taxes_and_charges), (300, 57))
         self.assertEqual(self.differences(draft), [])
 
+    def test_a_draft_that_agrees_without_findings_shows_no_line(self):
+        self.supplier_account(self.seller(), IBAN)
+        code = item(self.unique("Example Sattelpflege"), "Nos")
+        doc = self.intake_of(
+            number=self.unique("R"), period=True, part_no=self.unique("SP"), buyer_item_id=code
+        )
+        self.assertEqual(list(doc.findings), [])
+        shown = self.onload(self.draft(doc))
+        # Neither: the form then shows its green line alone.
+        self.assertEqual((shown["haflinger_notes"], shown["haflinger_totals"]), ([], []))
+
     def test_a_tax_template_changed_by_the_reviewer_shows_the_totals_that_differ(self):
         draft = self.draft(self.intake_of(number=self.unique("R")))
         row = draft.items[0]
@@ -1825,6 +1836,15 @@ class TestWarnings(DraftTestCase):
         draft.run_method("onload")
         self.assertEqual(draft.get_onload().get("haflinger_unknown_accounts"), [IBAN])
 
+    def test_the_account_is_offered_only_to_a_user_who_may_create_bank_accounts(self):
+        draft = self.draft(self.intake_of(number=self.unique("R")))
+        self.assertEqual(self.onload(draft)["haflinger_unknown_accounts"], [IBAN])
+        as_reader(self)
+        self.assertFalse(frappe.has_permission("Bank Account", "create"))
+        self.assertEqual(self.onload(draft)["haflinger_unknown_accounts"], [])
+        # The warning stays.
+        self.assertIn(IBAN, self.notes(draft))
+
     def test_an_invoice_collected_warns_only_of_that(self):
         shown = self.notes(self.intake_of(number=self.unique("R"), means="59"))
         self.assertIn("59", shown)
@@ -1955,6 +1975,15 @@ class TestSkonto(DraftTestCase):
         ).insert()
         frappe.db.set_value("Supplier", self.seller(), "payment_terms", template.name)
         return template.name
+
+    def test_a_due_date_later_than_the_suppliers_terms_gives_erpnexts_with_a_warning(self):
+        self.supplier_terms(2)
+        doc = self.intake_of(number=self.unique("R"), due_date="2099-01-31")
+        draft = self.draft(doc)
+        # 30 days after the invoice date, as the terms say.
+        self.assertEqual(str(draft.due_date), "2026-12-02")
+        for named in ("BT-9", "2099-01-31", str(draft.due_date)):
+            self.assertIn(named, doc.draft_warnings)
 
     def test_a_reader_is_told_who_may_enter_the_skonto(self):
         draft = self.draft(self.intake_of(number=self.unique("R"), terms=TEN_DAYS))

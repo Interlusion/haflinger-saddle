@@ -18,9 +18,11 @@ from haflinger_saddle.tests.intake_case import (
     OTHER_IBAN,
     OTHER_VAT,
     OUR_VAT,
+    SECOND_COMPANY,
     SELLER,
     THIRD_VAT,
     RecognitionTestCase,
+    second_company_and_users,
 )
 from haflinger_saddle.tests.received_files import plain_pdf, ubl_invoice
 from haflinger_saddle.tests.test_gather import COMPANY, item
@@ -76,6 +78,17 @@ class TestCompany(RecognitionTestCase):
         self.assertEqual(self.intake_of(buyer="Example Zwei GmbH").company, "Example Zwei GmbH")
         doc = self.intake_of(buyer="Example Kunde AG")
         self.assertIsNone(doc.company)
+        self.assertIn("company not recognized", doc.reason)
+
+    def test_of_two_companies_the_buyer_vat_identifier_decides(self):
+        second_company_and_users()
+        frappe.db.set_value("Company", COMPANY, "tax_id", OUR_VAT)
+        frappe.db.set_value("Company", SECOND_COMPANY, "tax_id", OTHER_VAT)
+        # The buyer's name is the first company's in both.
+        doc = self.intake_of(buyer_vat=OTHER_VAT)
+        self.assertEqual((doc.company, doc.reason), (SECOND_COMPANY, NO_DRAFT_YET))
+        doc = self.intake_of(buyer_vat=THIRD_VAT)
+        self.assertEqual((doc.company, doc.status), (None, "Waiting"))
         self.assertIn("company not recognized", doc.reason)
 
     def test_the_operator_chooses_the_company(self):
