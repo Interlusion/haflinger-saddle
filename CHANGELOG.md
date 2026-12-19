@@ -4,6 +4,10 @@ What changed in each release of Haflinger Saddle, newest first. Each release is 
 
 ## Unreleased
 
+### Changed
+
+- The descriptions of two fields say what the app does: a sales invoice's "Delivery date" says that a return or a debit note takes the delivery date of the invoice it is against (REQ-002-PRS-F008), and the setting "Refuse the submit without the ZUGFeRD PDF" that an invoice Auto Repeat submits keeps the XML as its e-invoice (REQ-002-PRS-F005). A site installed before gets the new delivery date's description at the migration, unless an administrator wrote one of their own.
+
 ## 0.8.0 (2026-12-16)
 
 ### Changed
