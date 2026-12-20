@@ -490,13 +490,14 @@ class TestDraft(DraftTestCase):
             purchase_order_reference="PO-4711",
             purchase_order_date=date(2026, 10, 1),
             sales_order_reference="AB-9",
+            sales_order_date=date(2026, 10, 2),
             lines=(noted,),
             logistics_charges=(freight,),
             totals=totals,
         )
         # ERPNext's own first, which its ledger entries take.
         self.assertTrue(draft.remarks.startswith("Against Supplier Invoice"), draft.remarks)
-        for named in ("PO-4711", "2026-10-01", "AB-9"):
+        for named in ("PO-4711", "2026-10-01", "AB-9", "2026-10-02"):
             self.assertIn(named, draft.remarks)
         self.assertEqual(
             (
@@ -720,7 +721,8 @@ class TestDraft(DraftTestCase):
         amended.amended_from = draft.name
         return amended.insert()
 
-    # REQ-003-D001, REQ-003-D121, REQ-003-D136, REQ-003-D137, REQ-003-D138
+    # REQ-003-D001, REQ-003-D136, REQ-003-D137, REQ-003-D138
+    # REQ-003-D121: BT-1, BT-2, BT-3, BT-5, BT-9, BT-129, BT-130, BT-153, BT-154, BT-155
     def test_draft(self):
         xml = ubl_invoice(number=self.unique("R"), due_date="2099-01-31")
         doc = self.intake_of_bytes(xml)

@@ -34,7 +34,8 @@ from tests.sales_records import (
 # The seller
 
 
-# REQ-002-D052, REQ-002-D053
+# REQ-002-D053
+# REQ-002-D052: BG-4, BG-5, BT-31, BT-32, BT-34
 def test_the_company_is_the_seller() -> None:
     seller = to_invoice(records()).seller
     assert seller is not None
@@ -58,7 +59,8 @@ def test_a_company_tax_id_that_isnt_a_vat_identifier_is_its_tax_number() -> None
     assert seller.tax_registration_id == "12/345/67890"  # BT-32, as stored
 
 
-# REQ-002-D052, REQ-002-D054
+# REQ-002-D054
+# REQ-002-D052: BG-6, BT-41, BT-42, BT-43
 def test_the_company_contact_person_is_the_sellers_contact() -> None:
     seller = to_invoice(records()).seller
     assert seller is not None
@@ -69,7 +71,7 @@ def test_the_company_contact_person_is_the_sellers_contact() -> None:
     )
 
 
-# REQ-002-D052
+# REQ-002-D052: BT-42
 def test_a_contact_person_without_a_phone_gives_their_mobile_number() -> None:
     # XRechnung requires the seller contact's phone (BR-DE-6).
     contact = {"full_name": "Erika Mustermann", "phone": None, "mobile_no": "+49 170 1234567"}
@@ -81,7 +83,7 @@ def test_a_contact_person_without_a_phone_gives_their_mobile_number() -> None:
     assert term_labels(changed)["BT-42"] == "Mobile No (Contact)"
 
 
-# REQ-002-D052
+# REQ-002-D052: BT-42
 def test_a_contact_person_without_a_primary_number_gives_the_first_listed() -> None:
     # Frappe fills phone and mobile number only from a number ticked as primary.
     numbers = [{"phone": " "}, {"phone": "+49 170 7654321"}, {"phone": "+49 170 1111111"}]
@@ -94,7 +96,7 @@ def test_a_contact_person_without_a_primary_number_gives_the_first_listed() -> N
     assert term_labels(changed)["BT-42"] == "Contact Numbers (Contact)"
 
 
-# REQ-002-D052
+# REQ-002-D052: BT-42
 def test_a_contact_person_without_any_phone_gives_the_companys() -> None:
     contact: dict[str, object] = {
         "full_name": "Erika Mustermann",
@@ -110,7 +112,7 @@ def test_a_contact_person_without_any_phone_gives_the_companys() -> None:
     assert term_labels(changed)["BT-42"] == "Phone No (Company)"
 
 
-# REQ-002-D052
+# REQ-002-D052: BT-43
 def test_a_contact_person_without_an_e_mail_address_gives_the_companys() -> None:
     # XRechnung requires the seller contact's e-mail address (BR-DE-7).
     contact = {"full_name": "Erika Mustermann", "phone": "+49 30 7654321", "email_id": None}
@@ -158,7 +160,7 @@ def test_a_contact_person_without_their_contact_is_refused() -> None:
     assert (refused.value.term, refused.value.field) == ("BG-6", "Company Contact Person")
 
 
-# REQ-002-D052
+# REQ-002-D052: BG-5, BG-8
 def test_an_address_the_invoice_doesnt_name_isnt_taken() -> None:
     invoice = to_invoice(records(invoice={"company_address": None, "customer_address": None}))
     assert invoice.seller is not None
@@ -170,7 +172,7 @@ def test_an_address_the_invoice_doesnt_name_isnt_taken() -> None:
 # The buyer
 
 
-# REQ-002-D052
+# REQ-002-D052: BG-7, BG-8, BT-48, BT-49
 def test_the_customer_is_the_buyer() -> None:
     buyer = to_invoice(records()).buyer
     assert buyer is not None
@@ -193,7 +195,8 @@ def test_a_customer_tax_id_that_isnt_a_vat_identifier_gives_no_vat_identifier() 
     assert buyer.vat_id is None  # BT-48
 
 
-# REQ-002-D052, REQ-002-D057
+# REQ-002-D057
+# REQ-002-D052: BT-49
 def test_the_buyers_electronic_address_is_the_billing_addresss_before_the_contacts() -> None:
     def bt_49(**changes: object) -> str | None:
         buyer = to_invoice(records(**changes)).buyer
@@ -226,7 +229,8 @@ def test_the_buyers_electronic_address_is_the_billing_addresss_before_the_contac
     assert bt_49(customer_address=billed_to(None), customer={"email_id": None}) is None
 
 
-# REQ-002-D052, REQ-002-D058
+# REQ-002-D058
+# REQ-002-D052: BG-9, BT-56, BT-57, BT-58
 def test_the_contact_person_is_the_buyers_contact() -> None:
     person = {
         "full_name": "Eva Einkauf",
@@ -251,7 +255,9 @@ def test_the_contact_person_is_the_buyers_contact() -> None:
     assert buyer.contact is None
 
 
-# REQ-002-D046, REQ-002-D051, REQ-002-D056
+# REQ-002-D051, REQ-002-D056
+# REQ-002-D046: BT-14
+# REQ-002-D052: BT-29, BT-46
 def test_the_references_erpnext_holds() -> None:
     invoice = to_invoice(referenced())
     # BT-11 is the buyer's project; ERPNext's project is the seller's.
@@ -315,7 +321,8 @@ def test_the_references_are_written_in_both_profiles(profile: str) -> None:
 # Delivery
 
 
-# REQ-002-D034, REQ-002-D035, REQ-002-D052
+# REQ-002-D034, REQ-002-D035
+# REQ-002-D052: BT-72, BG-15
 def test_the_delivery_date() -> None:
     delivery = to_invoice(records()).delivery
     assert delivery is not None
@@ -332,7 +339,7 @@ SHIPPING_ADDRESS = {
 }
 
 
-# REQ-002-D052
+# REQ-002-D052: BG-15
 def test_a_shipping_address_other_than_the_customer_address_is_the_deliver_to_address() -> None:
     delivery = to_invoice(
         records(
@@ -382,6 +389,7 @@ NUMBERS = {TAX_NUMBER: "12/345/67890", "register_type": "HRB", "register_number"
 
 
 # REQ-002-D107
+# REQ-002-D052: BT-30
 def test_erpnext_germanys_register_number_is_stated_after_its_type() -> None:
     seller = to_invoice(records(company=COMPANY | NUMBERS)).seller
     assert seller is not None
