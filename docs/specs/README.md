@@ -30,6 +30,14 @@ The cases of a Definition of Done have keys: `D001` in the spec itself, `REQ-003
 
 The project code is **SADL**. Outside this repository, IDs carry it: `SADL-REQ-002-PRS-F004`, or `SADL-REQ-002` for a whole spec. The code never changes, since other repositories cite it.
 
+The specs and docs cite the IDs of these projects, with their code in front:
+
+| Code | Project | Repository |
+| :- | :- | :- |
+| HAFL | Haflinger | https://github.com/Interlusion/haflinger |
+
+A code goes into this table before its first citation, and its row goes when nothing cites it any more.
+
 ## Changes
 
 A **substantive change** adds, removes or rewords a requirement, or changes a term so that a requirement covers other cases; a typo, a link, formatting or clearer wording keeps the meaning and isn't one. A spec's `Date` is the date of its last change.
