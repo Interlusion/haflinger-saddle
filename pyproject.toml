@@ -12,7 +12,7 @@ dynamic = ["version"]
 # run with, so that every bench installs what was tested; scripts/check-pins.sh keeps the list to
 # what the app adds to the test site's bench (ADR-002).
 dependencies = [
-    "haflinger[pdf]==0.7.1",
+    "haflinger[pdf]==0.7.2",
     "defusedxml==0.7.1",
     "factur-x==7.10",
     "iso4217==1.16.20260101",
