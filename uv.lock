@@ -230,16 +230,16 @@ wheels = [
 
 [[package]]
 name = "haflinger"
-version = "0.7.1"
+version = "0.7.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "defusedxml" },
     { name = "lxml" },
     { name = "saxonche" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2f/21/a6b645258e523ea1362239b30ace3693d458c0fc8a1e12ea5c19c2fe52a9/haflinger-0.7.1.tar.gz", hash = "sha256:b75f22a1755677385f67dacdb750658ab874478c7ae8ea534e2c70f70b75499e", size = 563320, upload-time = "2026-12-15T12:13:57.558Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/16/64/c123e32e5dec651b09d56f188850dfc117bff020f7e1f92f1e98b9843230/haflinger-0.7.2.tar.gz", hash = "sha256:0502abaa32ce51a82628f0d572f367d539906750be1121673419127942f81258", size = 563483, upload-time = "2026-12-22T09:23:28.282Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ce/54/d210722820aba7d844bb9bdc6625fdf770ad5eefd197c0359c4db794aaa2/haflinger-0.7.1-py3-none-any.whl", hash = "sha256:bb26ba883bc25bf31de68f7eb6a05902c377b6828a19293a4ff8cb80dac174d0", size = 638902, upload-time = "2026-12-15T12:13:56.022Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/1a/6f0bde6dee837a54bc0188479d2a6a3fee7d10f94f1ce6efe30ed035fa3a/haflinger-0.7.2-py3-none-any.whl", hash = "sha256:0d9241f0c674ec7ee5bac6cea3fd6cfc6c26c2dba1bbef6d3caa46454a153fe2", size = 639177, upload-time = "2026-12-22T09:23:26.998Z" },
 ]
 
 [package.optional-dependencies]
@@ -279,7 +279,7 @@ test = [
 requires-dist = [
     { name = "defusedxml", specifier = "==0.7.1" },
     { name = "factur-x", specifier = "==7.10" },
-    { name = "haflinger", extras = ["pdf"], specifier = "==0.7.1" },
+    { name = "haflinger", extras = ["pdf"], specifier = "==0.7.2" },
     { name = "iso4217", specifier = "==1.16.20260101" },
     { name = "saxonche", specifier = "==13.1.1" },
 ]
