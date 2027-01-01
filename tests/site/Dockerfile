@@ -4,7 +4,7 @@
 # installed into the bench with its dependencies. The app's source is mounted over its copy when
 # the site runs (compose.yml), so a change of code needs no new image; a change of pyproject.toml
 # does, which `scripts/test-site.sh up` builds.
-FROM frappe/erpnext:v16.62.0@sha256:142d881a520427c78bade094e4598a7cc183d0d0d6918f34cabfd9548e32ce64
+FROM frappe/erpnext:v16.63.0@sha256:d31ab07d6642c6e4516daf3e0cb20fc23f833b3173c2426e3026f05a27c04e2b
 
 USER root
 RUN apt-get update \
